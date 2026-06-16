@@ -75,6 +75,9 @@ api.post("/api/send", async (c) => {
     if (!raw) continue;
 
     const sub: StoredSubscription = JSON.parse(raw);
+    sub.tags = sub.tags || [sub.group || "default"];
+    sub.group = sub.group || "default";
+    sub.userId = sub.userId || key.name;
 
     if (filterUserId && sub.userId !== filterUserId) {
       skipped++;
