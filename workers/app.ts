@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { RouterContextProvider, createRequestHandler } from "react-router";
-import webpush from "web-push";
+import { buildPushHTTPRequest } from "@pushforge/builder";
 
 type Env = {
   SUBSCRIPTIONS: KVNamespace;
@@ -33,11 +33,7 @@ api.post("/api/send", async (c) => {
   const title = body.title || "PWA Push Test";
   const pushBody = body.body || "Hello from Cloudflare Workers!";
 
-  webpush.setVapidDetails(
-    "mailto:test@example.com",
-    c.env.VAPID_PUBLIC_KEY,
-    c.env.VAPID_PRIVATE_KEY
-  );
+  const privateJWK = JSON.parse(c.env.VAPID_PRIVATE_KEY);
 
   const list = await c.env.SUBSCRIPTIONS.list();
   let sent = 0;
@@ -48,21 +44,31 @@ api.post("/api/send", async (c) => {
     if (!raw) continue;
     try {
       const subscription = JSON.parse(raw);
-      await webpush.sendNotification(
+      const { endpoint, headers, body: reqBody } = await buildPushHTTPRequest({
+        privateJWK,
         subscription,
-        JSON.stringify({ title, body: pushBody })
-      );
-      sent++;
-    } catch (err: unknown) {
-      failed++;
-      const statusCode =
-        err && typeof err === "object" && "statusCode" in err
-          ? (err as { statusCode: number }).statusCode
-          : 0;
-      if (statusCode === 410) {
-        await c.env.SUBSCRIPTIONS.delete(key.name);
+        message: {
+          payload: { title, body: pushBody },
+          adminContact: "mailto:test@example.com",
+        },
+      });
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: reqBody,
+      });
+      if (res.status === 201) {
+        sent++;
+      } else {
+        failed++;
+        console.error("Push failed for", key.name, res.status, await res.text());
+        if (res.status === 410) {
+          await c.env.SUBSCRIPTIONS.delete(key.name);
+        }
       }
-      console.error("Push failed for", key.name, err);
+    } catch (err) {
+      failed++;
+      console.error("Push error for", key.name, err);
     }
   }
 
