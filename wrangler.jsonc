@@ -1,0 +1,16 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "pwa-test",
+	"compatibility_date": "2025-06-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": "./workers/app.ts",
+	"routes": [
+		{ "pattern": "push.example.com", "custom_domain": true }
+	],
+	"kv_namespaces": [
+		{
+			"binding": "SUBSCRIPTIONS",
+			"id": "66cbc612842d43c1a620702a4a4e0292"
+		}
+	]
+}
