@@ -15,7 +15,21 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return array;
 }
 
-export async function subscribeToPush(tags: string[] = []): Promise<PushSubscription> {
+const USER_ID_KEY = "pwa-push-user-id";
+
+export function getUserId(): string {
+  let id = localStorage.getItem(USER_ID_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(USER_ID_KEY, id);
+  }
+  return id;
+}
+
+export async function subscribeToPush(
+  userId: string,
+  group: string
+): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready;
   const vapidKey = await getVapidKey();
   const subscription = await registration.pushManager.subscribe({
@@ -25,7 +39,12 @@ export async function subscribeToPush(tags: string[] = []): Promise<PushSubscrip
   await fetch("/api/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...subscription.toJSON(), tags }),
+    body: JSON.stringify({
+      ...subscription.toJSON(),
+      userId,
+      group,
+      tags: [group],
+    }),
   });
   return subscription;
 }

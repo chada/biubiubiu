@@ -12,6 +12,8 @@ type Env = {
 interface StoredSubscription {
   endpoint: string;
   keys: { p256dh: string; auth: string };
+  userId: string;
+  group: string;
   tags: string[];
 }
 
@@ -27,19 +29,24 @@ api.post("/api/subscribe", async (c) => {
   const body = await c.req.json<{
     endpoint: string;
     keys: { p256dh: string; auth: string };
+    userId?: string;
+    group?: string;
     tags?: string[];
   }>();
   if (!body.endpoint) {
     return c.json({ error: "Missing endpoint" }, 400);
   }
   const id = btoa(body.endpoint).replace(/[+/=]/g, "").slice(0, 64);
+  const group = body.group || "default";
   const record: StoredSubscription = {
     endpoint: body.endpoint,
     keys: body.keys,
-    tags: body.tags || [],
+    userId: body.userId || id,
+    group,
+    tags: body.tags || [group],
   };
   await c.env.SUBSCRIPTIONS.put(id, JSON.stringify(record));
-  return c.json({ success: true, id, tags: record.tags });
+  return c.json({ success: true, id, userId: record.userId, group: record.group });
 });
 
 api.post("/api/send", async (c) => {
@@ -48,11 +55,14 @@ api.post("/api/send", async (c) => {
     body?: string;
     url?: string;
     tags?: string[];
+    group?: string;
+    userId?: string;
   }>();
   const title = body.title || "PWA Push Test";
   const pushBody = body.body || "Hello from Cloudflare Workers!";
   const url = body.url;
-  const filterTags = body.tags;
+  const filterTags = body.tags || (body.group ? [body.group] : undefined);
+  const filterUserId = body.userId;
 
   const privateJWK = JSON.parse(c.env.VAPID_PRIVATE_KEY);
   const list = await c.env.SUBSCRIPTIONS.list();
@@ -65,6 +75,11 @@ api.post("/api/send", async (c) => {
     if (!raw) continue;
 
     const sub: StoredSubscription = JSON.parse(raw);
+
+    if (filterUserId && sub.userId !== filterUserId) {
+      skipped++;
+      continue;
+    }
 
     if (filterTags && filterTags.length > 0) {
       const hasTag = filterTags.some((t) => sub.tags.includes(t));
@@ -105,12 +120,12 @@ api.post("/api/send", async (c) => {
 
 api.get("/api/subscriptions", async (c) => {
   const list = await c.env.SUBSCRIPTIONS.list();
-  const subs: { id: string; tags: string[] }[] = [];
+  const subs: { id: string; userId: string; group: string; tags: string[] }[] = [];
   for (const key of list.keys) {
     const raw = await c.env.SUBSCRIPTIONS.get(key.name);
     if (!raw) continue;
     const sub: StoredSubscription = JSON.parse(raw);
-    subs.push({ id: key.name, tags: sub.tags });
+    subs.push({ id: key.name, userId: sub.userId, group: sub.group, tags: sub.tags });
   }
   return c.json({ count: subs.length, subscriptions: subs });
 });

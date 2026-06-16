@@ -8,11 +8,18 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   subscribeToPush,
   getExistingSubscription,
   getPermissionState,
+  getUserId,
 } from "@/lib/push";
 import type { Route } from "./+types/home";
 
@@ -23,6 +30,8 @@ export function meta({}: Route.MetaArgs) {
   ];
 }
 
+const GROUPS = ["default", "vip", "beta", "admin"] as const;
+
 type Status = "idle" | "subscribing" | "subscribed" | "error";
 
 export default function Home() {
@@ -30,10 +39,12 @@ export default function Home() {
   const [permission, setPermission] = useState<string>("default");
   const [error, setError] = useState<string>("");
   const [isStandalone, setIsStandalone] = useState(false);
-  const [tags, setTags] = useState("");
-  const [subscribedTags, setSubscribedTags] = useState<string[]>([]);
+  const [userId, setUserId] = useState("");
+  const [group, setGroup] = useState("default");
+  const [subscribedGroup, setSubscribedGroup] = useState("");
 
   useEffect(() => {
+    setUserId(getUserId());
     setPermission(getPermissionState());
     setIsStandalone(
       window.matchMedia("(display-mode: standalone)").matches ||
@@ -41,7 +52,11 @@ export default function Home() {
           true
     );
     getExistingSubscription().then((sub) => {
-      if (sub) setStatus("subscribed");
+      if (sub) {
+        setStatus("subscribed");
+        const stored = localStorage.getItem("pwa-push-group");
+        if (stored) setSubscribedGroup(stored);
+      }
     });
   }, []);
 
@@ -49,19 +64,16 @@ export default function Home() {
     setStatus("subscribing");
     setError("");
     try {
-      const tagList = tags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-      await subscribeToPush(tagList);
+      await subscribeToPush(userId, group);
       setStatus("subscribed");
       setPermission("granted");
-      setSubscribedTags(tagList);
+      setSubscribedGroup(group);
+      localStorage.setItem("pwa-push-group", group);
     } catch (err) {
       setStatus("error");
       setError(err instanceof Error ? err.message : "Subscription failed");
     }
-  }, [tags]);
+  }, [userId, group]);
 
   const origin =
     typeof window !== "undefined" ? window.location.origin : "";
@@ -75,6 +87,12 @@ export default function Home() {
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">User ID</span>
+              <code className="text-xs font-mono truncate max-w-[180px]">
+                {userId || "..."}
+              </code>
+            </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground">Permission</span>
               <Badge
@@ -103,14 +121,10 @@ export default function Home() {
                 {status === "subscribed" ? "Active" : "None"}
               </Badge>
             </div>
-            {subscribedTags.length > 0 && (
+            {subscribedGroup && (
               <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Tags</span>
-                <div className="flex gap-1">
-                  {subscribedTags.map((t) => (
-                    <Badge key={t} variant="outline">{t}</Badge>
-                  ))}
-                </div>
+                <span className="text-sm text-muted-foreground">Group</span>
+                <Badge variant="outline">{subscribedGroup}</Badge>
               </div>
             )}
           </div>
@@ -127,11 +141,23 @@ export default function Home() {
 
           {status !== "subscribed" && (
             <div className="space-y-3">
-              <Input
-                placeholder="Tags (comma separated, e.g. vip,beta)"
-                value={tags}
-                onChange={(e) => setTags(e.target.value)}
-              />
+              <div className="space-y-1.5">
+                <label className="text-sm text-muted-foreground">
+                  Select Group
+                </label>
+                <Select value={group} onValueChange={setGroup}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {GROUPS.map((g) => (
+                      <SelectItem key={g} value={g}>
+                        {g}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <Button
                 onClick={handleSubscribe}
                 disabled={status === "subscribing" || permission === "denied"}
@@ -152,21 +178,25 @@ export default function Home() {
               <p className="font-medium">Subscribed! Send via curl:</p>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Broadcast to all:</p>
+                <p className="text-xs text-muted-foreground">Push to this user:</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
-                  curl -X POST {origin}/api/send -H "Content-Type: application/json" -d {'\'{"title":"Hi","body":"Hello!","url":"/"}\''}
+                  curl -X POST {origin}/api/send {"\\"}<br />
+                  {"  "}-H "Content-Type: application/json" {"\\"}<br />
+                  {"  "}-d {`'{"title":"Hi","body":"Hello!","userId":"${userId.slice(0, 8)}..."}'`}
                 </code>
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Send to specific tag:</p>
+                <p className="text-xs text-muted-foreground">Push to group:</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
-                  curl -X POST {origin}/api/send -H "Content-Type: application/json" -d {'\'{"title":"VIP","body":"Special!","url":"/","tags":["vip"]}\''}
+                  curl -X POST {origin}/api/send {"\\"}<br />
+                  {"  "}-H "Content-Type: application/json" {"\\"}<br />
+                  {"  "}-d {'\'{"title":"VIP","body":"Hi!","group":"vip"}\''}
                 </code>
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">List subscriptions:</p>
+                <p className="text-xs text-muted-foreground">List all subscriptions:</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
                   curl {origin}/api/subscriptions
                 </code>
