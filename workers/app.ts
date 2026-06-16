@@ -9,6 +9,12 @@ type Env = {
   VAPID_PRIVATE_KEY: string;
 };
 
+interface StoredSubscription {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  tags: string[];
+}
+
 const api = new Hono<{ Bindings: Env }>();
 
 api.use("/api/*", cors());
@@ -18,61 +24,95 @@ api.get("/api/vapid-key", (c) => {
 });
 
 api.post("/api/subscribe", async (c) => {
-  const subscription = await c.req.json();
-  const endpoint = subscription.endpoint;
-  if (!endpoint) {
+  const body = await c.req.json<{
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    tags?: string[];
+  }>();
+  if (!body.endpoint) {
     return c.json({ error: "Missing endpoint" }, 400);
   }
-  const id = btoa(endpoint).replace(/[+/=]/g, "").slice(0, 64);
-  await c.env.SUBSCRIPTIONS.put(id, JSON.stringify(subscription));
-  return c.json({ success: true, id });
+  const id = btoa(body.endpoint).replace(/[+/=]/g, "").slice(0, 64);
+  const record: StoredSubscription = {
+    endpoint: body.endpoint,
+    keys: body.keys,
+    tags: body.tags || [],
+  };
+  await c.env.SUBSCRIPTIONS.put(id, JSON.stringify(record));
+  return c.json({ success: true, id, tags: record.tags });
 });
 
 api.post("/api/send", async (c) => {
-  const body = await c.req.json<{ title?: string; body?: string }>();
+  const body = await c.req.json<{
+    title?: string;
+    body?: string;
+    url?: string;
+    tags?: string[];
+  }>();
   const title = body.title || "PWA Push Test";
   const pushBody = body.body || "Hello from Cloudflare Workers!";
+  const url = body.url;
+  const filterTags = body.tags;
 
   const privateJWK = JSON.parse(c.env.VAPID_PRIVATE_KEY);
-
   const list = await c.env.SUBSCRIPTIONS.list();
   let sent = 0;
   let failed = 0;
+  let skipped = 0;
 
   for (const key of list.keys) {
     const raw = await c.env.SUBSCRIPTIONS.get(key.name);
     if (!raw) continue;
+
+    const sub: StoredSubscription = JSON.parse(raw);
+
+    if (filterTags && filterTags.length > 0) {
+      const hasTag = filterTags.some((t) => sub.tags.includes(t));
+      if (!hasTag) {
+        skipped++;
+        continue;
+      }
+    }
+
+    const payload: Record<string, string> = { title, body: pushBody };
+    if (url) payload.url = url;
+
     try {
-      const subscription = JSON.parse(raw);
       const { endpoint, headers, body: reqBody } = await buildPushHTTPRequest({
         privateJWK,
-        subscription,
+        subscription: { endpoint: sub.endpoint, keys: sub.keys },
         message: {
-          payload: { title, body: pushBody },
+          payload,
           adminContact: "mailto:test@example.com",
         },
       });
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: reqBody,
-      });
+      const res = await fetch(endpoint, { method: "POST", headers, body: reqBody });
       if (res.status === 201) {
         sent++;
       } else {
         failed++;
-        console.error("Push failed for", key.name, res.status, await res.text());
-        if (res.status === 410) {
-          await c.env.SUBSCRIPTIONS.delete(key.name);
-        }
+        console.error("Push failed", key.name, res.status, await res.text());
+        if (res.status === 410) await c.env.SUBSCRIPTIONS.delete(key.name);
       }
     } catch (err) {
       failed++;
-      console.error("Push error for", key.name, err);
+      console.error("Push error", key.name, err);
     }
   }
 
-  return c.json({ sent, failed, total: list.keys.length });
+  return c.json({ sent, failed, skipped, total: list.keys.length });
+});
+
+api.get("/api/subscriptions", async (c) => {
+  const list = await c.env.SUBSCRIPTIONS.list();
+  const subs: { id: string; tags: string[] }[] = [];
+  for (const key of list.keys) {
+    const raw = await c.env.SUBSCRIPTIONS.get(key.name);
+    if (!raw) continue;
+    const sub: StoredSubscription = JSON.parse(raw);
+    subs.push({ id: key.name, tags: sub.tags });
+  }
+  return c.json({ count: subs.length, subscriptions: subs });
 });
 
 const requestHandler = createRequestHandler(
@@ -86,7 +126,6 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       return api.fetch(request, env as unknown as never, ctx);
     }
-
     const loadContext = new RouterContextProvider();
     (loadContext as Record<string, unknown>).cloudflare = { env, ctx };
     return requestHandler(request, loadContext);

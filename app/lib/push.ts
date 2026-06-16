@@ -15,7 +15,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return array;
 }
 
-export async function subscribeToPush(): Promise<PushSubscription> {
+export async function subscribeToPush(tags: string[] = []): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready;
   const vapidKey = await getVapidKey();
   const subscription = await registration.pushManager.subscribe({
@@ -25,7 +25,7 @@ export async function subscribeToPush(): Promise<PushSubscription> {
   await fetch("/api/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(subscription),
+    body: JSON.stringify({ ...subscription.toJSON(), tags }),
   });
   return subscription;
 }
