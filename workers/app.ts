@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { createRequestHandler } from "react-router";
+import { RouterContextProvider, createRequestHandler } from "react-router";
 import webpush from "web-push";
 
 type Env = {
@@ -80,8 +80,9 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       return api.fetch(request, env as unknown as never, ctx);
     }
-    return requestHandler(request, {
-      cloudflare: { env, ctx },
-    });
+
+    const loadContext = new RouterContextProvider();
+    (loadContext as Record<string, unknown>).cloudflare = { env, ctx };
+    return requestHandler(request, loadContext);
   },
 } satisfies ExportedHandler<Env>;
