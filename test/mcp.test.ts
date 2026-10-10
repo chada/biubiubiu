@@ -1,0 +1,103 @@
+import { env, createExecutionContext } from "cloudflare:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../workers/app";
+import type { Env } from "../workers/types";
+import { FIXTURES, MASTER_KEY } from "./fixtures";
+
+function mcpCall(body: unknown, withAuth = true): Promise<Response> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+  };
+  if (withAuth) headers.Authorization = `Bearer ${MASTER_KEY}`;
+  const ctx = createExecutionContext();
+  const request = new Request("https://pwa.test/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], env as unknown as Env, ctx);
+}
+
+const realFetch = globalThis.fetch;
+
+beforeAll(() => {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("https://push.example.com")) return new Response(null, { status: 201 });
+    return realFetch(input as RequestInfo, init);
+  });
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+beforeEach(async () => {
+  for (const table of ["devices", "messages", "push_logs", "scheduled", "rate_limits"]) {
+    await env.DB.prepare(`DELETE FROM ${table}`).run();
+  }
+});
+
+describe("mcp endpoint", () => {
+  it("requires the master key", async () => {
+    const res = await mcpCall({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, false);
+    expect(res.status).toBe(401);
+  });
+
+  it("initializes and lists the push tools", async () => {
+    const init = await mcpCall({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "vitest", version: "1.0.0" },
+      },
+    });
+    expect(init.status).toBe(200);
+    const initBody = (await init.json()) as { result?: { serverInfo?: { name?: string } } };
+    expect(initBody.result?.serverInfo?.name).toBe("pwa-push");
+
+    const list = await mcpCall({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    expect(list.status).toBe(200);
+    const listBody = (await list.json()) as { result?: { tools?: Array<{ name: string }> } };
+    const names = listBody.result?.tools?.map((t) => t.name) ?? [];
+    expect(names).toContain("send_notification");
+    expect(names).toContain("schedule_notification");
+    expect(names).toContain("list_devices");
+  });
+
+  it("sends a notification through the send_notification tool", async () => {
+    // Register a device; outbound push is mocked to succeed.
+    const subscribeRequest = new Request("https://pwa.test/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        endpoint: "https://push.example.com/mcp-device",
+        keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth },
+        userId: "mcp-user",
+      }),
+    });
+    await worker.fetch(
+      subscribeRequest as unknown as Parameters<typeof worker.fetch>[0],
+      env as unknown as Env,
+      createExecutionContext()
+    );
+
+    const call = await mcpCall({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "send_notification", arguments: { body: "hello from mcp" } },
+    });
+    expect(call.status).toBe(200);
+    const body = (await call.json()) as {
+      result?: { content?: Array<{ text?: string }>; isError?: boolean };
+    };
+    expect(body.result?.isError).toBeFalsy();
+    const payload = JSON.parse(body.result?.content?.[0]?.text ?? "{}") as { total: number };
+    expect(payload.total).toBe(1);
+  });
+});

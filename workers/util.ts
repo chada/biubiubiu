@@ -1,0 +1,117 @@
+import type { MessageLevel } from './types';
+
+export const nowMs = () => Date.now();
+
+/** Stable id derived from a push endpoint (same scheme as the legacy KV ids). */
+export function endpointHashId(endpoint: string): string {
+  return btoa(endpoint).replace(/[+/=]/g, '').slice(0, 64);
+}
+
+export function b64url(bytes: Uint8Array): string {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** 22-char random key, same shape as Bark device keys. */
+export function randomDeviceKey(): string {
+  return b64url(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Constant-time-ish credential comparison (both sides are hashed first). */
+export async function credentialsEqual(a: string, b: string): Promise<boolean> {
+  if (!a || !b) return false;
+  const [ha, hb] = await Promise.all([sha256Hex(a), sha256Hex(b)]);
+  let diff = ha.length ^ hb.length;
+  for (let i = 0; i < ha.length && i < hb.length; i++) diff |= ha.charCodeAt(i) ^ hb.charCodeAt(i);
+  return diff === 0;
+}
+
+export function safeJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function parseJsonArray(raw: string | null | undefined): string[] {
+  const value = safeJson<unknown>(raw, []);
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === 'string');
+}
+
+export function toInt(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number.parseInt(String(value), 10);
+  return Number.isFinite(n) ? Math.trunc(n) : undefined;
+}
+
+export function isTrue(value: unknown): boolean {
+  return value === true || value === 1 || value === '1' || value === 'true';
+}
+
+/** Accepts ISO strings, unix seconds, unix milliseconds, or numeric strings. */
+export function parseTime(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+  }
+  const str = String(value).trim();
+  if (/^\d+$/.test(str)) {
+    const n = Number.parseInt(str, 10);
+    return n < 1e12 ? n * 1000 : n;
+  }
+  const parsed = Date.parse(str);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function normalizeLevel(value: unknown): MessageLevel {
+  switch (String(value ?? '').toLowerCase()) {
+    case 'timesensitive':
+    case 'time-sensitive':
+      return 'timeSensitive';
+    case 'passive':
+      return 'passive';
+    case 'critical':
+      return 'critical';
+    default:
+      return 'active';
+  }
+}
+
+/** Web Push Urgency header mapping (best effort; iOS does not change system UI). */
+export function urgencyForLevel(level: MessageLevel): 'very-low' | 'low' | 'normal' | 'high' {
+  switch (level) {
+    case 'passive':
+      return 'low';
+    case 'timeSensitive':
+    case 'critical':
+      return 'high';
+    default:
+      return 'normal';
+  }
+}
+
+export const MAX_PUSH_TTL = 24 * 60 * 60; // pushforge caps VAPID JWT exp at 24h
+
+export function pushTtlSeconds(messageTtl: number | undefined): number {
+  if (!messageTtl || messageTtl <= 0) return MAX_PUSH_TTL;
+  return Math.min(Math.max(messageTtl, 60), MAX_PUSH_TTL);
+}
+
+/** Topic must be <=32 chars of [A-Za-z0-9_-]; falls back to a stable hash. */
+export async function topicForId(id: string): Promise<string> {
+  if (/^[A-Za-z0-9_-]{1,32}$/.test(id)) return id;
+  return (await sha256Hex(id)).slice(0, 32);
+}
+
+export function truncate(value: string, max = 500): string {
+  return value.length > max ? `${value.slice(0, max)}…` : value;
+}

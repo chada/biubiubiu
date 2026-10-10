@@ -4,8 +4,10 @@ import { Badge } from "@/components/ui/badge";
 const NAV_ITEMS = [
   { to: "/", label: "Home" },
   { to: "/messages", label: "Messages" },
-  { to: "/alerts", label: "Alerts" },
+  { to: "/activity", label: "Activity" },
+  { to: "/devices", label: "Devices" },
   { to: "/send", label: "Send" },
+  { to: "/settings", label: "Settings" },
 ] as const;
 
 export function Nav() {
@@ -23,7 +25,7 @@ export function Nav() {
             <Link
               key={to}
               to={to}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
                 active
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted"

@@ -1,45 +1,215 @@
-self.addEventListener("push", (event) => {
-  let data = { title: "Notification", body: "", url: "/" };
+/* PWA push service worker: notifications, badge, id-replace, delete, decryption. */
+
+const DB_NAME = "pwa-push";
+const STORE = "kv";
+
+function idbGet(key) {
+  return new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(STORE)) {
+          request.result.createObjectStore(STORE);
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction(STORE, "readonly");
+          const get = tx.objectStore(STORE).get(key);
+          get.onsuccess = () => resolve(get.result);
+          get.onerror = () => resolve(undefined);
+        } catch {
+          resolve(undefined);
+        }
+        db.close();
+      };
+      request.onerror = () => resolve(undefined);
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = atob(base64);
+  const array = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) array[i] = rawData.charCodeAt(i);
+  return array;
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function hexToBytes(value) {
+  if (!/^[0-9a-fA-F]+$/.test(value) || value.length % 2 !== 0) return null;
+  const bytes = new Uint8Array(value.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function decryptPayload(ciphertext, ivText) {
+  const keyText = await idbGet("encryption-key");
+  if (!keyText || typeof keyText !== "string") throw new Error("no key");
+  const keyBytes = new TextEncoder().encode(keyText);
+  if (keyBytes.length !== 16 && keyBytes.length !== 32) throw new Error("bad key length");
+  const ivBytes = hexToBytes(ivText) || new TextEncoder().encode(ivText);
+  if (ivBytes.length !== 16) throw new Error("bad iv");
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-CBC", false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-CBC", iv: ivBytes },
+    key,
+    base64ToBytes(ciphertext)
+  );
+  return new TextDecoder().decode(plain);
+}
+
+async function setBadge(value) {
+  try {
+    if (typeof value !== "number" || Number.isNaN(value)) return;
+    if (!self.navigator || !self.navigator.setAppBadge) return;
+    if (value > 0) await self.navigator.setAppBadge(value);
+    else await self.navigator.clearAppBadge();
+  } catch {
+    /* best effort */
+  }
+}
+
+async function closeNotifications(tag) {
+  try {
+    const notifications = await self.registration.getNotifications(tag ? { tag } : {});
+    for (const notification of notifications) notification.close();
+  } catch {
+    /* best effort */
+  }
+}
+
+async function handlePush(event) {
+  let data = { title: "Notification", body: "" };
   if (event.data) {
     try {
       data = event.data.json();
     } catch {
-      data.body = event.data.text();
+      data = { title: "Notification", body: event.data.text() };
     }
   }
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: "/icon-192.svg",
-      badge: "/icon-192.svg",
-      tag: "pwa-push",
-      renotify: true,
-      data: { url: data.url || "/" },
-    })
-  );
+
+  if (data.ciphertext) {
+    try {
+      const plain = JSON.parse(await decryptPayload(data.ciphertext, data.iv));
+      data = { ...plain, id: data.id };
+    } catch {
+      data = { title: "加密消息", body: "无法解密：请在设置页配置正确的加密密钥" };
+    }
+  }
+
+  // Bark-style delete command: close the matching notification, show nothing.
+  if (data.type === "delete") {
+    await closeNotifications(data.id ? "msg-" + data.id : undefined);
+    return;
+  }
+
+  await setBadge(typeof data.badge === "number" ? data.badge : undefined);
+
+  const tag = data.id ? "msg-" + data.id : undefined;
+  const options = {
+    body: data.body || "",
+    icon: data.icon || "/icon-192.svg",
+    badge: "/icon-192.svg",
+    data: {
+      url: data.url || "/",
+      group: data.group || "default",
+      copy: data.copy || "",
+      id: data.id || "",
+    },
+  };
+  if (tag) {
+    options.tag = tag;
+    options.renotify = true;
+  }
+  if (data.image) options.image = data.image;
+
+  await self.registration.showNotification(data.title || "Notification", options);
+}
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(handlePush(event));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "/";
+  const target = event.notification.data && event.notification.data.url ? event.notification.data.url : "/";
+  let targetUrl;
+  try {
+    targetUrl = new URL(target, self.registration.scope).href;
+  } catch {
+    targetUrl = new URL("/", self.registration.scope).href;
+  }
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clients) => {
-        for (const client of clients) {
-          if (
-            client.url.includes(self.registration.scope) &&
-            "focus" in client
-          ) {
-            client.navigate(targetUrl);
-            return client.focus();
-          }
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.includes(self.registration.scope) && "focus" in client) {
+          if ("navigate" in client) client.navigate(targetUrl);
+          return client.focus();
         }
-        return self.clients.openWindow(targetUrl);
-      })
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
+});
+
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type === "close-notification" && data.tag) {
+    event.waitUntil(closeNotifications(data.tag));
+  } else if (data.type === "set-badge") {
+    event.waitUntil(setBadge(data.value));
+  } else if (data.type === "clear-badge") {
+    event.waitUntil(setBadge(0));
+  }
+});
+
+// Push subscriptions can be rotated by the browser; re-register transparently.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const registrationInfo = (await idbGet("registration")) || {};
+        const response = await fetch("/api/vapid-key");
+        const { publicKey } = await response.json();
+        const subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+        await fetch("/api/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...subscription.toJSON(),
+            userId: registrationInfo.userId,
+            group: registrationInfo.group,
+            deviceKey: registrationInfo.deviceKey,
+            name: registrationInfo.name,
+          }),
+        });
+      } catch {
+        /* the page will re-register on next open */
+      }
+    })()
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
+
+// A fetch listener keeps the app installable on Chromium; it does not intercept.
+self.addEventListener("fetch", () => {});

@@ -20,13 +20,15 @@ import {
   getExistingSubscription,
   getPermissionState,
   getUserId,
+  getStoredGroup,
+  ensureRegistration,
 } from "@/lib/push";
 import type { Route } from "./+types/home";
 
 export function meta({}: Route.MetaArgs) {
   return [
-    { title: "PWA Push Test" },
-    { name: "description", content: "Test push notifications on iOS PWA" },
+    { title: "PWA Push" },
+    { name: "description", content: "Self-hosted push notifications for scripts and alerts" },
   ];
 }
 
@@ -42,56 +44,65 @@ export default function Home() {
   const [userId, setUserId] = useState("");
   const [group, setGroup] = useState("default");
   const [subscribedGroup, setSubscribedGroup] = useState("");
+  const [deviceKey, setDeviceKey] = useState("");
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setUserId(getUserId());
+    const uid = getUserId();
+    setUserId(uid);
     setPermission(getPermissionState());
+    setGroup(getStoredGroup());
     setIsStandalone(
       window.matchMedia("(display-mode: standalone)").matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone ===
-          true
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true
     );
-    getExistingSubscription().then((sub) => {
+    (async () => {
+      const sub = await getExistingSubscription();
       if (sub) {
         setStatus("subscribed");
-        const stored = localStorage.getItem("pwa-push-group");
-        if (stored) setSubscribedGroup(stored);
+        setSubscribedGroup(getStoredGroup());
+        const key = await ensureRegistration(uid);
+        if (key) setDeviceKey(key);
       }
-    });
+    })();
   }, []);
 
   const handleSubscribe = useCallback(async () => {
     setStatus("subscribing");
     setError("");
     try {
-      await subscribeToPush(userId, group);
+      const { deviceKey: key } = await subscribeToPush(userId, group);
+      setDeviceKey(key);
       setStatus("subscribed");
       setPermission("granted");
       setSubscribedGroup(group);
-      localStorage.setItem("pwa-push-group", group);
     } catch (err) {
       setStatus("error");
-      setError(err instanceof Error ? err.message : "Subscription failed");
+      setError(err instanceof Error ? err.message : "订阅失败");
     }
   }, [userId, group]);
 
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "";
+  const copyDeviceKey = useCallback(async () => {
+    if (!deviceKey) return;
+    await navigator.clipboard.writeText(deviceKey);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }, [deviceKey]);
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-b from-background to-muted/30">
-      <Card className="w-full max-w-md">
+      <Card className="w-full max-w-lg">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">PWA Push Test</CardTitle>
-          <CardDescription>Push notification proof of concept</CardDescription>
+          <CardTitle className="text-2xl">PWA Push</CardTitle>
+          <CardDescription>自建推送服务 · 脚本告警直达手机</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground">User ID</span>
-              <code className="text-xs font-mono truncate max-w-[180px]">
-                {userId || "..."}
-              </code>
+              <code className="text-xs font-mono truncate max-w-[200px]">{userId || "..."}</code>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground">Permission</span>
@@ -108,9 +119,7 @@ export default function Home() {
               </Badge>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">
-                Standalone PWA
-              </span>
+              <span className="text-sm text-muted-foreground">Standalone PWA</span>
               <Badge variant={isStandalone ? "default" : "secondary"}>
                 {isStandalone ? "Yes" : "No"}
               </Badge>
@@ -127,25 +136,32 @@ export default function Home() {
                 <Badge variant="outline">{subscribedGroup}</Badge>
               </div>
             )}
+            {deviceKey && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-muted-foreground shrink-0">Device Key</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <code className="text-xs font-mono truncate">{deviceKey}</code>
+                  <Button variant="outline" size="sm" onClick={copyDeviceKey}>
+                    {copied ? "已复制" : "复制"}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           {!isStandalone && (
             <div className="rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-3 text-sm text-yellow-700 dark:text-yellow-400">
-              <strong>iOS requires this app to be added to Home Screen
-              first.</strong>
+              <strong>iOS 需要先添加到主屏幕。</strong>
               <br />
-              Tap Share &rarr; &ldquo;Add to Home Screen&rdquo;, then open
-              from there.
+              点分享 → 添加到主屏幕，然后从主屏幕打开本应用。
             </div>
           )}
 
           {status !== "subscribed" && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <label className="text-sm text-muted-foreground">
-                  Select Group
-                </label>
-                <Select value={group} onValueChange={setGroup}>
+                <label className="text-sm text-muted-foreground">接收分组</label>
+                <Select value={group} onValueChange={(value) => value && setGroup(value)}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -165,40 +181,39 @@ export default function Home() {
                 size="lg"
               >
                 {status === "subscribing"
-                  ? "Subscribing..."
+                  ? "订阅中..."
                   : permission === "denied"
-                    ? "Permission Denied"
-                    : "Enable Notifications"}
+                    ? "权限被拒绝"
+                    : "启用通知"}
               </Button>
             </div>
           )}
 
-          {status === "subscribed" && (
+          {status === "subscribed" && deviceKey && (
             <div className="rounded-lg border border-green-500/50 bg-green-500/10 p-3 text-sm text-green-700 dark:text-green-400 space-y-3">
-              <p className="font-medium">Subscribed! Send via curl:</p>
+              <p className="font-medium">已订阅！用以下方式发送通知：</p>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Push to this user:</p>
+                <p className="text-xs text-muted-foreground">极简 GET（Bark 风格）：</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
-                  curl -X POST {origin}/api/send {"\\"}<br />
-                  {"  "}-H "Content-Type: application/json" {"\\"}<br />
-                  {"  "}-d {`'{"title":"Hi","body":"Hello!","userId":"${userId.slice(0, 8)}..."}'`}
+                  curl {origin}/{deviceKey}/标题/内容
                 </code>
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Push to group:</p>
+                <p className="text-xs text-muted-foreground">JSON 接口（需主密钥，可群发）：</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
                   curl -X POST {origin}/api/send {"\\"}<br />
+                  {"  "}-H "Authorization: Bearer &lt;MASTER_KEY&gt;" {"\\"}<br />
                   {"  "}-H "Content-Type: application/json" {"\\"}<br />
-                  {"  "}-d {'\'{"title":"VIP","body":"Hi!","group":"vip"}\''}
+                  {"  "}-d {'\'{"title":"Hi","body":"Hello!"}\''}
                 </code>
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">List all subscriptions:</p>
+                <p className="text-xs text-muted-foreground">查看设备列表：</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
-                  curl {origin}/api/subscriptions
+                  curl -H "Authorization: Bearer &lt;MASTER_KEY&gt;" {origin}/api/devices
                 </code>
               </div>
             </div>

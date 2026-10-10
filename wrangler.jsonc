@@ -7,6 +7,17 @@
 	"routes": [
 		{ "pattern": "push.example.com", "custom_domain": true }
 	],
+	"triggers": {
+		"crons": ["* * * * *", "17 * * * *"]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "pwa-push-db",
+			"database_id": "",
+			"migrations_dir": "migrations"
+		}
+	],
 	"kv_namespaces": [
 		{
 			"binding": "SUBSCRIPTIONS",
