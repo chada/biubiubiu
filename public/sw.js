@@ -72,6 +72,47 @@ async function decryptPayload(ciphertext, ivText) {
   return new TextDecoder().decode(plain);
 }
 
+// The page mirrors its locale into IndexedDB (see app/lib/i18n.tsx).
+const TEXTS = {
+  en: {
+    defaultTitle: "Notification",
+    undecryptable: {
+      title: "Encrypted message",
+      body: "Unable to decrypt: set the correct encryption key in Settings",
+    },
+  },
+  zh: {
+    defaultTitle: "通知",
+    undecryptable: { title: "加密消息", body: "无法解密：请在设置页配置正确的加密密钥" },
+  },
+  ja: {
+    defaultTitle: "通知",
+    undecryptable: {
+      title: "暗号化されたメッセージ",
+      body: "復号できません：設定で正しい暗号化キーを登録してください",
+    },
+  },
+  ko: {
+    defaultTitle: "알림",
+    undecryptable: {
+      title: "암호화된 메시지",
+      body: "복호화할 수 없습니다: 설정에서 올바른 암호화 키를 등록하세요",
+    },
+  },
+  es: {
+    defaultTitle: "Notificación",
+    undecryptable: {
+      title: "Mensaje cifrado",
+      body: "No se puede descifrar: configura la clave de cifrado correcta en Ajustes",
+    },
+  },
+};
+
+async function localeText() {
+  const locale = await idbGet("locale");
+  return TEXTS[locale] || TEXTS.en;
+}
+
 async function setBadge(value) {
   try {
     if (typeof value !== "number" || Number.isNaN(value)) return;
@@ -93,12 +134,13 @@ async function closeNotifications(tag) {
 }
 
 async function handlePush(event) {
-  let data = { title: "Notification", body: "" };
+  const texts = await localeText();
+  let data = { title: texts.defaultTitle || "Notification", body: "" };
   if (event.data) {
     try {
       data = event.data.json();
     } catch {
-      data = { title: "Notification", body: event.data.text() };
+      data = { title: texts.defaultTitle || "Notification", body: event.data.text() };
     }
   }
 
@@ -107,7 +149,7 @@ async function handlePush(event) {
       const plain = JSON.parse(await decryptPayload(data.ciphertext, data.iv));
       data = { ...plain, id: data.id };
     } catch {
-      data = { title: "加密消息", body: "无法解密：请在设置页配置正确的加密密钥" };
+      data = texts.undecryptable;
     }
   }
 
@@ -137,7 +179,7 @@ async function handlePush(event) {
   }
   if (data.image) options.image = data.image;
 
-  await self.registration.showNotification(data.title || "Notification", options);
+  await self.registration.showNotification(data.title || texts.defaultTitle || "Notification", options);
 }
 
 self.addEventListener("push", (event) => {

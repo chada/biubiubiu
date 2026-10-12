@@ -23,13 +23,12 @@ import {
   getStoredGroup,
   ensureRegistration,
 } from "@/lib/push";
+import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/home";
 
-export function meta({}: Route.MetaArgs) {
-  return [
-    { title: "PWA Push" },
-    { name: "description", content: "Self-hosted push notifications for scripts and alerts" },
-  ];
+export function meta({ matches }: Route.MetaArgs) {
+  const t = metaTranslator(matches);
+  return [{ title: "PWA Push" }, { name: "description", content: t("meta.description") }];
 }
 
 const GROUPS = ["default", "vip", "beta", "admin"] as const;
@@ -46,6 +45,7 @@ export default function Home() {
   const [subscribedGroup, setSubscribedGroup] = useState("");
   const [deviceKey, setDeviceKey] = useState("");
   const [copied, setCopied] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     const uid = getUserId();
@@ -78,9 +78,9 @@ export default function Home() {
       setSubscribedGroup(group);
     } catch (err) {
       setStatus("error");
-      setError(err instanceof Error ? err.message : "订阅失败");
+      setError(t.error(err, "home.subscribeFailed"));
     }
-  }, [userId, group]);
+  }, [userId, group, t]);
 
   const copyDeviceKey = useCallback(async () => {
     if (!deviceKey) return;
@@ -96,16 +96,16 @@ export default function Home() {
       <Card className="w-full max-w-lg">
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">PWA Push</CardTitle>
-          <CardDescription>自建推送服务 · 脚本告警直达手机</CardDescription>
+          <CardDescription>{t("home.tagline")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">User ID</span>
+              <span className="text-sm text-muted-foreground">{t("home.userId")}</span>
               <code className="text-xs font-mono truncate max-w-[200px]">{userId || "..."}</code>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Permission</span>
+              <span className="text-sm text-muted-foreground">{t("home.permission")}</span>
               <Badge
                 variant={
                   permission === "granted"
@@ -115,34 +115,36 @@ export default function Home() {
                       : "secondary"
                 }
               >
-                {permission}
+                {permission === "granted" || permission === "denied"
+                  ? t(`home.permission.${permission}`)
+                  : t("home.permission.default")}
               </Badge>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Standalone PWA</span>
+              <span className="text-sm text-muted-foreground">{t("home.standalone")}</span>
               <Badge variant={isStandalone ? "default" : "secondary"}>
-                {isStandalone ? "Yes" : "No"}
+                {isStandalone ? t("common.yes") : t("common.no")}
               </Badge>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">Subscription</span>
+              <span className="text-sm text-muted-foreground">{t("home.subscription")}</span>
               <Badge variant={status === "subscribed" ? "default" : "secondary"}>
-                {status === "subscribed" ? "Active" : "None"}
+                {status === "subscribed" ? t("home.subscription.active") : t("home.subscription.none")}
               </Badge>
             </div>
             {subscribedGroup && (
               <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Group</span>
+                <span className="text-sm text-muted-foreground">{t("home.group")}</span>
                 <Badge variant="outline">{subscribedGroup}</Badge>
               </div>
             )}
             {deviceKey && (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm text-muted-foreground shrink-0">Device Key</span>
+                <span className="text-sm text-muted-foreground shrink-0">{t("home.deviceKey")}</span>
                 <div className="flex items-center gap-2 min-w-0">
                   <code className="text-xs font-mono truncate">{deviceKey}</code>
                   <Button variant="outline" size="sm" onClick={copyDeviceKey}>
-                    {copied ? "已复制" : "复制"}
+                    {copied ? t("common.copied") : t("common.copy")}
                   </Button>
                 </div>
               </div>
@@ -151,16 +153,16 @@ export default function Home() {
 
           {!isStandalone && (
             <div className="rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-3 text-sm text-yellow-700 dark:text-yellow-400">
-              <strong>iOS 需要先添加到主屏幕。</strong>
+              <strong>{t("home.iosTitle")}</strong>
               <br />
-              点分享 → 添加到主屏幕，然后从主屏幕打开本应用。
+              {t("home.iosHint")}
             </div>
           )}
 
           {status !== "subscribed" && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <label className="text-sm text-muted-foreground">接收分组</label>
+                <label className="text-sm text-muted-foreground">{t("home.receiveGroup")}</label>
                 <Select value={group} onValueChange={(value) => value && setGroup(value)}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -181,27 +183,27 @@ export default function Home() {
                 size="lg"
               >
                 {status === "subscribing"
-                  ? "订阅中..."
+                  ? t("home.subscribing")
                   : permission === "denied"
-                    ? "权限被拒绝"
-                    : "启用通知"}
+                    ? t("home.permissionDenied")
+                    : t("home.enable")}
               </Button>
             </div>
           )}
 
           {status === "subscribed" && deviceKey && (
             <div className="rounded-lg border border-green-500/50 bg-green-500/10 p-3 text-sm text-green-700 dark:text-green-400 space-y-3">
-              <p className="font-medium">已订阅！用以下方式发送通知：</p>
+              <p className="font-medium">{t("home.subscribed")}</p>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">极简 GET（Bark 风格）：</p>
+                <p className="text-xs text-muted-foreground">{t("home.howGet")}</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
-                  curl {origin}/{deviceKey}/标题/内容
+                  curl {origin}/{deviceKey}/{t("home.exampleTitle")}/{t("home.exampleBody")}
                 </code>
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">JSON 接口（需主密钥，可群发）：</p>
+                <p className="text-xs text-muted-foreground">{t("home.howJson")}</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
                   curl -X POST {origin}/api/send {"\\"}<br />
                   {"  "}-H "Authorization: Bearer &lt;MASTER_KEY&gt;" {"\\"}<br />
@@ -211,7 +213,7 @@ export default function Home() {
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">查看设备列表：</p>
+                <p className="text-xs text-muted-foreground">{t("home.howDevices")}</p>
                 <code className="block text-xs break-all bg-black/5 dark:bg-white/5 p-2 rounded">
                   curl -H "Authorization: Bearer &lt;MASTER_KEY&gt;" {origin}/api/devices
                 </code>

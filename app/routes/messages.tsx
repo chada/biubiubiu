@@ -8,10 +8,11 @@ import { apiJson } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { syncAppBadge } from "@/lib/push";
 import type { ApiMessage } from "@/lib/types";
+import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/messages";
 
-export function meta({}: Route.MetaArgs) {
-  return [{ title: "Messages - PWA Push" }];
+export function meta({ matches }: Route.MetaArgs) {
+  return [{ title: `${metaTranslator(matches)("nav.messages")} - PWA Push` }];
 }
 
 function MessageList() {
@@ -21,6 +22,7 @@ function MessageList() {
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const { t, locale } = useI18n();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -34,10 +36,10 @@ function MessageList() {
       setGroups(data.groups);
       setUnread(data.unread);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载失败");
+      setError(t.error(err, "common.loadFailed"));
     }
     setLoading(false);
-  }, [filter]);
+  }, [filter, t]);
 
   useEffect(() => {
     load();
@@ -53,27 +55,27 @@ function MessageList() {
       setMessages((prev) => prev.map((m) => ({ ...m, read: 1 })));
       setUnread(0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "操作失败");
+      setError(t.error(err, "common.actionFailed"));
     }
-  }, []);
+  }, [t]);
 
   return (
     <div className="max-w-2xl mx-auto p-4 space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">
-          Messages
+          {t("nav.messages")}
           {unread > 0 && (
             <Badge className="ml-2" variant="destructive">
-              {unread} 未读
+              {t("messages.unread", { count: unread })}
             </Badge>
           )}
         </h1>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            刷新
+            {t("common.refresh")}
           </Button>
           <Button variant="outline" size="sm" onClick={markAllRead} disabled={unread === 0}>
-            全部已读
+            {t("messages.markAllRead")}
           </Button>
         </div>
       </div>
@@ -87,7 +89,7 @@ function MessageList() {
             className="shrink-0"
             onClick={() => setFilter(g)}
           >
-            {g || "全部"}
+            {g || t("messages.all")}
           </Button>
         ))}
       </div>
@@ -99,11 +101,11 @@ function MessageList() {
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">加载中...</p>
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : messages.length === 0 ? (
         <Card>
           <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            暂无消息。发送一条推送后会自动出现在这里。
+            {t("messages.empty")}
           </CardContent>
         </Card>
       ) : (
@@ -115,10 +117,10 @@ function MessageList() {
                   <div className="flex items-center justify-between gap-2">
                     <CardTitle className="text-base truncate">
                       {msg.encrypted ? "🔒 " : ""}
-                      {msg.title || (msg.encrypted ? "加密消息" : "(无标题)")}
+                      {msg.title || (msg.encrypted ? t("messages.encryptedTitle") : t("common.untitled"))}
                     </CardTitle>
                     <span className="text-xs text-muted-foreground shrink-0">
-                      {formatRelative(msg.created_at)}
+                      {formatRelative(msg.created_at, locale)}
                     </span>
                   </div>
                   {msg.subtitle && (
@@ -127,7 +129,7 @@ function MessageList() {
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <CardDescription className="line-clamp-2 break-all">
-                    {msg.encrypted ? "加密内容（在详情页解密）" : msg.body}
+                    {msg.encrypted ? t("messages.encryptedPreview") : msg.body}
                   </CardDescription>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline" className="text-xs">

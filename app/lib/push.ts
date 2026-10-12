@@ -1,3 +1,4 @@
+import { I18nError } from "./i18n";
 import { idbSet } from "./idb";
 
 const USER_ID_KEY = "pwa-push-user-id";
@@ -76,7 +77,7 @@ async function registerOnServer(
   });
   const data = (await res.json()) as { deviceKey?: string; group?: string; error?: string };
   if (!res.ok || !data.deviceKey) {
-    throw new Error(data.error || "注册设备失败");
+    throw data.error ? new Error(data.error) : new I18nError("push.registerFailed");
   }
   rememberRegistration(userId, data.group || group, data.deviceKey);
   return data.deviceKey;

@@ -1,3 +1,5 @@
+import { I18nError } from "./i18n";
+
 const MASTER_KEY_STORAGE = "pwa-push-master-key";
 
 export function getMasterKey(): string {
@@ -25,7 +27,7 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
   const res = await apiFetch(path, init);
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    throw new Error(data.error || `请求失败 (HTTP ${res.status})`);
+    throw data.error ? new Error(data.error) : new I18nError("common.requestFailed", { status: res.status });
   }
   return data;
 }

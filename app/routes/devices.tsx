@@ -7,10 +7,11 @@ import { Input } from "@/components/ui/input";
 import { apiJson } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import type { ApiDevice } from "@/lib/types";
+import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/devices";
 
-export function meta({}: Route.MetaArgs) {
-  return [{ title: "Devices - PWA Push" }];
+export function meta({ matches }: Route.MetaArgs) {
+  return [{ title: `${metaTranslator(matches)("nav.devices")} - PWA Push` }];
 }
 
 interface Draft {
@@ -25,6 +26,7 @@ function DevicesInner() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState("");
+  const { t, locale } = useI18n();
 
   const load = useCallback(async () => {
     setError("");
@@ -43,9 +45,9 @@ function DevicesInner() {
         return next;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载失败");
+      setError(t.error(err, "common.loadFailed"));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -73,42 +75,42 @@ function DevicesInner() {
               .filter(Boolean),
           }),
         });
-        setNotice("已保存");
+        setNotice(t("devices.saved"));
         load();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "保存失败");
+        setError(t.error(err, "common.saveFailed"));
       }
     },
-    [drafts, load]
+    [drafts, load, t]
   );
 
   const rotate = useCallback(
     async (device: ApiDevice) => {
-      if (!confirm(`轮换「${device.name || device.platform || "设备"}」的 device key？旧 key 会立即失效。`)) return;
+      if (!confirm(t("devices.confirmRotate", { name: device.name || device.platform || t("common.device") }))) return;
       try {
         const data = await apiJson<{ deviceKey: string }>(`/api/devices/${device.id}/rotate-key`, {
           method: "POST",
         });
-        setNotice(`新 device key：${data.deviceKey}`);
+        setNotice(t("devices.newKey", { key: data.deviceKey }));
         load();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "轮换失败");
+        setError(t.error(err, "devices.rotateFailed"));
       }
     },
-    [load]
+    [load, t]
   );
 
   const remove = useCallback(
     async (device: ApiDevice) => {
-      if (!confirm(`删除设备「${device.name || device.platform || device.id}」？该设备将不再收到推送。`)) return;
+      if (!confirm(t("devices.confirmDelete", { name: device.name || device.platform || device.id }))) return;
       try {
         await apiJson(`/api/devices/${device.id}`, { method: "DELETE" });
         load();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "删除失败");
+        setError(t.error(err, "common.deleteFailed"));
       }
     },
-    [load]
+    [load, t]
   );
 
   const copy = useCallback(async (key: string) => {
@@ -120,9 +122,9 @@ function DevicesInner() {
   return (
     <div className="max-w-2xl mx-auto p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Devices</h1>
+        <h1 className="text-2xl font-bold">{t("nav.devices")}</h1>
         <Button variant="outline" size="sm" onClick={load}>
-          刷新
+          {t("common.refresh")}
         </Button>
       </div>
 
@@ -140,7 +142,7 @@ function DevicesInner() {
       {devices.length === 0 ? (
         <Card>
           <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            暂无设备。在手机上打开首页并启用通知后，设备会出现在这里。
+            {t("devices.empty")}
           </CardContent>
         </Card>
       ) : (
@@ -151,16 +153,19 @@ function DevicesInner() {
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="text-base truncate">
-                    {device.name || device.platform || "未命名设备"}
+                    {device.name || device.platform || t("devices.unnamed")}
                   </CardTitle>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">{device.group}</Badge>
-                    {device.disabled && <Badge variant="destructive">已停用</Badge>}
+                    {device.disabled && <Badge variant="destructive">{t("devices.disabled")}</Badge>}
                   </div>
                 </div>
                 <CardDescription>
-                  {device.platform || "unknown"} · 创建于 {formatDateTime(device.createdAt)}
-                  {device.lastSeenAt ? ` · 最近活跃 ${formatRelative(device.lastSeenAt)}` : ""}
+                  {device.platform || t("devices.unknownPlatform")} ·{" "}
+                  {t("devices.created", { date: formatDateTime(device.createdAt) })}
+                  {device.lastSeenAt
+                    ? ` · ${t("devices.lastSeen", { time: formatRelative(device.lastSeenAt, locale) })}`
+                    : ""}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -169,43 +174,43 @@ function DevicesInner() {
                     {device.deviceKey}
                   </code>
                   <Button variant="outline" size="sm" onClick={() => copy(device.deviceKey)}>
-                    {copied === device.deviceKey ? "已复制" : "复制"}
+                    {copied === device.deviceKey ? t("common.copied") : t("common.copy")}
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => rotate(device)}>
-                    轮换
+                    {t("devices.rotate")}
                   </Button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">名称</label>
+                    <label className="text-xs text-muted-foreground">{t("devices.name")}</label>
                     <Input
                       value={draft.name}
                       onChange={(e) => updateDraft(device.id, { name: e.target.value })}
-                      placeholder="如：我的 iPhone"
+                      placeholder={t("devices.namePlaceholder")}
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">分组</label>
+                    <label className="text-xs text-muted-foreground">{t("devices.group")}</label>
                     <Input
                       value={draft.group}
                       onChange={(e) => updateDraft(device.id, { group: e.target.value })}
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">静音分组（逗号分隔）</label>
+                    <label className="text-xs text-muted-foreground">{t("devices.muted")}</label>
                     <Input
                       value={draft.muted}
                       onChange={(e) => updateDraft(device.id, { muted: e.target.value })}
-                      placeholder="如：beta, admin"
+                      placeholder={t("devices.mutedPlaceholder")}
                     />
                   </div>
                 </div>
                 <div className="flex items-center justify-between">
                   <Button size="sm" onClick={() => save(device)}>
-                    保存
+                    {t("common.save")}
                   </Button>
                   <Button size="sm" variant="destructive" onClick={() => remove(device)}>
-                    删除设备
+                    {t("devices.delete")}
                   </Button>
                 </div>
               </CardContent>

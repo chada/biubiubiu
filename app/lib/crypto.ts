@@ -1,3 +1,4 @@
+import { I18nError } from "./i18n";
 import { idbDelete, idbGet, idbSet } from "./idb";
 
 const ENCRYPTION_KEY = "encryption-key";
@@ -45,10 +46,10 @@ export async function decryptMessage(
 ): Promise<string> {
   const keyBytes = new TextEncoder().encode(keyText);
   if (keyBytes.length !== 16 && keyBytes.length !== 32) {
-    throw new Error("加密密钥必须是 16 或 32 个字符");
+    throw new I18nError("crypto.keyLength");
   }
   const ivBytes = hexToBytes(ivText) ?? toBuffer(new TextEncoder().encode(ivText));
-  if (ivBytes.length !== 16) throw new Error("IV 必须是 16 字节");
+  if (ivBytes.length !== 16) throw new I18nError("crypto.ivLength");
   const key = await crypto.subtle.importKey("raw", toBuffer(keyBytes), "AES-CBC", false, ["decrypt"]);
   const plain = await crypto.subtle.decrypt(
     { name: "AES-CBC", iv: ivBytes },

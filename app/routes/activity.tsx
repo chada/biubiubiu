@@ -6,10 +6,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { apiJson } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ApiLog } from "@/lib/types";
+import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
 import type { Route } from "./+types/activity";
 
-export function meta({}: Route.MetaArgs) {
-  return [{ title: "Activity - PWA Push" }];
+export function meta({ matches }: Route.MetaArgs) {
+  return [{ title: `${metaTranslator(matches)("nav.activity")} - PWA Push` }];
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -18,10 +19,17 @@ const STATUS_STYLE: Record<string, string> = {
   skipped: "bg-muted text-muted-foreground",
 };
 
+const STATUS_LABEL: Record<string, MessageKey> = {
+  sent: "activity.status.sent",
+  failed: "activity.status.failed",
+  skipped: "activity.status.skipped",
+};
+
 function ActivityInner() {
   const [logs, setLogs] = useState<ApiLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const { t } = useI18n();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -30,10 +38,10 @@ function ActivityInner() {
       const data = await apiJson<{ logs: ApiLog[] }>("/api/logs?limit=100");
       setLogs(data.logs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载失败");
+      setError(t.error(err, "common.loadFailed"));
     }
     setLoading(false);
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -42,12 +50,12 @@ function ActivityInner() {
   return (
     <div className="max-w-2xl mx-auto p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Activity</h1>
+        <h1 className="text-2xl font-bold">{t("nav.activity")}</h1>
         <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          刷新
+          {t("common.refresh")}
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">最近 100 条投递记录（每条消息 × 每台设备）。</p>
+      <p className="text-sm text-muted-foreground">{t("activity.description")}</p>
 
       {error && (
         <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
@@ -56,11 +64,11 @@ function ActivityInner() {
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">加载中...</p>
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : logs.length === 0 ? (
         <Card>
           <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            暂无投递记录。
+            {t("activity.empty")}
           </CardContent>
         </Card>
       ) : (
@@ -70,15 +78,15 @@ function ActivityInner() {
               <CardContent className="py-3 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium truncate">
-                    {log.message_title || "(无标题)"}
+                    {log.message_title || t("common.untitled")}
                   </span>
                   <Badge variant="outline" className="text-xs shrink-0">
-                    {log.status}
+                    {STATUS_LABEL[log.status] ? t(STATUS_LABEL[log.status]) : log.status}
                   </Badge>
                 </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span className="truncate">
-                    {log.device_name || "未知设备"}
+                    {log.device_name || t("common.unknownDevice")}
                     {log.message_group ? ` · ${log.message_group}` : ""}
                     {log.http_status ? ` · HTTP ${log.http_status}` : ""}
                   </span>

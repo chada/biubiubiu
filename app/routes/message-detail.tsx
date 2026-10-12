@@ -10,10 +10,11 @@ import { formatDateTime } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { closeNotification, syncAppBadge } from "@/lib/push";
 import type { ApiMessage } from "@/lib/types";
+import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/message-detail";
 
-export function meta({ params }: Route.MetaArgs) {
-  return [{ title: `Message ${params.id} - PWA Push` }];
+export function meta({ params, matches }: Route.MetaArgs) {
+  return [{ title: `${metaTranslator(matches)("meta.message", { id: params.id })} - PWA Push` }];
 }
 
 interface Decrypted {
@@ -31,6 +32,7 @@ function Detail() {
   const [decryptError, setDecryptError] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     if (!id) return;
@@ -47,19 +49,25 @@ function Detail() {
           try {
             const key = await getEncryptionKey();
             if (!key) {
-              setDecryptError("本机未配置加密密钥，请先到 Settings 设置。");
+              setDecryptError(t("detail.noKey"));
             } else {
               const plain = await decryptMessage(data.message.ciphertext, data.message.iv, key);
               setDecrypted(JSON.parse(plain) as Decrypted);
             }
           } catch (err) {
-            setDecryptError(err instanceof Error ? `解密失败：${err.message}` : "解密失败");
+            setDecryptError(
+              err instanceof Error
+                ? t("detail.decryptFailedWith", { error: t.error(err, "detail.decryptFailed") })
+                : t("detail.decryptFailed")
+            );
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "加载失败");
+        setError(t.error(err, "common.loadFailed"));
       }
     })();
+    // `t` is deliberately not a dependency: a language switch must not re-fetch
+    // and re-mark the message as read.
   }, [id]);
 
   const copyContent = useCallback(async () => {
@@ -72,16 +80,16 @@ function Detail() {
 
   const handleDelete = useCallback(async () => {
     if (!message) return;
-    if (!confirm("删除这条消息？通知中心里的对应通知也会尽力关闭。")) return;
+    if (!confirm(t("detail.confirmDelete"))) return;
     try {
       await apiJson(`/api/messages/${message.id}`, { method: "DELETE" });
       const tagId = message.notif_id || message.id;
       closeNotification(`msg-${tagId}`);
       navigate("/messages");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "删除失败");
+      setError(t.error(err, "common.deleteFailed"));
     }
-  }, [message, navigate]);
+  }, [message, navigate, t]);
 
   if (error) {
     return (
@@ -91,7 +99,7 @@ function Detail() {
         </div>
         <Link to="/messages">
           <Button variant="ghost" size="sm">
-            ← 返回
+            {t("common.back")}
           </Button>
         </Link>
       </div>
@@ -99,7 +107,7 @@ function Detail() {
   }
 
   if (!message) {
-    return <p className="max-w-2xl mx-auto p-4 text-sm text-muted-foreground">加载中...</p>;
+    return <p className="max-w-2xl mx-auto p-4 text-sm text-muted-foreground">{t("common.loading")}</p>;
   }
 
   const title = decrypted?.title || message.title;
@@ -112,15 +120,15 @@ function Detail() {
       <div className="flex items-center justify-between">
         <Link to="/messages">
           <Button variant="ghost" size="sm">
-            ← 返回
+            {t("common.back")}
           </Button>
         </Link>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={copyContent}>
-            {copied ? "已复制" : "复制内容"}
+            {copied ? t("common.copied") : t("detail.copyContent")}
           </Button>
           <Button variant="outline" size="sm" onClick={handleDelete}>
-            删除
+            {t("common.delete")}
           </Button>
         </div>
       </div>
@@ -130,7 +138,7 @@ function Detail() {
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="break-all">
               {message.encrypted ? "🔒 " : ""}
-              {title || "(无标题)"}
+              {title || t("common.untitled")}
             </CardTitle>
             <span className="text-xs text-muted-foreground shrink-0">
               {formatDateTime(message.created_at)}
@@ -149,7 +157,7 @@ function Detail() {
             </div>
           )}
           {message.encrypted && !decrypted && !decryptError && (
-            <p className="text-sm text-muted-foreground">解密中...</p>
+            <p className="text-sm text-muted-foreground">{t("detail.decrypting")}</p>
           )}
           {body &&
             (isMarkdown ? (
@@ -165,7 +173,7 @@ function Detail() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{message.group_name}</Badge>
             {message.level !== "active" && <Badge variant="secondary">{message.level}</Badge>}
-            {message.encrypted === 1 && <Badge variant="secondary">端到端加密</Badge>}
+            {message.encrypted === 1 && <Badge variant="secondary">{t("detail.e2e")}</Badge>}
             {message.notif_id && (
               <Badge variant="outline" className="font-mono text-xs">
                 id: {message.notif_id}
