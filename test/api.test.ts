@@ -4,6 +4,7 @@ import worker from "../workers/app";
 import { PAYLOAD_BUDGET_BYTES, buildPayload, deliverMessage } from "../workers/deliver";
 import { runCleanup, runDueScheduled } from "../workers/scheduled";
 import type { Env, MessageInput } from "../workers/types";
+import { parseBarkPath } from "../workers/bark";
 import { b64url, utf8Length } from "../workers/util";
 import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
@@ -671,12 +672,12 @@ async function lastLog() {
   }>();
 }
 
-function b64urlDecode(value: string): Uint8Array {
+function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {
   const b64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
-function concatBytes(...parts: Uint8Array[]): Uint8Array {
+function concatBytes(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let offset = 0;
   for (const p of parts) {
@@ -1028,5 +1029,270 @@ describe("consistency", () => {
       .run();
     const { body } = await jsonCall<{ groups: string[] }>("/api/messages", { headers: authHeaders() });
     expect(body.groups).toEqual(["fresh"]);
+  });
+});
+
+describe("device API", () => {
+  interface Inbox {
+    messages: Array<{ id: string; body: string; group_name: string; read: number }>;
+    groups: string[];
+    unread: number;
+  }
+
+  function deviceHeaders(secret: string | undefined): Record<string, string> {
+    return { Authorization: `Device ${secret}`, "Content-Type": "application/json" };
+  }
+
+  async function send(payload: Record<string, unknown>): Promise<string> {
+    const { body } = await jsonCall<{ messageId: string }>("/api/send", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return body.messageId;
+  }
+
+  async function inbox(secret: string | undefined, query = ""): Promise<Inbox> {
+    const { status, body } = await jsonCall<Inbox>(`/api/me/messages${query}`, {
+      headers: deviceHeaders(secret),
+    });
+    expect(status).toBe(200);
+    return body;
+  }
+
+  it("requires the device secret and rejects the master key", async () => {
+    const device = await subscribe(`${PUSH_HOST}/me`);
+    expect(device.deviceSecret).toBeTruthy();
+
+    const missing = await call("/api/me");
+    expect(missing.status).toBe(401);
+    const wrong = await call("/api/me", { headers: { Authorization: "Device not-the-secret" } });
+    expect(wrong.status).toBe(401);
+    const bearer = await call("/api/me/messages", { headers: authHeaders() });
+    expect(bearer.status).toBe(401);
+    const apiKey = await call("/api/me", { headers: { "X-API-Key": MASTER_KEY } });
+    expect(apiKey.status).toBe(401);
+    const asBearer = await call("/api/me", { headers: { Authorization: `Bearer ${device.deviceSecret}` } });
+    expect(asBearer.status).toBe(401);
+
+    const ok = await call("/api/me", { headers: deviceHeaders(device.deviceSecret) });
+    expect(ok.status).toBe(200);
+
+    // The device secret is not an admin credential, and /api/messages is not under /api/me.
+    const admin = await call("/api/messages", { headers: deviceHeaders(device.deviceSecret) });
+    expect(admin.status).toBe(401);
+  });
+
+  it("returns and updates only the device's own safe fields", async () => {
+    const device = await subscribe(`${PUSH_HOST}/me`, { group: "vip", name: "Phone" });
+    const headers = deviceHeaders(device.deviceSecret);
+
+    const res = await call("/api/me", { headers });
+    const text = await res.text();
+    expect(text).not.toMatch(/secret|endpoint|p256dh/i);
+    const me = (JSON.parse(text) as { device: Record<string, unknown> }).device;
+    expect(me).toMatchObject({
+      id: device.id,
+      name: "Phone",
+      deviceKey: device.deviceKey,
+      group: "vip",
+      mutedGroups: [],
+      pending: false,
+    });
+
+    const patched = await jsonCall<{ device: { name: string; mutedGroups: string[] } }>("/api/me", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ name: "x".repeat(150), mutedGroups: [" noisy ", "noisy", "beta"] }),
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body.device.name).toHaveLength(100);
+    expect(patched.body.device.mutedGroups).toEqual(["noisy", "beta"]);
+
+    for (const attempt of [{ group: "admin" }, { disabled: true }, { tags: ["x"] }, { name: "ok", group: "x" }]) {
+      const denied = await call("/api/me", { method: "PATCH", headers, body: JSON.stringify(attempt) });
+      expect(denied.status).toBe(400);
+    }
+    const row = await env.DB.prepare("SELECT group_name, disabled, tags, name FROM devices WHERE id = ?")
+      .bind(device.id)
+      .first<{ group_name: string; disabled: number; tags: string; name: string }>();
+    expect(row).toMatchObject({ group_name: "vip", disabled: 0, tags: '["vip"]', name: "x".repeat(100) });
+  });
+
+  it("does not let a pending device approve itself", async () => {
+    await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const pending = await subscribe(`${PUSH_HOST}/pending`, { anonymous: true });
+    expect(pending.pending).toBe(true);
+
+    const headers = deviceHeaders(pending.deviceSecret);
+    const denied = await call("/api/me", { method: "PATCH", headers, body: JSON.stringify({ disabled: false }) });
+    expect(denied.status).toBe(400);
+    const me = await jsonCall<{ device: { pending: boolean } }>("/api/me", { headers });
+    expect(me.body.device.pending).toBe(true);
+  });
+
+  it("scopes the inbox to messages actually sent to this device", async () => {
+    const a = await subscribe(`${PUSH_HOST}/a`, { group: "a" });
+    const b = await subscribe(`${PUSH_HOST}/b`, { group: "b" });
+
+    await send({ body: "only b", deviceKeys: [b.deviceKey] });
+
+    // A mutes "noisy": the push is skipped for A and must not show up in its inbox.
+    await jsonCall("/api/me", {
+      method: "PATCH",
+      headers: deviceHeaders(a.deviceSecret),
+      body: JSON.stringify({ mutedGroups: ["noisy"] }),
+    });
+    await send({ body: "noisy", group: "noisy" });
+
+    // Failed deliveries are not in the inbox either.
+    pushStatus.set(`${PUSH_HOST}/a`, 400);
+    await send({ body: "failed for a" });
+    pushStatus.clear();
+
+    // Expired messages drop out.
+    const expired = await send({ body: "expired", ttl: 3600 });
+    await env.DB.prepare("UPDATE messages SET expires_at = ? WHERE id = ?").bind(Date.now() - 1000, expired).run();
+
+    // Not archived: nothing to show.
+    await send({ body: "transient", isArchive: false });
+
+    await send({ body: "for everyone", group: "news" });
+
+    const inboxA = await inbox(a.deviceSecret);
+    expect(inboxA.messages.map((m) => m.body)).toEqual(["for everyone"]);
+    expect(inboxA.groups).toEqual(["news"]);
+    expect(inboxA.unread).toBe(1);
+
+    const inboxB = await inbox(b.deviceSecret);
+    expect(inboxB.messages.map((m) => m.body)).toEqual(["for everyone", "failed for a", "noisy", "only b"]);
+    expect(inboxB.groups).toEqual(["default", "news", "noisy"]);
+    expect(inboxB.unread).toBe(4);
+
+    const filtered = await inbox(b.deviceSecret, "?group=noisy");
+    expect(filtered.messages.map((m) => m.body)).toEqual(["noisy"]);
+
+    // A message sent only to B is a 404 for A.
+    const onlyB = inboxB.messages.find((m) => m.body === "only b")!;
+    const peek = await call(`/api/me/messages/${onlyB.id}`, { headers: deviceHeaders(a.deviceSecret) });
+    expect(peek.status).toBe(404);
+    const readOther = await call(`/api/me/messages/${onlyB.id}/read`, {
+      method: "POST",
+      headers: deviceHeaders(a.deviceSecret),
+    });
+    expect(readOther.status).toBe(404);
+    const detail = await jsonCall<{ message: { body: string } }>(`/api/me/messages/${onlyB.id}`, {
+      headers: deviceHeaders(b.deviceSecret),
+    });
+    expect(detail.body.message.body).toBe("only b");
+  });
+
+  it("shows a pending or disabled device an empty inbox", async () => {
+    const first = await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const pending = await subscribe(`${PUSH_HOST}/pending`, { anonymous: true });
+    await send({ body: "hello" });
+    const empty = await inbox(pending.deviceSecret);
+    expect(empty).toMatchObject({ messages: [], groups: [], unread: 0 });
+
+    // A device that is disabled after receiving messages no longer sees them.
+    const id = (await inbox(first.deviceSecret)).messages[0].id;
+    await jsonCall(`/api/devices/${first.id}`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ disabled: true }),
+    });
+    expect((await inbox(first.deviceSecret)).messages).toHaveLength(0);
+    const detail = await call(`/api/me/messages/${id}`, { headers: deviceHeaders(first.deviceSecret) });
+    expect(detail.status).toBe(404);
+  });
+
+  it("tracks read state per device, separately from the global flag", async () => {
+    const a = await subscribe(`${PUSH_HOST}/a`);
+    const b = await subscribe(`${PUSH_HOST}/b`);
+    const first = await send({ body: "1" });
+    await send({ body: "2" });
+
+    const read = await jsonCall<{ unread: number }>(`/api/me/messages/${first}/read`, {
+      method: "POST",
+      headers: deviceHeaders(a.deviceSecret),
+    });
+    expect(read.body.unread).toBe(1);
+
+    const inboxA = await inbox(a.deviceSecret);
+    expect(inboxA.messages.find((m) => m.id === first)?.read).toBe(1);
+    expect((await inbox(b.deviceSecret)).unread).toBe(2);
+
+    const global = await jsonCall<{ unread: number; messages: Array<{ id: string; read: number }> }>(
+      "/api/messages",
+      { headers: authHeaders() }
+    );
+    expect(global.body.unread).toBe(2);
+    expect(global.body.messages.find((m) => m.id === first)?.read).toBe(0);
+
+    const all = await jsonCall<{ unread: number }>("/api/me/messages/read-all", {
+      method: "POST",
+      headers: deviceHeaders(b.deviceSecret),
+    });
+    expect(all.body.unread).toBe(0);
+    expect((await inbox(b.deviceSecret)).messages.every((m) => m.read === 1)).toBe(true);
+    expect((await inbox(a.deviceSecret)).unread).toBe(1);
+  });
+
+  it("hides a message for one device without deleting it", async () => {
+    const a = await subscribe(`${PUSH_HOST}/a`);
+    const b = await subscribe(`${PUSH_HOST}/b`);
+    const id = await send({ body: "hide me" });
+
+    const hidden = await jsonCall<{ unread: number }>(`/api/me/messages/${id}`, {
+      method: "DELETE",
+      headers: deviceHeaders(a.deviceSecret),
+    });
+    expect(hidden.status).toBe(200);
+    expect(hidden.body.unread).toBe(0);
+
+    expect((await inbox(a.deviceSecret)).messages).toHaveLength(0);
+    expect((await inbox(b.deviceSecret)).messages.map((m) => m.id)).toEqual([id]);
+    const detail = await call(`/api/me/messages/${id}`, { headers: deviceHeaders(a.deviceSecret) });
+    expect(detail.status).toBe(404);
+    const again = await call(`/api/me/messages/${id}`, { method: "DELETE", headers: deviceHeaders(a.deviceSecret) });
+    expect(again.status).toBe(404);
+
+    const global = await call(`/api/messages/${id}`, { headers: authHeaders() });
+    expect(global.status).toBe(200);
+  });
+
+  it("never parses app page paths as Bark device keys", () => {
+    for (const path of ["/me", "/admin", "/admin/devices", "/admin/messages/abc", "/messages/abc", "/send"]) {
+      expect(parseBarkPath(path)).toBeNull();
+    }
+    expect(parseBarkPath("/abcdefghijklmnopqrstuv/hello")?.deviceKey).toBe("abcdefghijklmnopqrstuv");
+  });
+});
+
+describe("admin stats", () => {
+  it("counts devices and the last 24 hours of deliveries", async () => {
+    await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const muted = await subscribe(`${PUSH_HOST}/muted`);
+    await subscribe(`${PUSH_HOST}/pending`, { anonymous: true });
+    await jsonCall(`/api/devices/${muted.id}`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ mutedGroups: ["default"] }),
+    });
+    await jsonCall("/api/send", { method: "POST", headers: authHeaders(), body: JSON.stringify({ body: "x" }) });
+    await env.DB.prepare(
+      "INSERT INTO push_logs (device_id, status, created_at) VALUES ('old', 'failed', ?)"
+    )
+      .bind(Date.now() - 25 * 3600_000)
+      .run();
+
+    const unauthorized = await call("/api/admin/stats");
+    expect(unauthorized.status).toBe(401);
+    const { body } = await jsonCall<{
+      devices: { total: number; disabled: number };
+      last24h: { sent: number; failed: number; skipped: number };
+    }>("/api/admin/stats", { headers: authHeaders() });
+    expect(body.devices).toEqual({ total: 3, disabled: 1 });
+    expect(body.last24h).toEqual({ sent: 1, failed: 0, skipped: 1 });
   });
 });

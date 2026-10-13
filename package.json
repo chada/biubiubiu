@@ -6,7 +6,7 @@
     "build": "react-router build",
     "dev": "react-router dev",
     "deploy": "react-router build && wrangler deploy",
-    "typecheck": "react-router typegen && tsc",
+    "typecheck": "react-router typegen && tsc -b",
     "setup": "node scripts/setup.mjs",
     "test": "vitest run",
     "test:watch": "vitest"

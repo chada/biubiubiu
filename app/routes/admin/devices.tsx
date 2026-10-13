@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { MasterKeyGate } from "@/components/master-key-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,7 +10,7 @@ import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/devices";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.devices")} - biubiubiu` }];
+  return [{ title: `${metaTranslator(matches)("admin.nav.devices")} - biubiubiu` }];
 }
 
 interface Draft {
@@ -20,7 +19,7 @@ interface Draft {
   muted: string;
 }
 
-function DevicesInner() {
+export default function Devices() {
   const [devices, setDevices] = useState<ApiDevice[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [error, setError] = useState("");
@@ -138,9 +137,9 @@ function DevicesInner() {
   }, []);
 
   return (
-    <div className="max-w-2xl mx-auto p-4 space-y-4">
+    <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("nav.devices")}</h1>
+        <h1 className="text-2xl font-bold">{t("admin.nav.devices")}</h1>
         <Button variant="outline" size="sm" onClick={load}>
           {t("common.refresh")}
         </Button>
@@ -244,13 +243,5 @@ function DevicesInner() {
         })
       )}
     </div>
-  );
-}
-
-export default function Devices() {
-  return (
-    <MasterKeyGate>
-      <DevicesInner />
-    </MasterKeyGate>
   );
 }

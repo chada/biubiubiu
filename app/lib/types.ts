@@ -46,3 +46,35 @@ export interface ApiLog {
   message_title: string | null;
   message_group: string | null;
 }
+
+/** This device as seen by itself (`GET /api/me`). */
+export interface ApiMe {
+  id: string;
+  name: string;
+  deviceKey: string;
+  group: string;
+  mutedGroups: string[];
+  pending: boolean;
+  platform: string;
+  createdAt: number;
+  lastSeenAt: number | null;
+}
+
+export interface ApiMessageList {
+  messages: ApiMessage[];
+  groups: string[];
+  unread: number;
+}
+
+export interface ApiScheduled {
+  id: string;
+  scheduledAt: number;
+  status: "pending" | "sending" | "sent" | "failed" | "canceled" | string;
+  createdAt: number;
+  sentAt: number | null;
+  error: string | null;
+  payload: {
+    input?: { title?: string; body?: string; group?: string };
+    target?: { deviceKeys?: string[]; toGroup?: string; userId?: string };
+  } | null;
+}

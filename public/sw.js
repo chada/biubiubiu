@@ -100,32 +100,32 @@ const TEXTS = {
     defaultTitle: "Notification",
     undecryptable: {
       title: "Encrypted message",
-      body: "Unable to decrypt: set the correct encryption key in Settings",
+      body: "Unable to decrypt: set the correct encryption key on the Me tab",
     },
   },
   zh: {
     defaultTitle: "通知",
-    undecryptable: { title: "加密消息", body: "无法解密：请在设置页配置正确的加密密钥" },
+    undecryptable: { title: "加密消息", body: "无法解密：请在「我的」页配置正确的加密密钥" },
   },
   ja: {
     defaultTitle: "通知",
     undecryptable: {
       title: "暗号化されたメッセージ",
-      body: "復号できません：設定で正しい暗号化キーを登録してください",
+      body: "復号できません：「マイページ」で正しい暗号化キーを登録してください",
     },
   },
   ko: {
     defaultTitle: "알림",
     undecryptable: {
       title: "암호화된 메시지",
-      body: "복호화할 수 없습니다: 설정에서 올바른 암호화 키를 등록하세요",
+      body: "복호화할 수 없습니다: '내 정보' 탭에서 올바른 암호화 키를 등록하세요",
     },
   },
   es: {
     defaultTitle: "Notificación",
     undecryptable: {
       title: "Mensaje cifrado",
-      body: "No se puede descifrar: configura la clave de cifrado correcta en Ajustes",
+      body: "No se puede descifrar: configura la clave de cifrado correcta en la pestaña Perfil",
     },
   },
 };

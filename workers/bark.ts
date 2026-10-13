@@ -13,8 +13,11 @@ export interface BarkPathInfo {
 }
 
 const DEVICE_KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+// First path segments that belong to the app or API, never to a device key.
 const RESERVED = new Set([
   'api',
+  'admin',
+  'me',
   'mcp',
   'messages',
   'send',

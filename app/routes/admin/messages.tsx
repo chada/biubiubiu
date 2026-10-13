@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { MasterKeyGate } from "@/components/master-key-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiJson } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
-import { syncAppBadge } from "@/lib/push";
 import type { ApiMessage } from "@/lib/types";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/messages";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.messages")} - biubiubiu` }];
+  return [{ title: `${metaTranslator(matches)("admin.nav.messages")} - biubiubiu` }];
 }
 
-function MessageList() {
+export default function Messages() {
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
@@ -45,10 +43,6 @@ function MessageList() {
     load();
   }, [load]);
 
-  useEffect(() => {
-    syncAppBadge(unread);
-  }, [unread]);
-
   const markAllRead = useCallback(async () => {
     try {
       await apiJson("/api/messages/read-all", { method: "POST" });
@@ -60,10 +54,10 @@ function MessageList() {
   }, [t]);
 
   return (
-    <div className="max-w-2xl mx-auto p-4 space-y-4">
+    <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">
-          {t("nav.messages")}
+          {t("admin.nav.messages")}
           {unread > 0 && (
             <Badge className="ml-2" variant="destructive">
               {t("messages.unread", { count: unread })}
@@ -111,7 +105,7 @@ function MessageList() {
       ) : (
         <div className="space-y-3">
           {messages.map((msg) => (
-            <Link key={msg.id} to={`/messages/${msg.id}`} className="block">
+            <Link key={msg.id} to={`/admin/messages/${msg.id}`} className="block">
               <Card className={`transition-colors hover:bg-muted/50 ${msg.read ? "" : "border-primary/40"}`}>
                 <CardHeader className="pb-2">
                   <div className="flex items-center justify-between gap-2">
@@ -149,13 +143,5 @@ function MessageList() {
         </div>
       )}
     </div>
-  );
-}
-
-export default function Messages() {
-  return (
-    <MasterKeyGate>
-      <MessageList />
-    </MasterKeyGate>
   );
 }

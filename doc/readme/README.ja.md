@@ -28,7 +28,7 @@ npx wrangler d1 migrations apply DB --local
 npm run dev                      # http://localhost:5173
 ```
 
-アプリを開いてこのデバイスを購読し、ホーム画面からデバイスキーをコピーします。
+アプリを開いて通知を有効にし、「マイページ」タブからデバイスキーをコピーします。管理画面は `/admin` にあります。
 本番公開の手順は[デプロイ](../deployment.md)（英語）を参照してください。
 
 ## 通知を送る

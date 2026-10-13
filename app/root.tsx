@@ -8,7 +8,6 @@ import {
   useRouteLoaderData,
 } from "react-router";
 
-import { Nav } from "./components/nav";
 import { DEFAULT_LOCALE, I18nProvider, LOCALE_TAGS, resolveLocale, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/root";
 // Self-hosted Inter (weight + optical size axes, upright and italic).
@@ -32,7 +31,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <html lang={LOCALE_TAGS[locale]}>
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#000000" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="biubiubiu" />
@@ -65,12 +64,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return (
-    <>
-      <Nav />
-      <Outlet />
-    </>
-  );
+  return <Outlet />;
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

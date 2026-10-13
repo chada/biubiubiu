@@ -1,5 +1,5 @@
-import type { Env } from './types';
-import { bumpRateLimit, cleanupRateLimits } from './store';
+import type { DeviceRow, Env } from './types';
+import { bumpRateLimit, cleanupRateLimits, getDeviceBySecretHash } from './store';
 import { credentialsEqual, sha256Hex } from './util';
 
 export const RATE_LIMIT_PER_MINUTE = 60;
@@ -22,6 +22,21 @@ export async function requireMasterKey(request: Request, env: Env): Promise<Resp
     return errorResponse(401, 'Invalid API key.');
   }
   return null;
+}
+
+/**
+ * Resolves `Authorization: Device <secret>` to its device, or returns a 401 Response.
+ * Only the device secret is accepted here; the master key is a different credential.
+ */
+export async function requireDevice(request: Request, env: Env): Promise<DeviceRow | Response> {
+  const auth = request.headers.get('Authorization') ?? '';
+  const secret = auth.toLowerCase().startsWith('device ') ? auth.slice(7).trim() : '';
+  if (!secret) {
+    return errorResponse(401, 'Missing device secret. Pass Authorization: Device <secret>.');
+  }
+  const device = await getDeviceBySecretHash(env.DB, await sha256Hex(secret));
+  if (!device) return errorResponse(401, 'Invalid device secret.');
+  return device;
 }
 
 /** Sliding-minute rate limit per credential. Returns an error Response when exceeded. */

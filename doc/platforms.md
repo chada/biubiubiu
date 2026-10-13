@@ -10,8 +10,8 @@ works anywhere a modern browser supports push.
 - iOS 16.4 or later.
 - Add the web app to the Home Screen first (Share → Add to Home Screen); Safari
   only allows push for home screen web apps.
-- Open the app from the Home Screen and grant notification permission on the
-  Home page.
+- Open the app from the Home Screen and tap "Enable notifications" on the
+  Inbox tab.
 - Badge numbers work on home screen web apps.
 
 ## Android and desktop

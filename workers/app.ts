@@ -2,28 +2,36 @@ import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { RouterContextProvider, createRequestHandler } from 'react-router';
-import { enforceRateLimit, errorResponse, getCredential, requireMasterKey } from './auth';
+import { enforceRateLimit, errorResponse, getCredential, requireDevice, requireMasterKey } from './auth';
 import { barkEnvelope, handleBarkRequest } from './bark';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import { handleMcpRequest } from './mcp';
 import { runCleanup, runDueScheduled } from './scheduled';
 import {
   cancelScheduled,
+  countDeviceUnread,
   countUnread,
   deleteDevice,
   deleteMessage,
   countDevices,
+  deviceStats,
   getDeviceByEndpoint,
   getDeviceById,
   getDeviceBySecretHash,
+  getDeviceMessage,
   getMessage,
+  hideDeviceMessage,
   insertScheduled,
+  listDeviceMessages,
   listDevices,
   listMessages,
   listPushLogs,
   listScheduled,
+  markAllDeviceMessagesRead,
   markAllMessagesRead,
+  markDeviceMessageRead,
   markMessageRead,
+  pushLogStats,
   rotateDeviceKey,
   updateDeviceFields,
   upsertDevice,
@@ -43,7 +51,9 @@ import {
 } from './util';
 import { VapidKeyError } from './vapid';
 
-const api = new Hono<{ Bindings: Env }>();
+type AppEnv = { Bindings: Env; Variables: { device: DeviceRow } };
+
+const api = new Hono<AppEnv>();
 api.use('/api/*', cors());
 api.onError((err) => {
   // Misconfigured VAPID keys surface as a readable error instead of a bare 500.
@@ -74,12 +84,12 @@ function publicDevice(device: DeviceRow) {
 }
 
 /** Shared by /api/send and /api/schedule: rate limit, parse, then queue or deliver now. */
-async function handleSendRequest(c: Context<{ Bindings: Env }>, requireSchedule: boolean): Promise<Response> {
+async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): Promise<Response> {
   const credential = getCredential(c.req.raw) || 'master';
   const limited = await enforceRateLimit(c.env, credential);
   if (limited) return limited;
 
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
+  const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   const input = normalizeMessage(body);
   const target = normalizeTarget(body);
   const scheduledAt = parseTime(body.scheduledAt);
@@ -189,13 +199,122 @@ api.post('/api/subscribe', async (c) => {
   });
 });
 
-// ---------------------------------------------------------------- authenticated API
+// ---------------------------------------------------------------- authentication
 
+/** /api/me and /api/me/* use the device secret; note that /api/messages is not one of them. */
+function isDevicePath(path: string): boolean {
+  return path === '/api/me' || path.startsWith('/api/me/');
+}
+
+// Device API: Authorization: Device <secret>. The master key does not work here.
+api.use('/api/*', async (c, next) => {
+  if (!isDevicePath(c.req.path)) return next();
+  const device = await requireDevice(c.req.raw, c.env);
+  if (device instanceof Response) return device;
+  c.set('device', device);
+  return next();
+});
+
+// Admin API: everything else except the public endpoints needs the master key.
 api.use('/api/*', async (c, next) => {
   if (c.req.path === '/api/vapid-key' || c.req.path === '/api/subscribe') return next();
+  if (isDevicePath(c.req.path)) return next();
   const authError = await requireMasterKey(c.req.raw, c.env);
   if (authError) return authError;
   return next();
+});
+
+// ---------------------------------------------------------------- device API
+
+/** What a device may see about itself: no endpoint, keys, tags or secret hash. */
+function selfDevice(device: DeviceRow) {
+  return {
+    id: device.id,
+    name: device.name,
+    deviceKey: device.device_key,
+    group: device.group_name,
+    mutedGroups: parseJsonArray(device.muted_groups),
+    pending: Boolean(device.disabled),
+    platform: device.platform,
+    createdAt: device.created_at,
+    lastSeenAt: device.last_seen_at,
+  };
+}
+
+api.get('/api/me', (c) => c.json({ success: true, device: selfDevice(c.get('device')) }));
+
+api.patch('/api/me', async (c) => {
+  const device = c.get('device');
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
+  // Group, tags and approval are the admin's call.
+  const forbidden = Object.keys(body).filter((key) => key !== 'name' && key !== 'mutedGroups');
+  if (forbidden.length > 0) return errorResponse(400, `Cannot change ${forbidden.join(', ')}`);
+
+  const fields: Parameters<typeof updateDeviceFields>[2] = {};
+  if (body.name !== undefined) fields.name = String(body.name).slice(0, 100);
+  if (body.mutedGroups !== undefined) {
+    if (!Array.isArray(body.mutedGroups)) return errorResponse(400, 'mutedGroups must be an array');
+    const groups = body.mutedGroups.map((g) => String(g).trim()).filter(Boolean);
+    fields.muted_groups = JSON.stringify([...new Set(groups)]);
+  }
+  await updateDeviceFields(c.env.DB, device.id, fields);
+
+  const updated = await getDeviceById(c.env.DB, device.id);
+  return c.json({ success: true, device: selfDevice(updated ?? device) });
+});
+
+// A pending (disabled) device receives nothing, so its inbox is empty.
+api.get('/api/me/messages', async (c) => {
+  const device = c.get('device');
+  if (device.disabled) return c.json({ success: true, messages: [], groups: [], unread: 0 });
+  const result = await listDeviceMessages(c.env.DB, device.id, {
+    group: c.req.query('group') || undefined,
+    limit: toInt(c.req.query('limit')),
+    before: toInt(c.req.query('before')),
+  });
+  return c.json({ success: true, ...result });
+});
+
+api.post('/api/me/messages/read-all', async (c) => {
+  const device = c.get('device');
+  if (!device.disabled) await markAllDeviceMessagesRead(c.env.DB, device.id);
+  return c.json({ success: true, unread: 0 });
+});
+
+api.get('/api/me/messages/:id', async (c) => {
+  const device = c.get('device');
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  if (!message) return errorResponse(404, 'Message not found');
+  return c.json({ success: true, message });
+});
+
+api.post('/api/me/messages/:id/read', async (c) => {
+  const device = c.get('device');
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  if (!message) return errorResponse(404, 'Message not found');
+  await markDeviceMessageRead(c.env.DB, device.id, message.id);
+  return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
+});
+
+// Hides the message for this device only; the archive and other devices keep it.
+api.delete('/api/me/messages/:id', async (c) => {
+  const device = c.get('device');
+  const changed = device.disabled ? 0 : await hideDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  if (changed === 0) return errorResponse(404, 'Message not found');
+  return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
+});
+
+// ---------------------------------------------------------------- admin API
+
+api.get('/api/admin/stats', async (c) => {
+  const since = Date.now() - 24 * 3600_000;
+  const [devices, logs] = await Promise.all([deviceStats(c.env.DB), pushLogStats(c.env.DB, since)]);
+  return c.json({
+    success: true,
+    devices,
+    last24h: { sent: logs.sent ?? 0, failed: logs.failed ?? 0, skipped: logs.skipped ?? 0 },
+  });
 });
 
 api.post('/api/send', (c) => handleSendRequest(c, false));

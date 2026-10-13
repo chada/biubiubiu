@@ -35,6 +35,14 @@ export async function countDevices(db: D1Database): Promise<number> {
   return row?.count ?? 0;
 }
 
+/** Device totals for the admin overview; `disabled` covers both pending and disabled devices. */
+export async function deviceStats(db: D1Database): Promise<{ total: number; disabled: number }> {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS total, COALESCE(SUM(disabled), 0) AS disabled FROM devices')
+    .first<{ total: number; disabled: number }>();
+  return { total: row?.total ?? 0, disabled: row?.disabled ?? 0 };
+}
+
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
@@ -288,9 +296,111 @@ export async function deleteExpiredMessages(db: D1Database): Promise<number> {
   return res.meta.changes ?? 0;
 }
 
+// ---------------------------------------------------------------- device inbox
+
+// A device's inbox is the archived, unexpired messages it was actually sent and has not hidden.
+// `read` comes from the device's own log row, not the global messages.read flag.
+const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
+  m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted, m.ciphertext,
+  m.iv, m.ttl_seconds, m.created_at, m.expires_at`;
+const INBOX_FROM = `FROM push_logs l JOIN messages m ON m.id = l.message_id
+  WHERE l.device_id = ? AND l.status = 'sent' AND l.hidden = 0
+    AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
+
+export async function listDeviceMessages(
+  db: D1Database,
+  deviceId: string,
+  options: MessageListOptions = {}
+): Promise<MessageListResult> {
+  const now = Date.now();
+  const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+  const conditions: string[] = [];
+  const bindings: unknown[] = [deviceId, now];
+  if (options.group) {
+    conditions.push('m.group_name = ?');
+    bindings.push(options.group);
+  }
+  if (options.before) {
+    conditions.push('m.created_at < ?');
+    bindings.push(options.before);
+  }
+  const extra = conditions.map((c) => ` AND ${c}`).join('');
+  const { results } = await db
+    .prepare(
+      `SELECT ${MESSAGE_FIELDS}, CASE WHEN l.read_at IS NULL THEN 0 ELSE 1 END AS read
+       ${INBOX_FROM}${extra} ORDER BY m.created_at DESC, l.id DESC LIMIT ?`
+    )
+    .bind(...bindings, limit)
+    .all<MessageRow>();
+
+  const { results: groupRows } = await db
+    .prepare(`SELECT DISTINCT m.group_name ${INBOX_FROM} ORDER BY m.group_name`)
+    .bind(deviceId, now)
+    .all<{ group_name: string }>();
+
+  return {
+    messages: results ?? [],
+    groups: (groupRows ?? []).map((r) => r.group_name),
+    unread: await countDeviceUnread(db, deviceId),
+  };
+}
+
+export function getDeviceMessage(db: D1Database, deviceId: string, id: string): Promise<MessageRow | null> {
+  return db
+    .prepare(
+      `SELECT ${MESSAGE_FIELDS}, CASE WHEN l.read_at IS NULL THEN 0 ELSE 1 END AS read
+       ${INBOX_FROM} AND m.id = ? LIMIT 1`
+    )
+    .bind(deviceId, Date.now(), id)
+    .first<MessageRow>();
+}
+
+export async function countDeviceUnread(db: D1Database, deviceId: string): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS count ${INBOX_FROM} AND l.read_at IS NULL`)
+    .bind(deviceId, Date.now())
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+export async function markDeviceMessageRead(db: D1Database, deviceId: string, id: string): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE push_logs SET read_at = ?
+       WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NULL`
+    )
+    .bind(Date.now(), deviceId, id)
+    .run();
+}
+
+export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE push_logs SET read_at = ?
+       WHERE device_id = ? AND status = 'sent' AND hidden = 0 AND read_at IS NULL`
+    )
+    .bind(Date.now(), deviceId)
+    .run();
+}
+
+/** Hides a message from one device's inbox; the archived message itself is kept. */
+export async function hideDeviceMessage(db: D1Database, deviceId: string, id: string): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE push_logs SET hidden = 1
+       WHERE device_id = ? AND message_id = ? AND status = 'sent' AND hidden = 0`
+    )
+    .bind(deviceId, id)
+    .run();
+  return res.meta.changes ?? 0;
+}
+
 // ---------------------------------------------------------------- push logs
 
-export function pushLogStatement(db: D1Database, log: Omit<PushLogRow, 'id'>): D1PreparedStatement {
+export function pushLogStatement(
+  db: D1Database,
+  log: Omit<PushLogRow, 'id' | 'read_at' | 'hidden'>
+): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO push_logs (message_id, device_id, device_name, status, http_status, error, created_at)
@@ -322,6 +432,15 @@ export async function listPushLogs(db: D1Database, limit = 100): Promise<PushLog
     .bind(Math.min(Math.max(limit, 1), 500))
     .all<PushLogWithMessage>();
   return results ?? [];
+}
+
+/** Delivery counts per status since `since`. */
+export async function pushLogStats(db: D1Database, since: number): Promise<Record<string, number>> {
+  const { results } = await db
+    .prepare('SELECT status, COUNT(*) AS count FROM push_logs WHERE created_at >= ? GROUP BY status')
+    .bind(since)
+    .all<{ status: string; count: number }>();
+  return Object.fromEntries((results ?? []).map((r) => [r.status, r.count]));
 }
 
 // ---------------------------------------------------------------- scheduled

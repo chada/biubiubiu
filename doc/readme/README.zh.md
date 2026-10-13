@@ -28,7 +28,7 @@ npx wrangler d1 migrations apply DB --local
 npm run dev                      # http://localhost:5173
 ```
 
-打开应用，订阅当前设备，然后在首页复制设备密钥。准备上线？请参阅[部署文档](../deployment.md)（英文）。
+打开应用并启用通知，然后在「我的」页复制设备密钥。管理后台位于 `/admin`。准备上线？请参阅[部署文档](../deployment.md)（英文）。
 
 ## 发送通知
 

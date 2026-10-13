@@ -62,6 +62,10 @@ export interface PushLogRow {
   http_status: number | null;
   error: string | null;
   created_at: number;
+  /** When this device opened the message (per-device read state). */
+  read_at: number | null;
+  /** 1 when this device removed the message from its inbox. */
+  hidden: number;
 }
 
 export interface ScheduledRow {

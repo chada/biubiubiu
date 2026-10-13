@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { MasterKeyGate } from "@/components/master-key-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,10 +6,10 @@ import { apiJson } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { ApiLog } from "@/lib/types";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
-import type { Route } from "./+types/activity";
+import type { Route } from "./+types/logs";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.activity")} - biubiubiu` }];
+  return [{ title: `${metaTranslator(matches)("admin.nav.logs")} - biubiubiu` }];
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -25,7 +24,7 @@ const STATUS_LABEL: Record<string, MessageKey> = {
   skipped: "activity.status.skipped",
 };
 
-function ActivityInner() {
+export default function Logs() {
   const [logs, setLogs] = useState<ApiLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -48,9 +47,9 @@ function ActivityInner() {
   }, [load]);
 
   return (
-    <div className="max-w-2xl mx-auto p-4 space-y-4">
+    <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("nav.activity")}</h1>
+        <h1 className="text-2xl font-bold">{t("admin.nav.logs")}</h1>
         <Button variant="outline" size="sm" onClick={load} disabled={loading}>
           {t("common.refresh")}
         </Button>
@@ -101,13 +100,5 @@ function ActivityInner() {
         </div>
       )}
     </div>
-  );
-}
-
-export default function Activity() {
-  return (
-    <MasterKeyGate>
-      <ActivityInner />
-    </MasterKeyGate>
   );
 }

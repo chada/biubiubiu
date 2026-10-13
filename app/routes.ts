@@ -1,11 +1,30 @@
-import { type RouteConfig, index, route } from "@react-router/dev/routes";
+import { type RouteConfig, index, layout, route } from "@react-router/dev/routes";
 
 export default [
-  index("routes/home.tsx"),
-  route("messages", "routes/messages.tsx"),
-  route("messages/:id", "routes/message-detail.tsx"),
-  route("activity", "routes/activity.tsx"),
-  route("devices", "routes/devices.tsx"),
-  route("send", "routes/send.tsx"),
-  route("settings", "routes/settings.tsx"),
+  // Mobile client: authenticated by this device's secret.
+  layout("routes/client/layout.tsx", [
+    index("routes/client/inbox.tsx"),
+    route("send", "routes/client/send.tsx"),
+    route("me", "routes/client/me.tsx"),
+    // The service worker opens this path when a notification is tapped.
+    route("messages/:id", "routes/client/message.tsx"),
+  ]),
+
+  // Admin dashboard: gated once by the master key.
+  route("admin", "routes/admin/layout.tsx", [
+    index("routes/admin/overview.tsx"),
+    route("devices", "routes/admin/devices.tsx"),
+    route("messages", "routes/admin/messages.tsx"),
+    route("messages/:id", "routes/admin/message.tsx"),
+    route("logs", "routes/admin/logs.tsx"),
+    route("scheduled", "routes/admin/scheduled.tsx"),
+    route("console", "routes/admin/console.tsx"),
+    route("settings", "routes/admin/settings.tsx"),
+  ]),
+
+  // Old URLs.
+  route("messages", "routes/redirects.tsx", { id: "redirect-messages" }),
+  route("activity", "routes/redirects.tsx", { id: "redirect-activity" }),
+  route("devices", "routes/redirects.tsx", { id: "redirect-devices" }),
+  route("settings", "routes/redirects.tsx", { id: "redirect-settings" }),
 ] satisfies RouteConfig;

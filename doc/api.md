@@ -15,8 +15,8 @@ All examples use `https://push.example.com`; replace it with your own domain.
 | Credential | Where it comes from | Used for |
 | --- | --- | --- |
 | **Master key** | `MASTER_KEY` Worker secret | Sending to all/group/devices, device management, message center, MCP |
-| **Device key** | Issued per device at subscribe time (shown on Home / Devices) | Sending to that one device (URL path, `/push` with a single `device_key`) |
-| **Device secret** | Issued once to the subscribing browser, stored only as a hash | Re-binding that device to a new push endpoint (`POST /api/subscribe`) |
+| **Device key** | Issued per device at subscribe time (shown on the Me tab and in the admin dashboard) | Sending to that one device (URL path, `/push` with a single `device_key`) |
+| **Device secret** | Issued once to the subscribing browser, stored only as a hash | Re-binding that device to a new push endpoint (`POST /api/subscribe`); the device's own inbox (`/api/me/*`, `Authorization: Device <secret>`) |
 
 The device key is send-only: it cannot be used to re-register or take over a device.
 
@@ -80,7 +80,22 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/messages` (`?group=&limit=&before=`) | Message center list + unread count |
 | `GET /api/messages/:id` · `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | Message actions |
 | `GET /api/logs` | Recent delivery logs (message × device) |
+| `GET /api/admin/stats` | Device totals and delivery counts for the last 24 hours |
 | `GET /api/vapid-key` · `POST /api/subscribe` | Public: VAPID key and device registration |
+
+### Device API
+
+A subscribed device reads its own inbox with `Authorization: Device <deviceSecret>`.
+The master key is not accepted here, and the device secret is not accepted anywhere else.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
+| `GET /api/me/messages` (`?group=&limit=&before=`) | Messages delivered to this device (sent, not hidden, unexpired), with this device's `unread` count |
+| `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/read-all` | Detail and per-device read state |
+| `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
+
+A pending (not yet approved) device gets an empty inbox.
 
 ### Delivery behaviour
 
@@ -134,7 +149,7 @@ Response:
 - `deviceSecret` is present only when the server issues a new one (new devices,
   and existing devices that don't have one yet). Store it; it is not shown again.
 - `pending: true` means the device is disabled until it is approved
-  (`PATCH /api/devices/:id` with `{"disabled": false}`, or the Devices page).
+  (`PATCH /api/devices/:id` with `{"disabled": false}`, or the admin dashboard).
   A new device is approved immediately when the request carries a valid master
   key (`Authorization: Bearer <MASTER_KEY>`), when it is the first device on the
   server, or when `OPEN_REGISTRATION=true`. An invalid master key is not an

@@ -28,8 +28,8 @@ npx wrangler d1 migrations apply DB --local
 npm run dev                      # http://localhost:5173
 ```
 
-Abre la app, suscribe este dispositivo y copia su clave desde la página de
-inicio. ¿Listo para producción? Consulta [Despliegue](../deployment.md) (en inglés).
+Abre la app, activa las notificaciones y copia la clave del dispositivo desde la
+pestaña Perfil. El panel de administración está en `/admin`. ¿Listo para producción? Consulta [Despliegue](../deployment.md) (en inglés).
 
 ## Enviar notificaciones
 

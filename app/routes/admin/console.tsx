@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { MasterKeyGate } from "@/components/master-key-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,10 +19,10 @@ import {
 import { apiJson } from "@/lib/api";
 import type { ApiDevice } from "@/lib/types";
 import { metaTranslator, useI18n } from "@/lib/i18n";
-import type { Route } from "./+types/send";
+import type { Route } from "./+types/console";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("send.title")} - biubiubiu` }];
+  return [{ title: `${metaTranslator(matches)("admin.nav.console")} - biubiubiu` }];
 }
 
 const GROUPS = ["default", "vip", "beta", "admin"] as const;
@@ -34,15 +33,15 @@ const LEVELS = [
   { value: "critical", label: "send.level.critical" },
 ] as const;
 const URL_PRESETS = [
-  { label: "nav.home", value: "/" },
-  { label: "nav.messages", value: "/messages" },
-  { label: "nav.activity", value: "/activity" },
-  { label: "nav.settings", value: "/settings" },
+  { label: "nav.inbox", value: "/" },
+  { label: "nav.send", value: "/send" },
+  { label: "nav.me", value: "/me" },
+  { label: "admin.nav.logs", value: "/admin/logs" },
 ] as const;
 
 type TargetMode = "all" | "group" | "devices";
 
-function SendConsole() {
+export default function Console() {
   const { t } = useI18n();
   const [title, setTitle] = useState(() => t("send.defaultTitle"));
   const [subtitle, setSubtitle] = useState("");
@@ -146,8 +145,8 @@ function SendConsole() {
   ]);
 
   return (
-    <div className="max-w-2xl mx-auto p-4 space-y-6">
-      <h1 className="text-2xl font-bold">{t("send.title")}</h1>
+    <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-6">
+      <h1 className="text-2xl font-bold">{t("admin.nav.console")}</h1>
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
@@ -355,13 +354,5 @@ function SendConsole() {
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-export default function SendPage() {
-  return (
-    <MasterKeyGate>
-      <SendConsole />
-    </MasterKeyGate>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,7 @@ export function MasterKeyGate({ children }: { children: ReactNode }) {
   if (stored) return <>{children}</>;
 
   return (
-    <div className="max-w-md mx-auto p-4">
+    <div className="max-w-md mx-auto p-4 pt-12 space-y-4">
       <Card>
         <CardHeader>
           <CardTitle>{t("gate.title")}</CardTitle>
@@ -50,6 +51,9 @@ export function MasterKeyGate({ children }: { children: ReactNode }) {
           </Button>
         </CardContent>
       </Card>
+      <Link to="/" className="block text-center text-sm text-muted-foreground hover:text-foreground">
+        {t("admin.backToApp")}
+      </Link>
     </div>
   );
 }

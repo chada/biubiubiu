@@ -36,7 +36,8 @@ npx wrangler d1 migrations apply DB --local
 npm run dev                      # http://localhost:5173
 ```
 
-Open the app, subscribe this device, and copy its device key from the Home page.
+Open the app, enable notifications, and copy this device's key from the Me tab. The
+admin dashboard lives at `/admin`.
 Ready to go live? See [Deployment](doc/deployment.md).
 
 ## Sending notifications

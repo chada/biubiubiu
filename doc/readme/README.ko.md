@@ -28,7 +28,7 @@ npx wrangler d1 migrations apply DB --local
 npm run dev                      # http://localhost:5173
 ```
 
-앱을 열어 이 기기를 구독한 뒤 홈 화면에서 기기 키를 복사하세요.
+앱을 열어 알림을 켠 뒤 '내 정보' 탭에서 기기 키를 복사하세요. 관리 대시보드는 `/admin`에 있습니다.
 배포 준비가 되었다면 [배포 문서](../deployment.md)(영문)를 참고하세요.
 
 ## 알림 보내기

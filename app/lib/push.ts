@@ -1,4 +1,4 @@
-import { getMasterKey } from "./api";
+import { getDeviceSecret, getMasterKey, setDeviceSecret } from "./api";
 import { I18nError } from "./i18n";
 import { idbGet, idbSet } from "./idb";
 import { storageKey } from "./storage";
@@ -6,12 +6,11 @@ import { storageKey } from "./storage";
 const USER_ID_KEY = () => storageKey("user-id");
 const DEVICE_KEY_KEY = () => storageKey("device-key");
 const GROUP_KEY = () => storageKey("group");
-const DEVICE_SECRET_KEY = () => storageKey("device-secret");
 const PENDING_KEY = () => storageKey("device-pending");
 
 export interface Registration {
   deviceKey: string;
-  /** True while the device waits for approval on the Devices page. */
+  /** True while the device waits for approval in the admin dashboard. */
   pending: boolean;
 }
 
@@ -41,15 +40,11 @@ export function getUserId(): string {
   return id;
 }
 
-export function getDeviceKey(): string {
+function getDeviceKey(): string {
   return localStorage.getItem(DEVICE_KEY_KEY()) ?? "";
 }
 
-function getDeviceSecret(): string {
-  return localStorage.getItem(DEVICE_SECRET_KEY()) ?? "";
-}
-
-export function getStoredPending(): boolean {
+function getStoredPending(): boolean {
   return localStorage.getItem(PENDING_KEY()) === "1";
 }
 
@@ -77,7 +72,7 @@ function rememberRegistration(
   localStorage.setItem(DEVICE_KEY_KEY(), deviceKey);
   localStorage.setItem(GROUP_KEY(), group);
   localStorage.setItem(PENDING_KEY(), pending ? "1" : "0");
-  if (deviceSecret) localStorage.setItem(DEVICE_SECRET_KEY(), deviceSecret);
+  if (deviceSecret) setDeviceSecret(deviceSecret);
   // Mirror into IndexedDB so the service worker can re-register after
   // a push subscription change.
   idbSet("registration", { userId, group, deviceKey, deviceSecret, name: deviceName() }).catch(() => {});
@@ -140,6 +135,25 @@ export async function getExistingSubscription(): Promise<PushSubscription | null
   return registration.pushManager.getSubscription();
 }
 
+/** Web Push needs a service worker and the Push API (on iOS: only from the Home Screen). */
+export function isPushSupported(): boolean {
+  return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
+}
+
+export function isIos(): boolean {
+  const nav = navigator as Navigator & { maxTouchPoints?: number };
+  if (/Android/i.test(nav.userAgent)) return false;
+  // iPadOS reports itself as a Mac; touch support gives it away.
+  return /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === "MacIntel" && (nav.maxTouchPoints ?? 0) > 1);
+}
+
+export function isStandalone(): boolean {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+}
+
 export function getPermissionState(): NotificationPermission {
   if (typeof Notification === "undefined") return "denied";
   return Notification.permission;
@@ -161,7 +175,7 @@ export async function ensureRegistration(userId: string): Promise<Registration |
   );
   const inSync = !mirrored?.deviceKey || mirrored.deviceKey === stored;
   if (stored && getDeviceSecret() && !pending && inSync) return { deviceKey: stored, pending };
-  if (!inSync && mirrored?.deviceSecret) localStorage.setItem(DEVICE_SECRET_KEY(), mirrored.deviceSecret);
+  if (!inSync && mirrored?.deviceSecret) setDeviceSecret(mirrored.deviceSecret);
   try {
     return await registerOnServer(existing, userId, getStoredGroup());
   } catch {

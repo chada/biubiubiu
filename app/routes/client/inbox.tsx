@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
+import { BellIcon, CheckCheckIcon, RefreshCwIcon, ShareIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { apiMe } from "@/lib/api";
+import { FULL_HEIGHT, useClient } from "@/lib/client";
+import { formatRelative } from "@/lib/format";
+import { metaTranslator, useI18n } from "@/lib/i18n";
+import { getPermissionState, isIos, isPushSupported, isStandalone } from "@/lib/push";
+import type { ApiMessage, ApiMessageList } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import type { Route } from "./+types/inbox";
+
+export function meta({ matches }: Route.MetaArgs) {
+  const t = metaTranslator(matches);
+  return [{ title: "biubiubiu" }, { name: "description", content: t("meta.description") }];
+}
+
+const PAGE_SIZE = 50;
+
+
+export default function Inbox() {
+  const { status, error, refreshDevice } = useClient();
+  const { t } = useI18n();
+
+  if (status === "loading") {
+    return <p className="py-8 text-center text-sm text-muted-foreground">{t("common.loading")}</p>;
+  }
+  if (status === "unsubscribed") return <Onboarding />;
+  if (status === "pending") {
+    return (
+      <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
+        <div className="space-y-3 pt-12 text-center">
+          <BellIcon className="mx-auto size-10 text-muted-foreground" />
+          <h1 className="text-xl font-semibold">{t("home.pendingTitle")}</h1>
+          <p className="text-sm text-muted-foreground">{t("home.pendingHint")}</p>
+        </div>
+        <Button size="lg" variant="outline" className="h-12 w-full text-base" onClick={() => refreshDevice()}>
+          {t("home.checkAgain")}
+        </Button>
+      </div>
+    );
+  }
+  if (status === "error") {
+    return (
+      <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
+        <div className="mt-12 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+        <Button size="lg" className="h-12 w-full text-base" onClick={() => refreshDevice()}>
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  }
+  return <MessageList />;
+}
+
+function Onboarding() {
+  const { subscribe } = useClient();
+  const [env, setEnv] = useState<{ supported: boolean; iosHint: boolean; denied: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { t } = useI18n();
+
+  useEffect(() => {
+    setEnv({
+      supported: isPushSupported(),
+      // Only iOS needs the app on the Home Screen before it can subscribe.
+      iosHint: isIos() && !isStandalone(),
+      denied: getPermissionState() === "denied",
+    });
+  }, []);
+
+  const enable = useCallback(async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await subscribe();
+    } catch (err) {
+      setError(t.error(err, "home.subscribeFailed"));
+      if (getPermissionState() === "denied") setEnv((prev) => prev && { ...prev, denied: true });
+    }
+    setBusy(false);
+  }, [subscribe, t]);
+
+  if (!env) return null;
+
+  return (
+    <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
+      <div className="space-y-3 pt-12 text-center">
+        <BellIcon className="mx-auto size-12" />
+        <h1 className="text-2xl font-bold">biubiubiu</h1>
+        <p className="text-sm text-muted-foreground">{t("home.tagline")}</p>
+      </div>
+
+      <div className="space-y-3">
+        {env.iosHint && (
+          <div className="flex gap-3 rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-3 text-sm text-yellow-700 dark:text-yellow-400">
+            <ShareIcon className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <p className="font-medium">{t("home.iosTitle")}</p>
+              <p>{t("home.iosHint")}</p>
+            </div>
+          </div>
+        )}
+        {!env.supported && !env.iosHint && (
+          <p className="text-center text-sm text-muted-foreground">{t("home.unsupported")}</p>
+        )}
+        {env.denied && <p className="text-center text-sm text-muted-foreground">{t("home.permissionHint")}</p>}
+        {error && (
+          <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        <Button
+          size="lg"
+          className="h-14 w-full text-base"
+          disabled={busy || !env.supported || env.denied}
+          onClick={enable}
+        >
+          {busy ? t("home.subscribing") : env.denied ? t("home.permissionDenied") : t("home.enable")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function MessageList() {
+  const { unread, setUnread } = useClient();
+  const [messages, setMessages] = useState<ApiMessage[]>([]);
+  const [groups, setGroups] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState("");
+  const { t, locale } = useI18n();
+
+  const load = useCallback(
+    async (before?: number) => {
+      setLoading(true);
+      setError("");
+      try {
+        const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+        if (filter) params.set("group", filter);
+        if (before) params.set("before", String(before));
+        const data = await apiMe<ApiMessageList>(`/messages?${params}`);
+        setMessages((prev) => (before ? [...prev, ...data.messages] : data.messages));
+        setGroups(data.groups);
+        setUnread(data.unread);
+        setHasMore(data.messages.length === PAGE_SIZE);
+      } catch (err) {
+        setError(t.error(err, "common.loadFailed"));
+      }
+      setLoading(false);
+    },
+    [filter, setUnread, t]
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Reload when the app returns to the foreground, e.g. after a new notification.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
+
+  const markAllRead = useCallback(async () => {
+    try {
+      const data = await apiMe<{ unread: number }>("/messages/read-all", { method: "POST" });
+      setMessages((prev) => prev.map((m) => ({ ...m, read: 1 })));
+      setUnread(data.unread);
+    } catch (err) {
+      setError(t.error(err, "common.actionFailed"));
+    }
+  }, [setUnread, t]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold">{t("nav.inbox")}</h1>
+          <p className="text-xs text-muted-foreground">
+            {unread > 0 ? t("messages.unread", { count: unread }) : t("messages.allRead")}
+          </p>
+        </div>
+        <div className="flex items-center">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11"
+            aria-label={t("common.refresh")}
+            onClick={() => load()}
+            disabled={loading}
+          >
+            <RefreshCwIcon className={cn("size-5", loading && "animate-spin")} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11"
+            aria-label={t("messages.markAllRead")}
+            title={t("messages.markAllRead")}
+            onClick={markAllRead}
+            disabled={unread === 0}
+          >
+            <CheckCheckIcon className="size-5" />
+          </Button>
+        </div>
+      </div>
+
+      {groups.length > 1 && (
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          {["", ...groups].map((g) => (
+            <Button
+              key={g || "all"}
+              variant={filter === g ? "default" : "outline"}
+              className="h-11 shrink-0 rounded-full px-4"
+              onClick={() => setFilter(g)}
+            >
+              {g || t("messages.all")}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      {messages.length === 0 && !loading ? (
+        <p className="py-12 text-center text-sm text-muted-foreground">{t("messages.empty")}</p>
+      ) : (
+        <ul className="divide-y overflow-hidden rounded-xl ring-1 ring-foreground/10">
+          {messages.map((msg) => (
+            <li key={msg.id}>
+              <MessageRow message={msg} time={formatRelative(msg.created_at, locale)} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {hasMore && (
+        <Button
+          variant="outline"
+          className="h-11 w-full"
+          disabled={loading}
+          onClick={() => load(messages[messages.length - 1]?.created_at)}
+        >
+          {t("messages.loadMore")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function MessageRow({ message, time }: { message: ApiMessage; time: string }) {
+  const { t } = useI18n();
+  const encrypted = Boolean(message.encrypted);
+  // Without a title the body becomes the headline.
+  const headline = encrypted
+    ? message.title || t("messages.encryptedTitle")
+    : message.title || message.body || t("common.untitled");
+  const preview = encrypted ? t("messages.encryptedPreview") : message.title ? message.body : "";
+
+  return (
+    <Link to={`/messages/${message.id}`} className="flex min-h-16 gap-3 px-3 py-3 active:bg-muted hover:bg-muted/50">
+      <span
+        className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", message.read ? "bg-transparent" : "bg-primary")}
+        aria-hidden
+      />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className={cn("truncate text-sm", message.read ? "font-normal" : "font-semibold")}>
+            {encrypted ? "🔒 " : ""}
+            {headline}
+          </p>
+          <time className="shrink-0 text-xs text-muted-foreground">{time}</time>
+        </div>
+        {preview && <p className="line-clamp-2 text-sm break-words text-muted-foreground">{preview}</p>}
+        {message.group_name !== "default" && (
+          <Badge variant="outline" className="text-xs">
+            {message.group_name}
+          </Badge>
+        )}
+      </div>
+    </Link>
+  );
+}
