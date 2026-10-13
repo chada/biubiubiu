@@ -11,7 +11,7 @@ import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/devices";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.devices")} - PWA Push` }];
+  return [{ title: `${metaTranslator(matches)("nav.devices")} - biubiubiu` }];
 }
 
 interface Draft {

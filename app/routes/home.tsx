@@ -28,7 +28,7 @@ import type { Route } from "./+types/home";
 
 export function meta({ matches }: Route.MetaArgs) {
   const t = metaTranslator(matches);
-  return [{ title: "PWA Push" }, { name: "description", content: t("meta.description") }];
+  return [{ title: "biubiubiu" }, { name: "description", content: t("meta.description") }];
 }
 
 const GROUPS = ["default", "vip", "beta", "admin"] as const;
@@ -95,7 +95,7 @@ export default function Home() {
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-b from-background to-muted/30">
       <Card className="w-full max-w-lg">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">PWA Push</CardTitle>
+          <CardTitle className="text-2xl">biubiubiu</CardTitle>
           <CardDescription>{t("home.tagline")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">

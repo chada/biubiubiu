@@ -110,7 +110,7 @@ export const ko = {
 
   "send.title": "푸시 보내기",
   "send.defaultTitle": "테스트 알림",
-  "send.defaultBody": "PWA Push에서 보낸 인사!",
+  "send.defaultBody": "biubiubiu에서 보낸 인사!",
   "send.content.title": "메시지 내용",
   "send.content.description": "알림과 메시지 센터에 표시되는 내용",
   "send.field.title": "제목",

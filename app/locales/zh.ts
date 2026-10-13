@@ -109,7 +109,7 @@ export const zh = {
 
   "send.title": "发送推送",
   "send.defaultTitle": "测试通知",
-  "send.defaultBody": "来自 PWA Push 的问候！",
+  "send.defaultBody": "来自 biubiubiu 的问候！",
   "send.content.title": "消息内容",
   "send.content.description": "通知与消息中心显示的内容",
   "send.field.title": "标题",

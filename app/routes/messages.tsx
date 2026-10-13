@@ -12,7 +12,7 @@ import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/messages";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.messages")} - PWA Push` }];
+  return [{ title: `${metaTranslator(matches)("nav.messages")} - biubiubiu` }];
 }
 
 function MessageList() {

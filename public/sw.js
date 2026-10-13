@@ -1,17 +1,24 @@
-/* PWA push service worker: notifications, badge, id-replace, delete, decryption. */
+/* biubiubiu service worker: notifications, badge, id-replace, delete, decryption. */
 
-const DB_NAME = "pwa-push";
+const DB_NAME = "biubiubiu";
+// Name used before the rename to biubiubiu; read as a fallback until the page
+// has migrated its contents into DB_NAME.
+const LEGACY_DB_NAME = "pwa-push";
 const STORE = "kv";
 
-function idbGet(key) {
+// Never creates a database: the page owns creation (and the legacy migration).
+async function idbGet(key) {
+  const value = await idbGetFrom(DB_NAME, key);
+  if (value !== undefined) return value;
+  return idbGetFrom(LEGACY_DB_NAME, key);
+}
+
+function idbGetFrom(name, key) {
   return new Promise((resolve) => {
     try {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains(STORE)) {
-          request.result.createObjectStore(STORE);
-        }
-      };
+      const request = indexedDB.open(name);
+      // Database doesn't exist yet: abort instead of creating an empty one.
+      request.onupgradeneeded = () => request.transaction.abort();
       request.onsuccess = () => {
         const db = request.result;
         try {

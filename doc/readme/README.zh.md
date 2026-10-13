@@ -1,0 +1,67 @@
+# biubiubiu
+
+[English](../../README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
+
+> *biu~ biu~ biu~* —— 轻量、运行在 Cloudflare 上的自建 Web Push 推送服务。
+
+无论是自动化脚本、定时任务、CI/CD 流水线还是 AI 智能体，只需一行 HTTP 请求，通知就能“嗖”地直达你的手机、平板或电脑。biubiubiu 完全构建于 Cloudflare Workers 与 D1 之上：零服务器维护成本，无需安装任何原生 App —— 将网页应用（PWA）添加到主屏幕并开启通知即可开始使用。
+
+## 功能特性
+
+- **一行极简发送** —— `curl https://push.example.com/<deviceKey>/Hello` 即刻送达。
+- **全平台通达** —— iOS 16.4+（主屏幕 PWA 应用）、Android 以及主流桌面浏览器全面支持。
+- **设备专属密钥** —— 每台设备生成独立的专属密钥（支持随时轮换与吊销），配合全局主密钥统筹管理。
+- **灵活定向推送** —— 支持全量广播、按分组筛选，或精准推送到指定的一台/多台设备。
+- **内置消息中心** —— 服务端持久化归档，支持 Markdown 格式渲染、分组检索、未读角标与 TTL 自动过期。
+- **就地覆盖更新** —— 指定相同 `id` 即可原地更新已有通知（非常适合展示构建进度与状态流转）。
+- **定时预约推送** —— 传入 `scheduledAt` 参数预排消息，由每分钟运行的 Cloudflare Cron 自动投递。
+- **端到端隐私加密** —— AES-CBC 载荷在终端本地解密，服务端全程仅存储密文。
+- **原生 MCP 支持** —— 提供 `POST /mcp` 端点，AI Agent（智能体）可直接调用发送与查询通知。
+- **可靠投递保障** —— 支持失败自动重试、失效订阅自动清理、订阅自愈机制以及详尽的设备投递日志。
+
+## 快速开始
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # 填入主密钥和 VAPID 密钥
+npx wrangler d1 migrations apply DB --local
+npm run dev                      # http://localhost:5173
+```
+
+打开应用，订阅当前设备，然后在首页复制设备密钥。准备上线？请参阅[部署文档](../deployment.md)（英文）。
+
+## 发送通知
+
+```bash
+# 快速 GET：/:deviceKey/:body 或 /:deviceKey/:title/:body
+curl "https://push.example.com/<deviceKey>/构建完成/所有测试通过"
+
+# JSON，发送给所有设备（需要主密钥）
+curl -X POST https://push.example.com/api/send \
+  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
+```
+
+请把 `push.example.com` 换成你自己的域名。所有端点和参数详见 [API 文档](../api.md)（英文）。
+
+## 兼容 Bark API
+
+biubiubiu 沿用了 [Bark](https://github.com/Finb/Bark) 的 URL 与 JSON API 风格，现有的 Bark
+客户端、快捷指令和脚本只需换成你的服务器地址和 biubiubiu 设备密钥即可使用。支持的参数与
+Web Push 的限制见 [Bark 兼容端点](../api.md#bark-compatible-endpoints)（英文）。
+
+## 文档（英文）
+
+- [API 文档](../api.md) —— 认证、端点、MCP、加密
+- [部署](../deployment.md) —— 本地开发、密钥、D1、自定义域名
+- [平台说明](../platforms.md) —— iOS 设置与 Web Push 限制
+
+## 技术栈
+
+React 19 · React Router 7 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
+Workers · Cloudflare D1 · 基于 VAPID 的 Web Push（`@pushforge/builder`）
+
+## 致谢
+
+biubiubiu 的灵感来自 [Finb/Bark](https://github.com/Finb/Bark)，并以此向它致敬。感谢
+[@Finb](https://github.com/Finb) 和 Bark 的贡献者们带来如此简洁而美好的创意。

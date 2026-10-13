@@ -51,14 +51,14 @@ function buildTarget(args: { device_keys?: string[]; to_group?: string }): SendT
 }
 
 function createServer(env: Env): McpServer {
-  const server = new McpServer({ name: 'pwa-push', version: '1.0.0' });
+  const server = new McpServer({ name: 'biubiubiu', version: '1.0.0' });
 
   server.registerTool(
     'send_notification',
     {
       title: 'Send push notification',
       description:
-        'Send a push notification to this PWA push server. Targets all devices unless device_keys or to_group is given.',
+        'Send a push notification to this biubiubiu server. Targets all devices unless device_keys or to_group is given.',
       inputSchema: {
         title: z.string().optional().describe('Notification title'),
         subtitle: z.string().optional(),

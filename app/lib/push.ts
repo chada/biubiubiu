@@ -1,9 +1,10 @@
 import { I18nError } from "./i18n";
 import { idbSet } from "./idb";
+import { storageKey } from "./storage";
 
-const USER_ID_KEY = "pwa-push-user-id";
-const DEVICE_KEY_KEY = "pwa-push-device-key";
-const GROUP_KEY = "pwa-push-group";
+const USER_ID_KEY = () => storageKey("user-id");
+const DEVICE_KEY_KEY = () => storageKey("device-key");
+const GROUP_KEY = () => storageKey("group");
 
 export async function getVapidKey(): Promise<string> {
   const res = await fetch("/api/vapid-key");
@@ -23,20 +24,20 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 }
 
 export function getUserId(): string {
-  let id = localStorage.getItem(USER_ID_KEY);
+  let id = localStorage.getItem(USER_ID_KEY());
   if (!id) {
     id = crypto.randomUUID();
-    localStorage.setItem(USER_ID_KEY, id);
+    localStorage.setItem(USER_ID_KEY(), id);
   }
   return id;
 }
 
 export function getDeviceKey(): string {
-  return localStorage.getItem(DEVICE_KEY_KEY) ?? "";
+  return localStorage.getItem(DEVICE_KEY_KEY()) ?? "";
 }
 
 export function getStoredGroup(): string {
-  return localStorage.getItem(GROUP_KEY) ?? "default";
+  return localStorage.getItem(GROUP_KEY()) ?? "default";
 }
 
 export function deviceName(): string {
@@ -50,8 +51,8 @@ export function deviceName(): string {
 }
 
 function rememberRegistration(userId: string, group: string, deviceKey: string): void {
-  localStorage.setItem(DEVICE_KEY_KEY, deviceKey);
-  localStorage.setItem(GROUP_KEY, group);
+  localStorage.setItem(DEVICE_KEY_KEY(), deviceKey);
+  localStorage.setItem(GROUP_KEY(), group);
   // Mirror into IndexedDB so the service worker can re-register after
   // a push subscription change.
   idbSet("registration", { userId, group, deviceKey, name: deviceName() }).catch(() => {});

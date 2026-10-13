@@ -1,18 +1,19 @@
 import { I18nError } from "./i18n";
+import { storageKey } from "./storage";
 
-const MASTER_KEY_STORAGE = "pwa-push-master-key";
+const MASTER_KEY_STORAGE = () => storageKey("master-key");
 
 export function getMasterKey(): string {
   if (typeof localStorage === "undefined") return "";
-  return localStorage.getItem(MASTER_KEY_STORAGE) ?? "";
+  return localStorage.getItem(MASTER_KEY_STORAGE()) ?? "";
 }
 
 export function setMasterKey(key: string): void {
-  localStorage.setItem(MASTER_KEY_STORAGE, key.trim());
+  localStorage.setItem(MASTER_KEY_STORAGE(), key.trim());
 }
 
 export function clearMasterKey(): void {
-  localStorage.removeItem(MASTER_KEY_STORAGE);
+  localStorage.removeItem(MASTER_KEY_STORAGE());
 }
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {

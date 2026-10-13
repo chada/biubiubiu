@@ -10,7 +10,7 @@ import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
 import type { Route } from "./+types/activity";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.activity")} - PWA Push` }];
+  return [{ title: `${metaTranslator(matches)("nav.activity")} - biubiubiu` }];
 }
 
 const STATUS_STYLE: Record<string, string> = {

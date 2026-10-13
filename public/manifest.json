@@ -1,7 +1,7 @@
 {
-  "name": "PWA Push Test",
-  "short_name": "Push Test",
-  "description": "PWA Push Notification Test",
+  "name": "biubiubiu",
+  "short_name": "biubiubiu",
+  "description": "A self-hosted Web Push service running on Cloudflare",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

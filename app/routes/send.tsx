@@ -23,7 +23,7 @@ import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/send";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("send.title")} - PWA Push` }];
+  return [{ title: `${metaTranslator(matches)("send.title")} - biubiubiu` }];
 }
 
 const GROUPS = ["default", "vip", "beta", "admin"] as const;

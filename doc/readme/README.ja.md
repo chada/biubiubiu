@@ -1,0 +1,71 @@
+# biubiubiu
+
+[English](../../README.md) · [简体中文](README.zh.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md)
+
+> *biu~ biu~ biu~* — Cloudflare 上で動く、軽量でシンプルなセルフホスト型 Web Push サービス。
+
+スクリプト、cron ジョブ、CI/CD パイプライン、AI エージェントから HTTP リクエストを 1 本送るだけで、通知が瞬時にスマホ・タブレット・PC へ届きます。biubiubiu は Cloudflare Workers と D1 だけで完結して動作します。サーバーの保守・運用も、ネイティブアプリのインストールも不要。Web アプリ（PWA）をホーム画面に追加して通知を許可するだけで、すぐに使い始められます。
+
+## 機能
+
+- **1 行で手軽に送信** — `curl https://push.example.com/<deviceKey>/Hello` だけで即座に送信。
+- **全プラットフォーム対応** — iOS 16.4+（ホーム画面 PWA アプリ）、Android、主要デスクトップブラウザ。
+- **デバイス別の個別キー** — 各デバイスに失効可能な独立キーを発行。マスターキーで全体を一元管理。
+- **柔軟な宛先指定** — 全体配信、グループ指定、または特定デバイスへの個別・複数配信に対応。
+- **メッセージセンター** — すべてのプッシュをサーバー側に保存。Markdown 描画、グループ絞り込み、未読バッジ、TTL 有効期限に対応。
+- **その場で上書き更新** — 同じ `id` を指定すれば既存の通知を直接更新（ビルド進捗やステータス追跡に最適）。
+- **予約プッシュ配信** — `scheduledAt` を指定してキューに追加すれば、毎分実行される cron トリガーが自動配信。
+- **エンドツーエンド暗号化** — AES-CBC ペイロードを端末側で復号。サーバー側には暗号文のみを保存。
+- **MCP エンドポイント対応** — AI エージェントが `POST /mcp` を通じて通知の送信や履歴照会を直接実行可能。
+- **信頼性の高い配信基盤** — 自動リトライ、失効した購読の自動整理、購読の自己修復、デバイス別配信ログを完備。
+
+## クイックスタート
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # マスターキーと VAPID キーを設定
+npx wrangler d1 migrations apply DB --local
+npm run dev                      # http://localhost:5173
+```
+
+アプリを開いてこのデバイスを購読し、ホーム画面からデバイスキーをコピーします。
+本番公開の手順は[デプロイ](../deployment.md)（英語）を参照してください。
+
+## 通知を送る
+
+```bash
+# クイック GET: /:deviceKey/:body または /:deviceKey/:title/:body
+curl "https://push.example.com/<deviceKey>/ビルド完了/全テスト成功"
+
+# JSON で全デバイスへ（マスターキー）
+curl -X POST https://push.example.com/api/send \
+  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
+```
+
+`push.example.com` はご自身のドメインに置き換えてください。すべてのエンドポイントとパラメータは
+[API リファレンス](../api.md)（英語）にあります。
+
+## Bark API 互換
+
+biubiubiu は [Bark](https://github.com/Finb/Bark) の URL / JSON API スタイルに準拠しているため、
+既存の Bark クライアント、ショートカット、スクリプトはサーバーのアドレスと biubiubiu の
+デバイスキーを差し替えるだけで使えます。対応パラメータと Web Push の制限については
+[Bark 互換エンドポイント](../api.md#bark-compatible-endpoints)（英語）を参照してください。
+
+## ドキュメント（英語）
+
+- [API リファレンス](../api.md) — 認証、エンドポイント、MCP、暗号化
+- [デプロイ](../deployment.md) — ローカル開発、シークレット、D1、カスタムドメイン
+- [プラットフォームの注意点](../platforms.md) — iOS の設定と Web Push の制限
+
+## 技術スタック
+
+React 19 · React Router 7 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
+Workers · Cloudflare D1 · VAPID による Web Push（`@pushforge/builder`）
+
+## 謝辞
+
+biubiubiu は [Finb/Bark](https://github.com/Finb/Bark) に着想を得た、Bark へのトリビュートです。
+シンプルで素敵なアイデアを生み出した [@Finb](https://github.com/Finb) と Bark の
+コントリビューターの皆さんに感謝します。

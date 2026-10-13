@@ -113,7 +113,7 @@ export const es = {
 
   "send.title": "Enviar push",
   "send.defaultTitle": "Notificación de prueba",
-  "send.defaultBody": "¡Hola desde PWA Push!",
+  "send.defaultBody": "¡Hola desde biubiubiu!",
   "send.content.title": "Contenido del mensaje",
   "send.content.description": "Se muestra en la notificación y en el centro de mensajes",
   "send.field.title": "Título",

@@ -58,7 +58,7 @@ describe("mcp endpoint", () => {
     });
     expect(init.status).toBe(200);
     const initBody = (await init.json()) as { result?: { serverInfo?: { name?: string } } };
-    expect(initBody.result?.serverInfo?.name).toBe("pwa-push");
+    expect(initBody.result?.serverInfo?.name).toBe("biubiubiu");
 
     const list = await mcpCall({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
     expect(list.status).toBe(200);

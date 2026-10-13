@@ -41,7 +41,7 @@ export function Nav() {
           })}
         </div>
         <Badge variant="outline" className="hidden md:inline-flex text-xs shrink-0">
-          PWA Push
+          biubiubiu
         </Badge>
         <LanguageSwitcher compact />
       </div>

@@ -1,0 +1,12 @@
+# biubiubiu local secrets — copy to .dev.vars for `npm run dev` / `npm test`.
+# In production set these with `npx wrangler secret put <NAME>`.
+
+# Master key for the admin UI, JSON API and MCP endpoint.
+MASTER_KEY=change-me
+
+# VAPID key pair (base64url). Generate one with: npx web-push generate-vapid-keys
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+
+# Optional: contact sent to push services in the VAPID "sub" claim.
+# ADMIN_CONTACT=mailto:you@example.com

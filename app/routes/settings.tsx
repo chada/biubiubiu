@@ -10,7 +10,7 @@ import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/settings";
 
 export function meta({ matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("nav.settings")} - PWA Push` }];
+  return [{ title: `${metaTranslator(matches)("nav.settings")} - biubiubiu` }];
 }
 
 function maskKey(key: string): string {

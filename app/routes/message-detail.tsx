@@ -14,7 +14,7 @@ import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/message-detail";
 
 export function meta({ params, matches }: Route.MetaArgs) {
-  return [{ title: `${metaTranslator(matches)("meta.message", { id: params.id })} - PWA Push` }];
+  return [{ title: `${metaTranslator(matches)("meta.message", { id: params.id })} - biubiubiu` }];
 }
 
 interface Decrypted {

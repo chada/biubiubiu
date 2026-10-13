@@ -110,7 +110,7 @@ export const ja = {
 
   "send.title": "プッシュ送信",
   "send.defaultTitle": "テスト通知",
-  "send.defaultBody": "PWA Push からこんにちは！",
+  "send.defaultBody": "biubiubiu からこんにちは！",
   "send.content.title": "メッセージ内容",
   "send.content.description": "通知とメッセージセンターに表示される内容",
   "send.field.title": "タイトル",

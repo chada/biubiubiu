@@ -1,0 +1,33 @@
+# Platform notes
+
+[← Back to README](../README.md)
+
+biubiubiu delivers notifications with the standard Web Push protocol, so it
+works anywhere a modern browser supports push.
+
+## iOS / iPadOS
+
+- iOS 16.4 or later.
+- Add the web app to the Home Screen first (Share → Add to Home Screen); Safari
+  only allows push for home screen web apps.
+- Open the app from the Home Screen and grant notification permission on the
+  Home page.
+- Badge numbers work on home screen web apps.
+
+## Android and desktop
+
+Chrome, Edge, Firefox and Safari (macOS) support push directly in the browser;
+installing the web app is optional. Icons and images are shown where the
+platform supports them.
+
+## Web Push limitations
+
+Web Push on iOS cannot:
+
+- change the notification sound;
+- show custom icons, images or action buttons;
+- use time-sensitive or critical alert levels.
+
+Accordingly, `sound`, `call` and `volume` are accepted but ignored, `level` is
+mapped to the Web Push `Urgency` header (delivery priority only), and
+`icon`/`image` are best-effort.
