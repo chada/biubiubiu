@@ -5,7 +5,7 @@ import { PAYLOAD_BUDGET_BYTES, buildPayload, deliverMessage } from "../workers/d
 import { runCleanup, runDueScheduled } from "../workers/scheduled";
 import type { Env, MessageInput } from "../workers/types";
 import { parseBarkPath } from "../workers/bark";
-import { b64url, utf8Length } from "../workers/util";
+import { b64url, b64urlDecode, utf8Length } from "../workers/util";
 import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
 
@@ -317,6 +317,35 @@ describe("vapid keys", () => {
     );
     expect(bad.status).toBe(500);
     expect(bad.body.error).toMatch(/VAPID_PRIVATE_KEY/);
+  });
+
+  it("serves the public key that matches the configured private key", async () => {
+    const res = await jsonCall<{ publicKey: string }>("/api/vapid-key");
+    const point = b64urlDecode(res.body.publicKey);
+    expect(point[0]).toBe(0x04);
+    expect(b64url(point.slice(1, 33))).toBe(JSON.parse(FIXTURES.vapidPrivateKey).x);
+  });
+
+  it("generates and keeps a key pair in D1 when no keys are configured", async () => {
+    const noKeys = { VAPID_PRIVATE_KEY: "", VAPID_PUBLIC_KEY: "" };
+    const [a, b] = await Promise.all([
+      jsonCall<{ publicKey: string }>("/api/vapid-key", {}, noKeys),
+      jsonCall<{ publicKey: string }>("/api/vapid-key", {}, noKeys),
+    ]);
+    expect(a.body.publicKey).toBe(b.body.publicKey);
+    expect(b64urlDecode(a.body.publicKey)).toHaveLength(65);
+
+    const stored = await env.DB.prepare("SELECT value FROM settings WHERE key = 'vapid_private_jwk'").first<string>("value");
+    const jwk = parseVapidPrivateKey(stored!, "");
+    expect(b64url(b64urlDecode(a.body.publicKey).slice(1, 33))).toBe(jwk.x);
+
+    await subscribe(`${PUSH_HOST}/generated`);
+    const sent = await jsonCall<{ sent: number }>(
+      "/api/send",
+      { method: "POST", headers: authHeaders(), body: JSON.stringify({ body: "generated keys" }) },
+      noKeys
+    );
+    expect(sent.body.sent).toBe(1);
   });
 });
 
@@ -670,11 +699,6 @@ async function lastLog() {
     http_status: number | null;
     error: string | null;
   }>();
-}
-
-function b64urlDecode(value: string): Uint8Array<ArrayBuffer> {
-  const b64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
-  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
 function concatBytes(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {

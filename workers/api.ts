@@ -65,7 +65,7 @@ import {
   sha256Hex,
   toInt,
 } from './util';
-import { VapidKeyError } from './vapid';
+import { VapidKeyError, getVapidKeys } from './vapid';
 
 export const api = new Hono<AppEnv>();
 api.onError((err) => {
@@ -161,7 +161,7 @@ for (const path of ['/api/send', '/api/schedule', '/api/vapid-key']) api.use(pat
 
 // ---------------------------------------------------------------- public API
 
-api.get('/api/vapid-key', (c) => c.json({ publicKey: c.env.VAPID_PUBLIC_KEY }));
+api.get('/api/vapid-key', async (c) => c.json({ publicKey: (await getVapidKeys(c.env)).publicKey }));
 
 api.post('/api/subscribe', async (c) => {
   const body = await c.req.json<{

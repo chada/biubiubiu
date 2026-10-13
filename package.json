@@ -1,16 +1,30 @@
 {
   "name": "biubiubiu",
   "private": true,
+  "description": "Lightweight, self-hosted Web Push service on Cloudflare Workers and D1",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "react-router build",
     "dev": "react-router dev",
-    "deploy": "react-router build && wrangler deploy",
+    "deploy": "npm run db:migrate && react-router build && wrangler deploy",
+    "db:migrate": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
+    "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
     "typecheck": "react-router typegen && tsc -b",
     "setup": "node scripts/setup.mjs",
     "brand": "node scripts/brand.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
+  },
+  "cloudflare": {
+    "bindings": {
+      "MASTER_KEY": {
+        "description": "Admin key for the dashboard at `/admin`, where you create scoped API tokens. Use a long random string, e.g. from `openssl rand -base64 32`, and keep it somewhere safe."
+      },
+      "DB": {
+        "description": "D1 database for devices, messages, delivery logs and scheduled pushes. Migrations run automatically on every deploy."
+      }
+    }
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

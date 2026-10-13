@@ -1,16 +1,17 @@
-# biubiubiu local secrets. Run `npm run setup` to generate .dev.vars with fresh values,
+# biubiubiu secrets. Run `npm run setup` to generate .dev.vars with fresh values,
 # or copy this file to .dev.vars and fill it in by hand.
 # In production set these with `npx wrangler secret put <NAME>`.
 
 # Bootstrap admin key: signs in to the admin dashboard, where you create scoped
 # API tokens for scripts and MCP clients. Rotating it signs out every admin browser.
-MASTER_KEY=change-me
+MASTER_KEY=
 
-# VAPID key pair. `npm run setup` generates one. VAPID_PUBLIC_KEY is the base64url
-# uncompressed P-256 point; VAPID_PRIVATE_KEY may be either the base64url private key
-# (e.g. from `npx web-push generate-vapid-keys`) or a JWK JSON string.
-VAPID_PUBLIC_KEY=
-VAPID_PRIVATE_KEY=
+# Optional: VAPID key pair. When both are unset, the server generates a pair on first
+# use and keeps it in D1. VAPID_PUBLIC_KEY is the base64url uncompressed P-256 point;
+# VAPID_PRIVATE_KEY may be either the base64url private key (e.g. from
+# `npx web-push generate-vapid-keys`) or a JWK JSON string.
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY=
 
 # Optional: contact sent to push services in the VAPID "sub" claim.
 # ADMIN_CONTACT=mailto:you@example.com

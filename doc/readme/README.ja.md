@@ -19,12 +19,18 @@
 - **MCP エンドポイント対応** — AI エージェントが `POST /mcp` を通じて通知の送信や履歴照会を直接実行可能。
 - **信頼性の高い配信基盤** — 自動リトライ、失効した購読の自動整理、購読の自己修復、デバイス別配信ログを完備。
 
+## ワンクリックでデプロイ
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+
+ボタンを押すと、このリポジトリがあなたの GitHub / GitLab アカウントにコピーされ、D1 データベースの作成、マイグレーション、Worker のデプロイまで自動で行われます。入力が必要なのは管理者パスワード `MASTER_KEY`（例: `openssl rand -base64 32`）だけで、VAPID キーは初回利用時に自動生成されます。あとは Worker の URL を開いて通知を許可し、`/admin` にサインインしてください。カスタムドメインや手動セットアップは[デプロイ](../deployment.md)（英語）を参照してください。
+
 ## クイックスタート
 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars   # マスターキーと VAPID キーを設定
-npx wrangler d1 migrations apply DB --local
+npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
@@ -69,3 +75,7 @@ Workers · Cloudflare D1 · VAPID による Web Push（`@pushforge/builder`）
 biubiubiu は [Finb/Bark](https://github.com/Finb/Bark) に着想を得た、Bark へのトリビュートです。
 シンプルで素敵なアイデアを生み出した [@Finb](https://github.com/Finb) と Bark の
 コントリビューターの皆さんに感謝します。
+
+## ライセンス
+
+[MIT](../../LICENSE)

@@ -27,12 +27,22 @@ notifications.
 - **Reliable delivery** — automatic retries, dead-subscription cleanup,
   subscription self-healing, and per-device delivery logs.
 
+## Deploy in one click
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+
+The button copies this repository to your GitHub or GitLab account, creates the D1
+database, runs migrations and deploys the Worker. You only fill in `MASTER_KEY`, the
+admin password (e.g. `openssl rand -base64 32`); VAPID keys are generated on first use.
+Then open your Worker's URL, enable notifications and sign in to `/admin`.
+See [Deployment](doc/deployment.md) for custom domains and manual setup.
+
 ## Quick start
 
 ```bash
 npm install
 npm run setup                    # writes .dev.vars with a master key and VAPID keys
-npx wrangler d1 migrations apply DB --local
+npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
@@ -79,3 +89,7 @@ Workers · Cloudflare D1 · Web Push with VAPID (`@pushforge/builder`)
 biubiubiu is inspired by [Finb/Bark](https://github.com/Finb/Bark), and is a
 tribute to it. Thank you to [@Finb](https://github.com/Finb) and the Bark
 contributors for such a simple, delightful idea.
+
+## License
+
+[MIT](LICENSE)

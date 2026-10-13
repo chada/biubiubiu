@@ -19,12 +19,18 @@
 - **MCP 네이티브 지원** — AI 에이전트가 `POST /mcp` 엔드포인트를 통해 알림 전송 및 상태 조회를 직접 수행할 수 있습니다.
 - **안정적인 전송 보장** — 실패 시 자동 재시도, 만료된 구독 자동 정리, 구독 자가 치유 및 기기별 상세 전송 로그 제공.
 
+## 원클릭 배포
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+
+버튼을 누르면 이 저장소가 내 GitHub 또는 GitLab 계정으로 복사되고, D1 데이터베이스 생성, 마이그레이션, Worker 배포까지 자동으로 진행됩니다. 관리자 비밀번호 `MASTER_KEY`(예: `openssl rand -base64 32`)만 입력하면 되며, VAPID 키는 처음 사용할 때 자동으로 생성됩니다. 이후 Worker 주소를 열어 알림을 허용하고 `/admin`에 로그인하세요. 사용자 지정 도메인과 수동 설정은 [배포 문서](../deployment.md)(영문)를 참고하세요.
+
 ## 빠른 시작
 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars   # 마스터 키와 VAPID 키 입력
-npx wrangler d1 migrations apply DB --local
+npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
@@ -69,3 +75,7 @@ Workers · Cloudflare D1 · VAPID 기반 Web Push (`@pushforge/builder`)
 biubiubiu는 [Finb/Bark](https://github.com/Finb/Bark)에서 영감을 받아 만든, Bark에 대한
 헌정입니다. 이렇게 간결하고 멋진 아이디어를 만들어 준 [@Finb](https://github.com/Finb)와 Bark
 기여자 여러분께 감사드립니다.
+
+## 라이선스
+
+[MIT](../../LICENSE)

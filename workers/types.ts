@@ -1,7 +1,8 @@
 export interface Env {
   DB: D1Database;
-  VAPID_PUBLIC_KEY: string;
-  VAPID_PRIVATE_KEY: string;
+  /** Optional: without both VAPID keys a pair is generated on first use and kept in D1. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
   MASTER_KEY: string;
   ADMIN_CONTACT?: string;
   /** "true" lets new devices receive pushes without approval. */

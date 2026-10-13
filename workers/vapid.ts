@@ -1,3 +1,4 @@
+import type { Env } from './types';
 import { b64url, b64urlDecode } from './util';
 
 /** Raised when VAPID_PRIVATE_KEY / VAPID_PUBLIC_KEY cannot be turned into a signing key. */
@@ -21,7 +22,7 @@ export interface VapidPrivateJwk extends JsonWebKey {
  * private scalar printed by `npx web-push generate-vapid-keys` / `npm run setup`.
  * The raw form needs the uncompressed 65-byte VAPID_PUBLIC_KEY to fill in x/y.
  */
-export function parseVapidPrivateKey(privateKey: string, publicKey: string): VapidPrivateJwk {
+export function parseVapidPrivateKey(privateKey: string | undefined, publicKey: string | undefined): VapidPrivateJwk {
   const trimmed = (privateKey ?? '').trim();
   if (!trimmed) throw new VapidKeyError('VAPID_PRIVATE_KEY is not set.');
 
@@ -61,4 +62,58 @@ export function parseVapidPrivateKey(privateKey: string, publicKey: string): Vap
     x: b64url(pub.slice(1, 33)),
     y: b64url(pub.slice(33, 65)),
   };
+}
+
+export interface VapidKeys {
+  /** base64url uncompressed P-256 point, handed to browsers as applicationServerKey. */
+  publicKey: string;
+  privateJWK: VapidPrivateJwk;
+}
+
+const SETTINGS_KEY = 'vapid_private_jwk';
+
+/** Generated keys never change once stored, so each isolate reads D1 at most once. */
+let storedKeys: VapidKeys | null = null;
+
+function keysFromJwk(jwk: VapidPrivateJwk): VapidKeys {
+  const x = b64urlDecode(jwk.x);
+  const y = b64urlDecode(jwk.y);
+  const point = new Uint8Array(65);
+  point[0] = 0x04;
+  point.set(x, 1);
+  point.set(y, 33);
+  return { publicKey: b64url(point), privateJWK: jwk };
+}
+
+/**
+ * The VAPID key pair: VAPID_PRIVATE_KEY / VAPID_PUBLIC_KEY when set, otherwise a pair
+ * generated on first use and kept in D1, so a fresh deployment works with no key setup.
+ * Concurrent first calls race on INSERT OR IGNORE and all read back the winning pair.
+ */
+export async function getVapidKeys(
+  env: Pick<Env, 'DB' | 'VAPID_PUBLIC_KEY' | 'VAPID_PRIVATE_KEY'>
+): Promise<VapidKeys> {
+  if ((env.VAPID_PRIVATE_KEY ?? '').trim() || (env.VAPID_PUBLIC_KEY ?? '').trim()) {
+    const privateJWK = parseVapidPrivateKey(env.VAPID_PRIVATE_KEY, env.VAPID_PUBLIC_KEY);
+    return { publicKey: keysFromJwk(privateJWK).publicKey, privateJWK };
+  }
+  if (storedKeys) return storedKeys;
+
+  const select = () =>
+    env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(SETTINGS_KEY).first<string>('value');
+  let value = await select();
+  if (!value) {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
+    const { kty, crv, d, x, y } = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey;
+    await env.DB.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)')
+      .bind(SETTINGS_KEY, JSON.stringify({ kty, crv, d, x, y }))
+      .run();
+    value = await select();
+  }
+  if (!value) throw new VapidKeyError('Could not store a generated VAPID key pair in D1.');
+  storedKeys = keysFromJwk(parseVapidPrivateKey(value, ''));
+  return storedKeys;
 }

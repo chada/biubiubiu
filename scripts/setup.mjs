@@ -54,5 +54,9 @@ if (existsSync(devVarsPath)) {
   console.log('Wrote .dev.vars with a new master key and VAPID key pair (values are in that file).');
 }
 
-console.log('\nFor production, set the same values as Worker secrets (paste each value when prompted):\n');
-for (const name of Object.keys(values)) console.log(`  npx wrangler secret put ${name}`);
+console.log('\nFor production, set the master key as a Worker secret (paste the value when prompted):\n');
+console.log('  npx wrangler secret put MASTER_KEY');
+console.log('\nThe VAPID keys are optional in production: without them the Worker generates a pair');
+console.log('on first use and keeps it in D1. To bring your own, also run:\n');
+console.log('  npx wrangler secret put VAPID_PUBLIC_KEY');
+console.log('  npx wrangler secret put VAPID_PRIVATE_KEY');

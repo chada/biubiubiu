@@ -19,12 +19,18 @@ Envía notificaciones desde cualquier script, tarea cron, flujo de CI/CD o agent
 - **Soporte nativo para MCP**: los agentes de IA pueden enviar y consultar notificaciones directamente mediante `POST /mcp`.
 - **Entrega fiable y robusta**: reintentos automáticos, limpieza de suscripciones inactivas, autorreparación de suscripciones y registros de entrega detallados por dispositivo.
 
+## Despliegue con un clic
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+
+El botón copia este repositorio a tu cuenta de GitHub o GitLab, crea la base de datos D1, aplica las migraciones y despliega el Worker. Solo tienes que indicar `MASTER_KEY`, la contraseña de administración (por ejemplo, `openssl rand -base64 32`); las claves VAPID se generan en el primer uso. Después abre la URL de tu Worker, activa las notificaciones e inicia sesión en `/admin`. Consulta [Despliegue](../deployment.md) (en inglés) para dominios propios y la configuración manual.
+
 ## Inicio rápido
 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars   # añade una clave maestra y las claves VAPID
-npx wrangler d1 migrations apply DB --local
+npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
@@ -70,3 +76,7 @@ Workers · Cloudflare D1 · Web Push con VAPID (`@pushforge/builder`)
 biubiubiu está inspirado en [Finb/Bark](https://github.com/Finb/Bark) y nace como
 homenaje a él. Gracias a [@Finb](https://github.com/Finb) y a quienes contribuyen
 a Bark por una idea tan sencilla y encantadora.
+
+## Licencia
+
+[MIT](../../LICENSE)

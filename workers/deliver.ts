@@ -18,7 +18,7 @@ import {
   urgencyForLevel,
   utf8Length,
 } from './util';
-import { parseVapidPrivateKey, type VapidPrivateJwk } from './vapid';
+import { getVapidKeys, type VapidPrivateJwk } from './vapid';
 
 export interface DeliverOptions {
   fetchImpl?: typeof fetch;
@@ -256,8 +256,8 @@ export async function deliverMessage(
 ): Promise<DeliveryResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
-  // Parsed once per call; throws VapidKeyError with a readable message when misconfigured.
-  const privateJWK = parseVapidPrivateKey(env.VAPID_PRIVATE_KEY, env.VAPID_PUBLIC_KEY);
+  // Resolved once per call; throws VapidKeyError with a readable message when misconfigured.
+  const { privateJWK } = await getVapidKeys(env);
 
   // Bark `delete=1`: remove history and ask devices to close the notification.
   if (input.delete && input.notifId) {

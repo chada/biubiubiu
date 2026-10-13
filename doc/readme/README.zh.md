@@ -19,12 +19,18 @@
 - **原生 MCP 支持** —— 提供 `POST /mcp` 端点，AI Agent（智能体）可直接调用发送与查询通知。
 - **可靠投递保障** —— 支持失败自动重试、失效订阅自动清理、订阅自愈机制以及详尽的设备投递日志。
 
+## 一键部署
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+
+按钮会把本仓库复制到你的 GitHub 或 GitLab 账号，自动创建 D1 数据库、执行迁移并部署 Worker。你只需填写管理员密码 `MASTER_KEY`（例如 `openssl rand -base64 32`），VAPID 密钥会在首次使用时自动生成。之后打开 Worker 地址、开启通知并登录 `/admin` 即可。自定义域名与手动部署请参阅[部署文档](../deployment.md)（英文）。
+
 ## 快速开始
 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars   # 填入主密钥和 VAPID 密钥
-npx wrangler d1 migrations apply DB --local
+npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
@@ -65,3 +71,7 @@ Workers · Cloudflare D1 · 基于 VAPID 的 Web Push（`@pushforge/builder`）
 
 biubiubiu 的灵感来自 [Finb/Bark](https://github.com/Finb/Bark)，并以此向它致敬。感谢
 [@Finb](https://github.com/Finb) 和 Bark 的贡献者们带来如此简洁而美好的创意。
+
+## 许可证
+
+[MIT](../../LICENSE)

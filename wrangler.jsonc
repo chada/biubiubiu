@@ -1,20 +1,21 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "pwa-test",
+	// Your own settings (name, domain, database_id) can live in a gitignored
+	// wrangler.local.jsonc, which build, dev, migrate and deploy use when it exists.
+	"name": "biubiubiu",
 	"compatibility_date": "2025-06-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"main": "./workers/app.ts",
-	"routes": [
-		{ "pattern": "push.example.com", "custom_domain": true }
-	],
+	// Serve from your own domain instead of *.workers.dev:
+	// "routes": [{ "pattern": "push.example.com", "custom_domain": true }],
 	"triggers": {
 		"crons": ["* * * * *", "17 * * * *"]
 	},
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "pwa-push-db",
-			"database_id": "",
+			// No database_id: the database is created on first deploy.
+			"database_name": "biubiubiu-db",
 			"migrations_dir": "migrations"
 		}
 	],
