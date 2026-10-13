@@ -144,7 +144,15 @@ export async function updateDeviceFields(
 }
 
 export async function deleteDevice(db: D1Database, id: string): Promise<void> {
-  await db.prepare('DELETE FROM devices WHERE id = ?').bind(id).run();
+  await deleteDeviceStatement(db, id).run();
+}
+
+export function deleteDeviceStatement(db: D1Database, id: string): D1PreparedStatement {
+  return db.prepare('DELETE FROM devices WHERE id = ?').bind(id);
+}
+
+export function touchDeviceStatement(db: D1Database, id: string, at: number): D1PreparedStatement {
+  return db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').bind(at, id);
 }
 
 // ---------------------------------------------------------------- messages
@@ -229,7 +237,10 @@ export async function listMessages(
     .all<MessageRow>();
 
   const { results: groupRows } = await db
-    .prepare('SELECT DISTINCT group_name FROM messages WHERE is_archive = 1 ORDER BY group_name')
+    .prepare(
+      'SELECT DISTINCT group_name FROM messages WHERE is_archive = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY group_name'
+    )
+    .bind(now)
     .all<{ group_name: string }>();
 
   const unreadRow = await db
@@ -279,8 +290,8 @@ export async function deleteExpiredMessages(db: D1Database): Promise<number> {
 
 // ---------------------------------------------------------------- push logs
 
-export async function insertPushLog(db: D1Database, log: Omit<PushLogRow, 'id'>): Promise<void> {
-  await db
+export function pushLogStatement(db: D1Database, log: Omit<PushLogRow, 'id'>): D1PreparedStatement {
+  return db
     .prepare(
       `INSERT INTO push_logs (message_id, device_id, device_name, status, http_status, error, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -293,8 +304,7 @@ export async function insertPushLog(db: D1Database, log: Omit<PushLogRow, 'id'>)
       log.http_status,
       log.error,
       log.created_at
-    )
-    .run();
+    );
 }
 
 export interface PushLogWithMessage extends PushLogRow {
@@ -344,14 +354,40 @@ export async function cancelScheduled(db: D1Database, id: string): Promise<numbe
   return res.meta.changes ?? 0;
 }
 
-export async function dueScheduled(db: D1Database, at: number, limit = 50): Promise<ScheduledRow[]> {
+export async function dueScheduled(db: D1Database, at: number, limit = 50): Promise<Pick<ScheduledRow, 'id'>[]> {
   const { results } = await db
     .prepare(
-      `SELECT * FROM scheduled WHERE status = 'pending' AND scheduled_at <= ? ORDER BY scheduled_at ASC LIMIT ?`
+      `SELECT id FROM scheduled WHERE status = 'pending' AND scheduled_at <= ? ORDER BY scheduled_at ASC LIMIT ?`
     )
     .bind(at, limit)
-    .all<ScheduledRow>();
+    .all<Pick<ScheduledRow, 'id'>>();
   return results ?? [];
+}
+
+/**
+ * Atomically moves a pending row to 'sending' and returns its payload, or null when another
+ * run already claimed (or canceled) it. While 'sending', sent_at holds the claim time.
+ */
+export async function claimScheduled(db: D1Database, id: string, at: number): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `UPDATE scheduled SET status = 'sending', sent_at = ? WHERE id = ? AND status = 'pending' RETURNING payload`
+    )
+    .bind(at, id)
+    .first<{ payload: string }>();
+  return row?.payload ?? null;
+}
+
+/** Fails rows left in 'sending' by a crashed run. Not retried: they may already have gone out. */
+export async function failStaleScheduled(db: D1Database, claimedBefore: number): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE scheduled SET status = 'failed', error = 'interrupted while sending'
+       WHERE status = 'sending' AND sent_at < ?`
+    )
+    .bind(claimedBefore)
+    .run();
+  return res.meta.changes ?? 0;
 }
 
 export async function completeScheduled(

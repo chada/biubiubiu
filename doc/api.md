@@ -49,6 +49,7 @@ Supported parameters: `title`, `subtitle`, `body`, `markdown`, `url`, `group`,
 `isArchive`, `ttl`, `id`, `delete`, `device_key`, `device_keys`.
 
 Responses use the envelope `{"code":200,"message":"success","timestamp":…,"data":{…}}`.
+`isArchive` accepts `1`/`true` and `0`/`false`, like the JSON API; it defaults to archiving.
 
 \* `sound`/`call`/`volume` are accepted for compatibility but ignored — Web Push
 cannot control sounds or critical alerts. See [Platform notes](platforms.md) for
@@ -81,6 +82,29 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/logs` | Recent delivery logs (message × device) |
 | `GET /api/vapid-key` · `POST /api/subscribe` | Public: VAPID key and device registration |
 | `POST /api/admin/import-legacy` | One-time import of pre-D1 KV subscriptions |
+
+### Delivery behaviour
+
+- **Long messages.** A Web Push payload is limited to about 4 KB, so the
+  notification is capped at 3000 bytes of JSON: `copy` is dropped first, then
+  `body` (then `subtitle`, then `title`) is shortened with `…`. The message
+  center always keeps the full text.
+- **Tapping a notification** opens its `url` when one was given; otherwise it
+  opens the message in the message center (`/messages/<id>`), or the app's
+  home page when the message was not archived (`isArchive=0`).
+- **Oversize encrypted messages** cannot be shortened by the server, so they
+  are rejected with HTTP 413 before anything is archived or sent (a 413 Bark
+  envelope on Bark endpoints). This also applies when scheduling.
+- **Scheduled pushes** have the status `pending`, `sending`, `sent`, `failed`
+  or `canceled`; only `pending` ones can be canceled. A scheduled push that
+  matched no devices is `failed` with `no matching devices`. A push that stays
+  `sending` for more than 10 minutes (an interrupted run) is marked `failed`
+  rather than retried, to avoid sending it twice.
+- **Delivery logs** (`GET /api/logs`) record one row per device. A 403 from the
+  push service is logged as `VAPID rejected (check VAPID keys): …`. 5xx and
+  network errors are retried once; a 429 is retried once only when its
+  `Retry-After` is 2 seconds or less. Devices whose subscription is gone
+  (404/410) are removed.
 
 ### Device registration
 
@@ -130,14 +154,17 @@ curl -X POST https://push.example.com/mcp \
 ```
 
 Tools: `send_notification`, `schedule_notification`, `list_scheduled`,
-`list_devices`, `list_messages`.
+`list_devices`, `list_messages`. `send_notification` and
+`schedule_notification` count toward the same 60/minute rate limit as the
+HTTP API.
 
 ## End-to-end encryption
 
 Encrypt a JSON payload (`{"title":…,"body":…}`) with AES-128-CBC using a
 16-character key and IV, send the base64 ciphertext + IV, and set the same key
 in the app under **Settings → End-to-end encryption key**. The server stores
-only the ciphertext; the device decrypts locally.
+only the ciphertext; the device decrypts locally. Keep the ciphertext under
+about 2.8 KB (base64); larger encrypted messages are rejected with 413.
 
 ```bash
 key='1234567890123456'; iv='1234567890123456'

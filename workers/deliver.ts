@@ -1,29 +1,104 @@
 import { buildPushHTTPRequest, type PushMessage } from '@pushforge/builder';
 import type { DeliveryResult, DeviceRow, Env, MessageInput, PushPayload, SendTarget } from './types';
 import {
-  deleteDevice,
+  deleteDeviceStatement,
   deleteMessagesByNotifId,
   insertMessage,
-  insertPushLog,
   listDevicesForTarget,
+  pushLogStatement,
+  touchDeviceStatement,
 } from './store';
-import { parseJsonArray, pushTtlSeconds, topicForId, truncate, urgencyForLevel } from './util';
+import {
+  mapLimit,
+  parseJsonArray,
+  parseRetryAfter,
+  pushTtlSeconds,
+  topicForId,
+  truncate,
+  urgencyForLevel,
+  utf8Length,
+} from './util';
 import { parseVapidPrivateKey, type VapidPrivateJwk } from './vapid';
 
 export interface DeliverOptions {
   fetchImpl?: typeof fetch;
+  /** Injectable for tests; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const RETRY_DELAY_MS = 300;
+/** Longest 429 Retry-After we wait out inline before giving up on a device. */
+const MAX_RETRY_AFTER_MS = 2000;
+const SEND_CONCURRENCY = 6;
+/**
+ * Max UTF-8 bytes of the JSON payload. Web Push allows ~4 KB after encryption
+ * (pushforge rejects plaintext over 4076 bytes); this leaves headroom.
+ */
+export const PAYLOAD_BUDGET_BYTES = 3000;
 
-async function sleep(ms: number): Promise<void> {
+/** The payload cannot fit the Web Push size limit (encrypted, or unshrinkable fields too long). */
+export class PayloadTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+async function defaultSleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function buildPayload(input: MessageInput): PushPayload {
+function payloadBytes(payload: PushPayload): number {
+  return utf8Length(JSON.stringify(payload));
+}
+
+/** Cuts `payload[field]` to the longest code-point prefix + '…' that fits the budget. */
+function shrinkField(payload: PushPayload, field: 'body' | 'subtitle' | 'title'): void {
+  const value = payload[field];
+  if (!value) return;
+  const chars = Array.from(value);
+  let best = -1;
+  let lo = 0;
+  let hi = chars.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    payload[field] = `${chars.slice(0, mid).join('')}…`;
+    if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (best >= 0) payload[field] = `${chars.slice(0, best).join('')}…`;
+  else if (field === 'subtitle') delete payload.subtitle;
+  else payload[field] = '…';
+}
+
+/**
+ * Builds the push payload and fits it into PAYLOAD_BUDGET_BYTES: drops `copy`, then
+ * truncates body, subtitle and title. Throws PayloadTooLargeError when it still does not fit.
+ */
+/**
+ * Throws PayloadTooLargeError when `input` will not fit at send time. Archived messages
+ * get a `messageId` (a UUID) at delivery, so the check reserves room for one.
+ */
+export function assertPayloadFits(input: MessageInput): void {
+  if (input.delete) return;
+  buildPayload(input, input.isArchive ? '00000000-0000-0000-0000-000000000000' : undefined);
+}
+
+export function buildPayload(input: MessageInput, messageId?: string): PushPayload {
   if (input.ciphertext) {
     const payload: PushPayload = { title: '', body: '', ciphertext: input.ciphertext, iv: input.iv ?? '' };
     if (input.notifId) payload.id = input.notifId;
+    if (messageId) payload.messageId = messageId;
+    const bytes = payloadBytes(payload);
+    if (bytes > PAYLOAD_BUDGET_BYTES) {
+      throw new PayloadTooLargeError(
+        `Encrypted payload too large (${bytes} bytes, limit ${PAYLOAD_BUDGET_BYTES}); shorten the message before encrypting`
+      );
+    }
     return payload;
   }
   const payload: PushPayload = {
@@ -40,7 +115,31 @@ function buildPayload(input: MessageInput): PushPayload {
   if (input.image) payload.image = input.image;
   if (input.level) payload.level = input.level;
   if (input.action) payload.action = input.action;
+  if (messageId) payload.messageId = messageId;
+
+  if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) return payload;
+  delete payload.copy;
+  for (const field of ['body', 'subtitle', 'title'] as const) {
+    if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) return payload;
+    shrinkField(payload, field);
+  }
+  const bytes = payloadBytes(payload);
+  if (bytes > PAYLOAD_BUDGET_BYTES) {
+    throw new PayloadTooLargeError(
+      `Payload too large (${bytes} bytes after truncation, limit ${PAYLOAD_BUDGET_BYTES}); shorten url, icon, image or id`
+    );
+  }
   return payload;
+}
+
+export interface SendOutcome {
+  ok: boolean;
+  status: number | null;
+  error?: string;
+  /** Sending the same push again will not succeed (bad request, VAPID mismatch, too large, gone). */
+  permanent: boolean;
+  /** Subscription no longer exists (404/410); the device should be removed. */
+  gone: boolean;
 }
 
 async function sendToDevice(
@@ -49,8 +148,9 @@ async function sendToDevice(
   device: DeviceRow,
   payload: PushPayload,
   input: MessageInput,
-  fetchImpl: typeof fetch
-): Promise<{ ok: boolean; status: number | null; error?: string }> {
+  fetchImpl: typeof fetch,
+  sleep: (ms: number) => Promise<void>
+): Promise<SendOutcome> {
   const messageOptions: { ttl: number; urgency?: 'very-low' | 'low' | 'normal' | 'high'; topic?: string } = {
     ttl: pushTtlSeconds(input.ttl),
     urgency: urgencyForLevel(input.level),
@@ -68,8 +168,18 @@ async function sendToDevice(
       },
     });
 
-  let lastError: string | undefined;
+  const fail = (status: number | null, error: string, permanent: boolean, gone = false): SendOutcome => ({
+    ok: false,
+    status,
+    error,
+    permanent,
+    gone,
+  });
+
+  let status: number | null = null;
+  let lastError = 'unknown error';
   for (let attempt = 0; attempt < 2; attempt++) {
+    let delay = RETRY_DELAY_MS;
     try {
       const request = await build();
       const res = await fetchImpl(request.endpoint, {
@@ -77,22 +187,61 @@ async function sendToDevice(
         headers: request.headers,
         body: request.body,
       });
-      if (res.status >= 200 && res.status < 300) {
-        return { ok: true, status: res.status };
+      status = res.status;
+      if (status >= 200 && status < 300) {
+        return { ok: true, status, permanent: false, gone: false };
       }
-      lastError = `HTTP ${res.status}: ${truncate(await res.text().catch(() => ''), 200)}`;
-      if (res.status === 404 || res.status === 410) {
-        return { ok: false, status: res.status, error: lastError };
-      }
-      if (res.status < 500) {
-        return { ok: false, status: res.status, error: lastError };
+      lastError = `HTTP ${status}: ${truncate(await res.text().catch(() => ''), 200)}`;
+      if (status === 404 || status === 410) return fail(status, lastError, true, true);
+      if (status === 403) return fail(status, `VAPID rejected (check VAPID keys): ${lastError}`, true);
+      if (status === 429) {
+        const wait = parseRetryAfter(res.headers.get('Retry-After'));
+        if (wait !== null && (wait > MAX_RETRY_AFTER_MS || attempt > 0)) {
+          return fail(status, `rate limited by push service, retry after ${Math.ceil(wait / 1000)}s`, false);
+        }
+        if (wait !== null) delay = wait;
+      } else if (status < 500) {
+        // 400 bad request, 413 payload too large and other 4xx: retrying will not help.
+        return fail(status, lastError, true);
       }
     } catch (err) {
+      status = null;
       lastError = err instanceof Error ? err.message : String(err);
     }
-    if (attempt === 0) await sleep(RETRY_DELAY_MS);
+    if (attempt === 0) await sleep(delay);
   }
-  return { ok: false, status: null, error: lastError ?? 'unknown error' };
+  return fail(status, lastError, false);
+}
+
+/** Tallies an outcome and queues its log row plus device delete / last-seen update. */
+function recordOutcome(
+  env: Env,
+  result: DeliveryResult,
+  statements: D1PreparedStatement[],
+  device: DeviceRow,
+  outcome: SendOutcome,
+  now: number
+): void {
+  if (outcome.ok) result.sent++;
+  else result.failed++;
+  statements.push(
+    pushLogStatement(env.DB, {
+      message_id: result.messageId,
+      device_id: device.id,
+      device_name: device.name,
+      status: outcome.ok ? 'sent' : 'failed',
+      http_status: outcome.status,
+      error: outcome.error ?? null,
+      created_at: now,
+    })
+  );
+  if (outcome.ok) statements.push(touchDeviceStatement(env.DB, device.id, now));
+  // Dead subscription: remove it so future sends skip it.
+  if (outcome.gone) statements.push(deleteDeviceStatement(env.DB, device.id));
+}
+
+async function runBatch(env: Env, statements: D1PreparedStatement[]): Promise<void> {
+  if (statements.length > 0) await env.DB.batch(statements);
 }
 
 /**
@@ -106,39 +255,37 @@ export async function deliverMessage(
   options: DeliverOptions = {}
 ): Promise<DeliveryResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
   // Parsed once per call; throws VapidKeyError with a readable message when misconfigured.
   const privateJWK = parseVapidPrivateKey(env.VAPID_PRIVATE_KEY, env.VAPID_PUBLIC_KEY);
-  const devices = await listDevicesForTarget(env.DB, target);
-  const result: DeliveryResult = { messageId: null, sent: 0, failed: 0, skipped: 0, total: devices.length };
 
   // Bark `delete=1`: remove history and ask devices to close the notification.
   if (input.delete && input.notifId) {
+    const devices = await listDevicesForTarget(env.DB, target);
+    const result: DeliveryResult = { messageId: null, sent: 0, failed: 0, skipped: 0, total: devices.length };
     await deleteMessagesByNotifId(env.DB, input.notifId);
     const deletePayload: PushPayload = { type: 'delete', id: input.notifId, title: '', body: '' };
     const deleteInput: MessageInput = { ...input, title: '', body: '', isArchive: false };
-    for (const device of devices) {
-      const outcome = await sendToDevice(env, privateJWK, device, deletePayload, deleteInput, fetchImpl);
-      if (outcome.ok) result.sent++;
-      else result.failed++;
-      await insertPushLog(env.DB, {
-        message_id: null,
-        device_id: device.id,
-        device_name: device.name,
-        status: outcome.ok ? 'sent' : 'failed',
-        http_status: outcome.status,
-        error: outcome.error ?? null,
-        created_at: Date.now(),
-      });
-      if (outcome.status === 404 || outcome.status === 410) await deleteDevice(env.DB, device.id);
-    }
+    const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
+      sendToDevice(env, privateJWK, device, deletePayload, deleteInput, fetchImpl, sleep)
+    );
+    const statements: D1PreparedStatement[] = [];
+    const now = Date.now();
+    devices.forEach((device, i) => recordOutcome(env, result, statements, device, outcomes[i], now));
+    await runBatch(env, statements);
     return result;
   }
 
+  // Built (and size-checked) before archiving, so an oversize encrypted message leaves no history.
+  const messageId = input.isArchive ? crypto.randomUUID() : null;
+  const payload = buildPayload(input, messageId ?? undefined);
+
+  const devices = await listDevicesForTarget(env.DB, target);
+  const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
+
   const now = Date.now();
-  if (input.isArchive) {
+  if (messageId) {
     if (input.notifId) await deleteMessagesByNotifId(env.DB, input.notifId);
-    const messageId = crypto.randomUUID();
-    result.messageId = messageId;
     // Encrypted messages must not leak plaintext into the server-side archive;
     // the client decrypts the ciphertext for display.
     const encrypted = Boolean(input.ciphertext);
@@ -168,43 +315,35 @@ export async function deliverMessage(
     });
   }
 
-  const payload = buildPayload(input);
+  // Muted devices resolve to null without a request.
+  const outcomes = await mapLimit(devices, SEND_CONCURRENCY, async (device) =>
+    parseJsonArray(device.muted_groups).includes(input.group)
+      ? null
+      : sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep)
+  );
 
-  for (const device of devices) {
-    const muted = parseJsonArray(device.muted_groups);
-    if (muted.includes(input.group)) {
-      result.skipped++;
-      await insertPushLog(env.DB, {
-        message_id: result.messageId,
+  const statements: D1PreparedStatement[] = [];
+  const doneAt = Date.now();
+  devices.forEach((device, i) => {
+    const outcome = outcomes[i];
+    if (outcome) {
+      recordOutcome(env, result, statements, device, outcome, doneAt);
+      return;
+    }
+    result.skipped++;
+    statements.push(
+      pushLogStatement(env.DB, {
+        message_id: messageId,
         device_id: device.id,
         device_name: device.name,
         status: 'skipped',
         http_status: null,
         error: `muted group "${input.group}"`,
-        created_at: Date.now(),
-      });
-      continue;
-    }
-
-    const outcome = await sendToDevice(env, privateJWK, device, payload, input, fetchImpl);
-    if (outcome.ok) result.sent++;
-    else result.failed++;
-
-    await insertPushLog(env.DB, {
-      message_id: result.messageId,
-      device_id: device.id,
-      device_name: device.name,
-      status: outcome.ok ? 'sent' : 'failed',
-      http_status: outcome.status,
-      error: outcome.error ?? null,
-      created_at: Date.now(),
-    });
-
-    if (outcome.status === 404 || outcome.status === 410) {
-      // Dead subscription: remove it so future sends skip it.
-      await deleteDevice(env.DB, device.id);
-    }
-  }
+        created_at: doneAt,
+      })
+    );
+  });
+  await runBatch(env, statements);
 
   return result;
 }

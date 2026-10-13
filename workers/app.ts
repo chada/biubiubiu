@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { RouterContextProvider, createRequestHandler } from 'react-router';
 import { enforceRateLimit, errorResponse, getCredential, requireMasterKey } from './auth';
 import { barkEnvelope, handleBarkRequest } from './bark';
-import { deliverMessage } from './deliver';
+import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import { handleMcpRequest } from './mcp';
 import { runCleanup, runDueScheduled } from './scheduled';
 import {
@@ -49,6 +49,7 @@ api.use('/api/*', cors());
 api.onError((err) => {
   // Misconfigured VAPID keys surface as a readable error instead of a bare 500.
   if (err instanceof VapidKeyError) return errorResponse(500, err.message);
+  if (err instanceof PayloadTooLargeError) return errorResponse(413, err.message);
   if (err instanceof HTTPException) return err.getResponse();
   console.error(err);
   return errorResponse(500, 'Internal Server Error');
@@ -219,6 +220,8 @@ api.post('/api/send', async (c) => {
   const { input, target, scheduledAt } = parseSendBody(body);
 
   if (scheduledAt && scheduledAt > Date.now() + 1000) {
+    // Reject an oversize encrypted payload now instead of failing at send time.
+    assertPayloadFits(input);
     const id = crypto.randomUUID();
     await insertScheduled(c.env.DB, {
       id,
@@ -241,6 +244,7 @@ api.post('/api/schedule', async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
   const { input, target, scheduledAt } = parseSendBody(body);
   if (!scheduledAt) return errorResponse(400, 'scheduledAt is required');
+  assertPayloadFits(input);
   const id = crypto.randomUUID();
   await insertScheduled(c.env.DB, {
     id,
@@ -434,6 +438,7 @@ export default {
       barkResponse = await handleBarkRequest(request, env as unknown as Env);
     } catch (err) {
       if (err instanceof VapidKeyError) return barkEnvelope(500, err.message, undefined, 500);
+      if (err instanceof PayloadTooLargeError) return barkEnvelope(413, err.message, undefined, 413);
       throw err;
     }
     if (barkResponse) return barkResponse;

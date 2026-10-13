@@ -1,5 +1,12 @@
-import { deliverMessage } from './deliver';
-import { cleanupRateLimits, completeScheduled, deleteExpiredMessages, dueScheduled } from './store';
+import { deliverMessage, type DeliverOptions } from './deliver';
+import {
+  claimScheduled,
+  cleanupRateLimits,
+  completeScheduled,
+  deleteExpiredMessages,
+  dueScheduled,
+  failStaleScheduled,
+} from './store';
 import type { Env, MessageInput, SendTarget } from './types';
 
 export interface ScheduledPayload {
@@ -7,16 +14,34 @@ export interface ScheduledPayload {
   target: SendTarget;
 }
 
-/** Delivers every scheduled push that is due. Called by the every-minute cron. */
-export async function runDueScheduled(env: Env, at = Date.now()): Promise<{ sent: number; failed: number }> {
+/** A row still 'sending' after this long belongs to a crashed run. */
+export const STALE_SENDING_MS = 10 * 60_000;
+
+/**
+ * Delivers every scheduled push that is due. Called by the every-minute cron.
+ * Each row is claimed (pending -> sending) before delivery, so overlapping runs never
+ * send it twice. Rows stuck in 'sending' are marked failed rather than retried, since
+ * they may already have been delivered.
+ */
+export async function runDueScheduled(
+  env: Env,
+  at = Date.now(),
+  options: DeliverOptions = {}
+): Promise<{ sent: number; failed: number }> {
+  await failStaleScheduled(env.DB, Date.now() - STALE_SENDING_MS);
   const due = await dueScheduled(env.DB, at);
   let sent = 0;
   let failed = 0;
   for (const row of due) {
+    const raw = await claimScheduled(env.DB, row.id, Date.now());
+    if (raw === null) continue;
     try {
-      const payload = JSON.parse(row.payload) as ScheduledPayload;
-      const result = await deliverMessage(env, payload.input, payload.target);
-      if (result.failed > 0 && result.sent === 0 && result.skipped === 0) {
+      const payload = JSON.parse(raw) as ScheduledPayload;
+      const result = await deliverMessage(env, payload.input, payload.target, options);
+      if (result.total === 0) {
+        failed++;
+        await completeScheduled(env.DB, row.id, 'failed', 'no matching devices');
+      } else if (result.failed > 0 && result.sent === 0 && result.skipped === 0) {
         failed++;
         await completeScheduled(env.DB, row.id, 'failed', `${result.failed} device(s) failed`);
       } else {

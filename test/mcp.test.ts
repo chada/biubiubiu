@@ -1,7 +1,9 @@
 import { env, createExecutionContext } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../workers/app";
+import { RATE_LIMIT_PER_MINUTE } from "../workers/auth";
 import type { Env } from "../workers/types";
+import { sha256Hex } from "../workers/util";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
 
 function mcpCall(body: unknown, withAuth = true): Promise<Response> {
@@ -99,5 +101,33 @@ describe("mcp endpoint", () => {
     expect(body.result?.isError).toBeFalsy();
     const payload = JSON.parse(body.result?.content?.[0]?.text ?? "{}") as { total: number };
     expect(payload.total).toBe(1);
+  });
+});
+
+describe("mcp rate limiting", () => {
+  it("rate limits send_notification and schedule_notification", async () => {
+    const hash = await sha256Hex(MASTER_KEY);
+    const window = Math.floor(Date.now() / 60000) * 60000;
+    // Fill the current and next window so a minute rollover cannot flake the test.
+    for (const start of [window, window + 60000]) {
+      await env.DB.prepare("INSERT INTO rate_limits (credential, window_start, count) VALUES (?, ?, ?)")
+        .bind(hash, start, RATE_LIMIT_PER_MINUTE)
+        .run();
+    }
+
+    for (const [name, args] of [
+      ["send_notification", { body: "too many" }],
+      ["schedule_notification", { body: "too many", at: String(Date.now() + 60_000) }],
+    ] as const) {
+      const res = await mcpCall({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name, arguments: args } });
+      const body = (await res.json()) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } };
+      expect(body.result?.isError).toBe(true);
+      expect(body.result?.content?.[0]?.text).toMatch(/rate limit/);
+    }
+
+    const scheduled = await env.DB.prepare("SELECT COUNT(*) AS count FROM scheduled").first<{ count: number }>();
+    expect(scheduled?.count).toBe(0);
+    const messages = await env.DB.prepare("SELECT COUNT(*) AS count FROM messages").first<{ count: number }>();
+    expect(messages?.count).toBe(0);
   });
 });

@@ -178,7 +178,7 @@ async function handlePush(event) {
   if (data.ciphertext) {
     try {
       const plain = JSON.parse(await decryptPayload(data.ciphertext, data.iv));
-      data = { ...plain, id: data.id };
+      data = { ...plain, id: data.id, messageId: data.messageId };
     } catch {
       data = texts.undecryptable;
     }
@@ -198,10 +198,11 @@ async function handlePush(event) {
     icon: data.icon || "/icon-192.svg",
     badge: "/icon-192.svg",
     data: {
-      url: data.url || "/",
+      url: data.url || "",
       group: data.group || "default",
       copy: data.copy || "",
       id: data.id || "",
+      messageId: data.messageId || "",
     },
   };
   if (tag) {
@@ -219,7 +220,13 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = event.notification.data && event.notification.data.url ? event.notification.data.url : "/";
+  // Explicit url first, then the archived message, then the app root.
+  const data = event.notification.data || {};
+  const target = data.url
+    ? data.url
+    : data.messageId
+      ? "/messages/" + encodeURIComponent(data.messageId)
+      : "/";
   let targetUrl;
   try {
     targetUrl = new URL(target, self.registration.scope).href;

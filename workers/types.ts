@@ -130,6 +130,8 @@ export interface PushPayload {
   action?: string;
   ciphertext?: string;
   iv?: string;
+  /** Message center id, set when the message was archived. */
+  messageId?: string;
   /** `delete` asks the SW to close the matching notification instead of showing one. */
   type?: 'delete';
 }

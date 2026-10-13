@@ -114,7 +114,7 @@ export function normalizeBarkInput(params: RawParams, path: BarkPathInfo): Messa
     copy: params.copy || undefined,
     action: params.action || undefined,
     notifId: params.id !== undefined && params.id !== '' ? params.id : undefined,
-    isArchive: params.isArchive === undefined ? true : params.isArchive === '1',
+    isArchive: params.isArchive === undefined ? true : isTrue(params.isArchive),
     ttl: toInt(params.ttl),
     ciphertext: params.ciphertext || undefined,
     iv: params.iv ?? undefined,

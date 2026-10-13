@@ -1,8 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { requireMasterKey } from './auth';
-import { deliverMessage } from './deliver';
+import { enforceRateLimit, getCredential, requireMasterKey } from './auth';
+import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import { insertScheduled, listDevices, listMessages, listScheduled } from './store';
 import type { Env, MessageInput, SendTarget } from './types';
 import { normalizeLevel, parseTime } from './util';
@@ -50,7 +50,9 @@ function buildTarget(args: { device_keys?: string[]; to_group?: string }): SendT
   return target;
 }
 
-function createServer(env: Env): McpServer {
+const RATE_LIMITED = { error: 'rate limit exceeded' };
+
+function createServer(env: Env, credential: string): McpServer {
   const server = new McpServer({ name: 'biubiubiu', version: '1.0.0' });
 
   server.registerTool(
@@ -75,8 +77,14 @@ function createServer(env: Env): McpServer {
       },
     },
     async (args) => {
-      const result = await deliverMessage(env, buildInput(args), buildTarget(args));
-      return textResult(result);
+      if (await enforceRateLimit(env, credential)) return textResult(RATE_LIMITED, true);
+      try {
+        const result = await deliverMessage(env, buildInput(args), buildTarget(args));
+        return textResult(result);
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
+        throw err;
+      }
     }
   );
 
@@ -96,10 +104,17 @@ function createServer(env: Env): McpServer {
       },
     },
     async (args) => {
+      if (await enforceRateLimit(env, credential)) return textResult(RATE_LIMITED, true);
       const scheduledAt = parseTime(args.at);
       if (scheduledAt === null) return textResult({ error: 'invalid "at" time' }, true);
       const id = crypto.randomUUID();
       const input = buildInput({ ...args, body: args.body });
+      try {
+        assertPayloadFits(input);
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
+        throw err;
+      }
       await insertScheduled(env.DB, {
         id,
         payload: JSON.stringify({ input, target: buildTarget(args) }),
@@ -170,7 +185,7 @@ export async function handleMcpRequest(request: Request, env: Env): Promise<Resp
   const authError = await requireMasterKey(request, env);
   if (authError) return authError;
 
-  const server = createServer(env);
+  const server = createServer(env, getCredential(request) || 'master');
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

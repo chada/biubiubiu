@@ -1,9 +1,10 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../workers/app";
+import { PAYLOAD_BUDGET_BYTES, buildPayload, deliverMessage } from "../workers/deliver";
 import { runCleanup, runDueScheduled } from "../workers/scheduled";
-import type { Env } from "../workers/types";
-import { b64url } from "../workers/util";
+import type { Env, MessageInput } from "../workers/types";
+import { b64url, utf8Length } from "../workers/util";
 import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
 
@@ -62,6 +63,7 @@ async function subscribe(
     name?: string;
     deviceKey?: string;
     deviceSecret?: string;
+    keys?: { p256dh: string; auth: string };
     anonymous?: boolean;
   } = {},
   envOverrides: Partial<Env> = {}
@@ -600,5 +602,431 @@ describe("scheduled cron wiring", () => {
       status: string;
     }>();
     expect(row?.status).toBe("sent");
+  });
+});
+
+// ---------------------------------------------------------------- delivery hardening
+
+function messageInput(overrides: Partial<MessageInput> = {}): MessageInput {
+  return {
+    title: "T",
+    subtitle: "",
+    body: "hello",
+    markdown: false,
+    group: "default",
+    level: "active",
+    isArchive: true,
+    ...overrides,
+  };
+}
+
+async function insertScheduledRow(
+  id: string,
+  options: { status?: string; sentAt?: number | null; input?: MessageInput } = {}
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO scheduled (id, payload, scheduled_at, status, created_at, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      id,
+      JSON.stringify({ input: options.input ?? messageInput(), target: {} }),
+      Date.now() - 1000,
+      options.status ?? "pending",
+      Date.now(),
+      options.sentAt ?? null
+    )
+    .run();
+}
+
+async function scheduledRow(id: string) {
+  return env.DB.prepare("SELECT status, error FROM scheduled WHERE id = ?")
+    .bind(id)
+    .first<{ status: string; error: string | null }>();
+}
+
+/** Push-service stub that replays `responses` in order (the last one repeats) and counts calls. */
+function scriptedPush(...responses: Array<() => Response>) {
+  const state = { calls: 0, sleeps: [] as number[] };
+  const fetchImpl = (async () => {
+    const next = responses[Math.min(state.calls, responses.length - 1)];
+    state.calls++;
+    return next();
+  }) as unknown as typeof fetch;
+  const sleep = async (ms: number) => {
+    state.sleeps.push(ms);
+  };
+  return { state, options: { fetchImpl, sleep } };
+}
+
+function status(code: number, headers: Record<string, string> = {}) {
+  return () => new Response(code === 204 ? null : "push service says no", { status: code, headers });
+}
+
+async function lastLog() {
+  return env.DB.prepare("SELECT status, http_status, error FROM push_logs ORDER BY id DESC LIMIT 1").first<{
+    status: string;
+    http_status: number | null;
+    error: string | null;
+  }>();
+}
+
+function b64urlDecode(value: string): Uint8Array {
+  const b64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+function concatBytes(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
+/** A browser-side push subscription key pair, so tests can decrypt what was pushed. */
+async function createReceiver() {
+  const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
+    "deriveBits",
+  ])) as CryptoKeyPair;
+  const publicRaw = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  const payloads: Array<Record<string, unknown>> = [];
+
+  // Reverses pushforge's "aesgcm" content encoding.
+  async function decrypt(body: ArrayBuffer, headers: HeadersInit): Promise<Record<string, unknown>> {
+    const h = new Headers(headers);
+    const enc = new TextEncoder();
+    const salt = b64urlDecode(/salt=([^;,]+)/.exec(h.get("Encryption") ?? "")![1]);
+    const serverPublic = b64urlDecode(/dh=([^;,]+)/.exec(h.get("Crypto-Key") ?? "")![1]);
+    const serverKey = await crypto.subtle.importKey("raw", serverPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: serverKey }, pair.privateKey, 256);
+    const sharedKey = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveBits"]);
+    const prk = await crypto.subtle.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt: auth, info: enc.encode("Content-Encoding: auth\0") },
+      sharedKey,
+      256
+    );
+    const prkKey = await crypto.subtle.importKey("raw", prk, "HKDF", false, ["deriveBits"]);
+    const context = concatBytes(
+      enc.encode("P-256\0"),
+      new Uint8Array([0, publicRaw.length]),
+      publicRaw,
+      new Uint8Array([0, serverPublic.length]),
+      serverPublic
+    );
+    const derive = (label: string, bits: number) =>
+      crypto.subtle.deriveBits(
+        { name: "HKDF", hash: "SHA-256", salt, info: concatBytes(enc.encode(label), context) },
+        prkKey,
+        bits
+      );
+    const cek = await crypto.subtle.importKey("raw", await derive("Content-Encoding: aesgcm\0", 128), "AES-GCM", false, [
+      "decrypt",
+    ]);
+    const nonce = await derive("Content-Encoding: nonce\0", 96);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce }, cek, body));
+    const padding = (plain[0] << 8) | plain[1];
+    return JSON.parse(new TextDecoder().decode(plain.slice(2 + padding)));
+  }
+
+  const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    payloads.push(await decrypt(init!.body as ArrayBuffer, init!.headers!));
+    return new Response(null, { status: 201 });
+  }) as unknown as typeof fetch;
+
+  return { keys: { p256dh: b64url(publicRaw), auth: b64url(auth) }, payloads, fetchImpl };
+}
+
+describe("scheduled claims", () => {
+  it("delivers a due row only once across overlapping cron runs", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    await insertScheduledRow("job-race");
+    const push = scriptedPush(status(201));
+
+    const runs = await Promise.all([
+      runDueScheduled(env as unknown as Env, Date.now(), push.options),
+      runDueScheduled(env as unknown as Env, Date.now(), push.options),
+    ]);
+    expect(push.state.calls).toBe(1);
+    expect(runs[0].sent + runs[1].sent).toBe(1);
+    expect((await scheduledRow("job-race"))?.status).toBe("sent");
+  });
+
+  it("marks rows stuck in 'sending' as failed instead of resending them", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    await insertScheduledRow("job-stale", { status: "sending", sentAt: Date.now() - 11 * 60_000 });
+    await insertScheduledRow("job-inflight", { status: "sending", sentAt: Date.now() - 60_000 });
+    const push = scriptedPush(status(201));
+
+    await runDueScheduled(env as unknown as Env, Date.now(), push.options);
+    expect(push.state.calls).toBe(0);
+    const stale = await scheduledRow("job-stale");
+    expect(stale?.status).toBe("failed");
+    expect(stale?.error).toMatch(/interrupted/);
+    expect((await scheduledRow("job-inflight"))?.status).toBe("sending");
+  });
+
+  it("fails a scheduled send that matched no devices", async () => {
+    await insertScheduledRow("job-empty");
+    const result = await runDueScheduled(env as unknown as Env);
+    expect(result.failed).toBe(1);
+    const row = await scheduledRow("job-empty");
+    expect(row?.status).toBe("failed");
+    expect(row?.error).toBe("no matching devices");
+  });
+
+  it("only cancels pending rows", async () => {
+    await insertScheduledRow("job-sending", { status: "sending", sentAt: Date.now() });
+    const res = await call("/api/scheduled/job-sending", { method: "DELETE", headers: authHeaders() });
+    expect(res.status).toBe(404);
+    expect((await scheduledRow("job-sending"))?.status).toBe("sending");
+  });
+});
+
+describe("payload size", () => {
+  it("drops copy and truncates the body on a code-point boundary", () => {
+    const body = "😀".repeat(2000);
+    const payload = buildPayload(messageInput({ body, copy: "x".repeat(500), subtitle: "sub" }), "msg-1");
+    expect(utf8Length(JSON.stringify(payload))).toBeLessThanOrEqual(PAYLOAD_BUDGET_BYTES);
+    expect(payload.copy).toBeUndefined();
+    expect(payload.subtitle).toBe("sub");
+    expect(payload.messageId).toBe("msg-1");
+    expect(payload.body.endsWith("…")).toBe(true);
+    expect(Array.from(payload.body.slice(0, -1)).every((c) => c === "😀")).toBe(true);
+  });
+
+  it("leaves small payloads untouched", () => {
+    const payload = buildPayload(messageInput({ body: "short", copy: "c" }));
+    expect(payload.body).toBe("short");
+    expect(payload.copy).toBe("c");
+    expect(payload.messageId).toBeUndefined();
+  });
+
+  it("pushes a truncated body and the message id, while the archive keeps the full body", async () => {
+    const receiver = await createReceiver();
+    await subscribe(`${PUSH_HOST}/decrypt`, { keys: receiver.keys });
+    const body = "长".repeat(3000);
+
+    const result = await deliverMessage(env as unknown as Env, messageInput({ body }), {}, {
+      fetchImpl: receiver.fetchImpl,
+    });
+    expect(result.sent).toBe(1);
+    expect(receiver.payloads).toHaveLength(1);
+    const pushed = receiver.payloads[0] as { body: string; messageId: string };
+    expect(pushed.messageId).toBe(result.messageId);
+    expect(pushed.body.endsWith("…")).toBe(true);
+    expect(pushed.body.length).toBeLessThan(body.length);
+
+    const archived = await env.DB.prepare("SELECT body FROM messages WHERE id = ?")
+      .bind(result.messageId)
+      .first<{ body: string }>();
+    expect(archived?.body).toBe(body);
+  });
+
+  it("omits the message id when the message is not archived", async () => {
+    const receiver = await createReceiver();
+    await subscribe(`${PUSH_HOST}/decrypt`, { keys: receiver.keys });
+    await deliverMessage(env as unknown as Env, messageInput({ isArchive: false }), {}, {
+      fetchImpl: receiver.fetchImpl,
+    });
+    expect(receiver.payloads[0].messageId).toBeUndefined();
+  });
+
+  it("reserves room for messageId when checking a scheduled payload", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const iv = "1234567890123456";
+    // Fits without messageId, but not once delivery adds one for the archive.
+    const base = utf8Length(JSON.stringify(buildPayload({ ciphertext: "A", iv } as MessageInput))) - 1;
+    const ciphertext = "A".repeat(PAYLOAD_BUDGET_BYTES - base - 10);
+    expect(() => buildPayload({ ciphertext, iv } as MessageInput)).not.toThrow();
+
+    for (const path of ["/api/send", "/api/schedule"]) {
+      const res = await call(path, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ ciphertext, iv, scheduledAt: Date.now() + 60_000 }),
+      });
+      expect(res.status).toBe(413);
+    }
+
+    // Not archived: no messageId is added, so the same payload is accepted.
+    const unarchived = await call("/api/schedule", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ ciphertext, iv, isArchive: false, scheduledAt: Date.now() + 60_000 }),
+    });
+    expect(unarchived.status).toBe(200);
+  });
+
+  it("rejects oversize ciphertext with 413 before archiving or pushing", async () => {
+    const device = await subscribe(`${PUSH_HOST}/one`);
+    const ciphertext = "A".repeat(4000);
+
+    const api = await jsonCall<{ code: number; error: string }>("/api/send", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ ciphertext, iv: "1234567890123456" }),
+    });
+    expect(api.status).toBe(413);
+    expect(api.body.error).toMatch(/too large/i);
+
+    const scheduled = await call("/api/schedule", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ ciphertext, iv: "1234567890123456", scheduledAt: Date.now() + 60_000 }),
+    });
+    expect(scheduled.status).toBe(413);
+
+    const bark = await jsonCall<{ code: number }>(`/${device.deviceKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ciphertext, iv: "1234567890123456" }),
+    });
+    expect(bark.status).toBe(413);
+    expect(bark.body.code).toBe(413);
+
+    for (const table of ["messages", "push_logs", "scheduled"]) {
+      const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first<{ count: number }>();
+      expect(row?.count).toBe(0);
+    }
+  });
+});
+
+describe("push service status handling", () => {
+  async function sendWith(push: ReturnType<typeof scriptedPush>) {
+    return deliverMessage(env as unknown as Env, messageInput(), {}, push.options);
+  }
+
+  it("treats 403 as a permanent VAPID failure", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const push = scriptedPush(status(403));
+    const result = await sendWith(push);
+    expect(result.failed).toBe(1);
+    expect(push.state.calls).toBe(1);
+    const log = await lastLog();
+    expect(log?.http_status).toBe(403);
+    expect(log?.error).toMatch(/^VAPID rejected \(check VAPID keys\):/);
+    expect(await deviceCount()).toBe(1);
+  });
+
+  it("does not retry 413 or 400", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    for (const code of [413, 400]) {
+      const push = scriptedPush(status(code));
+      const result = await sendWith(push);
+      expect(result.failed).toBe(1);
+      expect(push.state.calls).toBe(1);
+      expect((await lastLog())?.http_status).toBe(code);
+    }
+  });
+
+  it("retries a 429 once when Retry-After is short", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const push = scriptedPush(status(429, { "Retry-After": "1" }), status(201));
+    const result = await sendWith(push);
+    expect(result.sent).toBe(1);
+    expect(push.state.calls).toBe(2);
+    expect(push.state.sleeps).toEqual([1000]);
+  });
+
+  it("gives up on a 429 with a long Retry-After", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const push = scriptedPush(status(429, { "Retry-After": "60" }), status(201));
+    const result = await sendWith(push);
+    expect(result.failed).toBe(1);
+    expect(push.state.calls).toBe(1);
+    expect((await lastLog())?.error).toBe("rate limited by push service, retry after 60s");
+  });
+
+  it("retries a 5xx exactly once", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const failing = scriptedPush(status(503));
+    expect((await sendWith(failing)).failed).toBe(1);
+    expect(failing.state.calls).toBe(2);
+    expect(failing.state.sleeps).toHaveLength(1);
+    expect((await lastLog())?.http_status).toBe(503);
+
+    const recovering = scriptedPush(status(503), status(201));
+    expect((await sendWith(recovering)).sent).toBe(1);
+    expect(recovering.state.calls).toBe(2);
+  });
+
+  it("deletes the device on 410 without retrying", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const push = scriptedPush(status(410));
+    const result = await sendWith(push);
+    expect(result.failed).toBe(1);
+    expect(push.state.calls).toBe(1);
+    expect(await deviceCount()).toBe(0);
+  });
+
+  it("updates last_seen_at only when a push succeeds", async () => {
+    const device = await subscribe(`${PUSH_HOST}/one`);
+    await env.DB.prepare("UPDATE devices SET last_seen_at = 1").run();
+    const lastSeen = async () =>
+      (await env.DB.prepare("SELECT last_seen_at FROM devices WHERE id = ?").bind(device.id).first<{
+        last_seen_at: number;
+      }>())?.last_seen_at;
+
+    await sendWith(scriptedPush(status(400)));
+    expect(await lastSeen()).toBe(1);
+
+    const before = Date.now();
+    await sendWith(scriptedPush(status(201)));
+    expect(await lastSeen()).toBeGreaterThanOrEqual(before);
+  });
+
+  it("sends with bounded concurrency and logs every device", async () => {
+    for (let i = 0; i < 9; i++) await subscribe(`${PUSH_HOST}/c${i}`);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fetchImpl = (async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return new Response(null, { status: 201 });
+    }) as unknown as typeof fetch;
+
+    const result = await deliverMessage(env as unknown as Env, messageInput(), {}, { fetchImpl });
+    expect(result.sent).toBe(9);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(6);
+    const logs = await env.DB.prepare("SELECT COUNT(*) AS count FROM push_logs").first<{ count: number }>();
+    expect(logs?.count).toBe(9);
+  });
+});
+
+describe("consistency", () => {
+  it("parses Bark isArchive like the JSON API", async () => {
+    const device = await subscribe(`${PUSH_HOST}/one`);
+    const count = async () =>
+      (await env.DB.prepare("SELECT COUNT(*) AS count FROM messages").first<{ count: number }>())?.count;
+
+    await call(`/${device.deviceKey}/archived?isArchive=true`);
+    expect(await count()).toBe(1);
+    await call(`/${device.deviceKey}/transient?isArchive=0`);
+    expect(await count()).toBe(1);
+    await call(`/${device.deviceKey}/default`);
+    expect(await count()).toBe(2);
+  });
+
+  it("lists only groups that still have unexpired messages", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    for (const group of ["old", "fresh"]) {
+      await jsonCall("/api/send", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ body: group, group, ttl: 3600 }),
+      });
+    }
+    await env.DB.prepare("UPDATE messages SET expires_at = ? WHERE group_name = 'old'")
+      .bind(Date.now() - 1000)
+      .run();
+    const { body } = await jsonCall<{ groups: string[] }>("/api/messages", { headers: authHeaders() });
+    expect(body.groups).toEqual(["fresh"]);
   });
 });

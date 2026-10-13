@@ -123,3 +123,34 @@ export async function topicForId(id: string): Promise<string> {
 export function truncate(value: string, max = 500): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
+
+export function utf8Length(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+/** Runs `fn` over `items` with at most `limit` calls in flight; results keep input order. */
+export async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(limit, 1), items.length) }, worker));
+  return results;
+}
+
+/** Parses a Retry-After header (delay seconds or HTTP date) into milliseconds; null when absent or invalid. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
+  if (!value) return null;
+  const str = value.trim();
+  if (/^\d+$/.test(str)) return Number.parseInt(str, 10) * 1000;
+  const date = Date.parse(str);
+  return Number.isFinite(date) ? Math.max(date - now, 0) : null;
+}
