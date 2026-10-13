@@ -1,4 +1,4 @@
-import { getDeviceSecret, getMasterKey, setDeviceSecret } from "./api";
+import { getDeviceSecret, setDeviceSecret } from "./api";
 import { I18nError } from "./i18n";
 import { idbGet, idbSet } from "./idb";
 import { storageKey } from "./storage";
@@ -83,13 +83,12 @@ async function registerOnServer(
   userId: string,
   group: string
 ): Promise<Registration> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  // With the master key the server approves the device right away.
-  const masterKey = getMasterKey();
-  if (masterKey) headers.Authorization = `Bearer ${masterKey}`;
+  // A browser signed in to the admin dashboard sends its session cookie, and the
+  // server approves the device right away.
   const res = await fetch("/api/subscribe", {
     method: "POST",
-    headers,
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
     body: JSON.stringify({
       ...subscription.toJSON(),
       userId,

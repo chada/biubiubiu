@@ -10,7 +10,7 @@ export default [
     route("messages/:id", "routes/client/message.tsx"),
   ]),
 
-  // Admin dashboard: gated once by the master key.
+  // Admin dashboard: gated by the admin session cookie (signed in with the master key).
   route("admin", "routes/admin/layout.tsx", [
     index("routes/admin/overview.tsx"),
     route("devices", "routes/admin/devices.tsx"),
@@ -19,6 +19,7 @@ export default [
     route("logs", "routes/admin/logs.tsx"),
     route("scheduled", "routes/admin/scheduled.tsx"),
     route("console", "routes/admin/console.tsx"),
+    route("tokens", "routes/admin/tokens.tsx"),
     route("settings", "routes/admin/settings.tsx"),
   ]),
 

@@ -33,10 +33,12 @@ export const ja = {
   "error.unexpected": "予期しないエラーが発生しました。",
   "error.notFound": "お探しのページが見つかりません。",
 
-  "gate.title": "マスターキーが必要です",
+  "gate.title": "管理者サインイン",
   "gate.description":
-    "このページには MASTER_KEY が必要です。キーはこのブラウザにのみ保存され、他の場所には送信されません。",
-  "gate.unlock": "ロック解除",
+    "MASTER_KEY を入力してサインインします。キーはこのサーバーに一度だけ送信され、以後は安全な Cookie で 12 時間サインイン状態が保たれます。キー自体はこのブラウザに保存されません。",
+  "gate.placeholder": "MASTER_KEY を入力",
+  "gate.failed": "サインインに失敗しました",
+  "gate.unlock": "サインイン",
 
   "home.tagline": "セルフホスト型プッシュ · スクリプトのアラートをスマホに直接",
   "home.iosTitle": "iOS では先にホーム画面に追加してください。",
@@ -141,14 +143,10 @@ export const ja = {
 
   "settings.language.title": "言語",
   "settings.language.description": "このブラウザの表示言語。",
-  "settings.master.title": "マスターキー（MASTER_KEY）",
-  "settings.master.description":
-    "管理 API（送信、デバイス管理、メッセージセンター）に使用します。このブラウザにのみ保存されます。",
-  "settings.master.placeholderNew": "置き換える新しいキーを入力",
-  "settings.master.placeholder": "MASTER_KEY を入力",
-  "settings.master.saved": "マスターキーをこのブラウザに保存しました",
-  "settings.master.confirmClear":
-    "このブラウザに保存されたマスターキーを削除しますか？管理機能を使うには再入力が必要になります。",
+  "settings.session.title": "管理者セッション",
+  "settings.session.description":
+    "このブラウザは 12 時間で期限切れになる安全な Cookie でサインインしています。MASTER_KEY を変更するとすべてのブラウザがサインアウトされます。",
+  "settings.session.signOut": "サインアウト",
   "settings.enc.title": "エンドツーエンド暗号化キー",
   "settings.enc.description":
     "Bark 互換の AES-CBC キー（16 または 32 文字）。暗号化されたプッシュはサーバーでは読めず、このデバイスでのみ復号されます。",
@@ -159,15 +157,17 @@ export const ja = {
   "settings.enc.cleared": "暗号化キーを削除しました",
   "settings.enc.hint": "暗号化の手順：JSON ペイロードを作成し、同じキーで AES-128-CBC 暗号化して、ciphertext と iv を送信 API に渡します。",
   "settings.api.title": "API リファレンス",
-  "settings.api.description": "送信 API はすべてマスターキーが必要です（Bark 形式の URL はデバイスキー自体で認証）",
+  "settings.api.description":
+    "スクリプトや連携には、必要なスコープだけを持つ API トークンを使ってください。MASTER_KEY は初期設定用です。Bark 形式の URL はデバイスキー自体で認証します。",
+  "settings.api.tokensLink": "API トークンを管理 →",
   "settings.api.mcp":
-    "MCP エンドポイント：POST {origin}/mcp（Bearer マスターキー）· その他のパラメータ：subtitle、markdown、badge、id、ttl、level、scheduledAt、toGroup、deviceKeys。",
+    "MCP エンドポイント：POST {origin}/mcp（Bearer API トークン）· その他のパラメータ：subtitle、markdown、badge、id、ttl、level、scheduledAt、toGroup、deviceKeys。",
 
   "quick.placeholder": "何を送りますか？",
   "quick.more": "その他のオプション",
   "quick.target": "送信先",
   "quick.thisDevice": "このデバイス",
-  "quick.noTarget": "「受信箱」で通知を有効にするとこのデバイスに送信できます。他のデバイスに送るには管理画面でマスターキーを登録してください。",
+  "quick.noTarget": "「受信箱」で通知を有効にするとこのデバイスに送信できます。他のデバイスに送るには管理画面にサインインしてください。",
 
   "me.device": "このデバイス",
   "me.notSubscribed": "このデバイスではまだ通知が有効になっていません。「受信箱」で有効にしてください。",
@@ -191,6 +191,7 @@ export const ja = {
   "admin.nav.logs": "配信履歴",
   "admin.nav.scheduled": "予約送信",
   "admin.nav.console": "送信コンソール",
+  "admin.nav.tokens": "API トークン",
   "admin.nav.settings": "設定",
   "admin.overview.devices": "デバイス",
   "admin.overview.disabled": "承認待ち / 無効",
@@ -213,6 +214,31 @@ export const ja = {
   "admin.scheduled.status.sent": "送信済み",
   "admin.scheduled.status.failed": "失敗",
   "admin.scheduled.status.canceled": "キャンセル済み",
+
+  "tokens.description":
+    "スクリプト、CI、MCP クライアント用のトークンです。Authorization: Bearer <トークン> で渡します。各トークンには必要なスコープだけを付与してください。",
+  "tokens.new": "新しいトークン",
+  "tokens.name": "名前",
+  "tokens.namePlaceholder": "例：バックアップスクリプト",
+  "tokens.scopes": "スコープ",
+  "tokens.scope.send": "送信",
+  "tokens.scope.sendHint": "通知の送信と予約（/api/send、/api/schedule、device_keys 付きの Bark /push、MCP の送信ツール）。",
+  "tokens.scope.read": "読み取り",
+  "tokens.scope.readHint": "デバイス、メッセージ、ログ、予約プッシュ、統計の閲覧。",
+  "tokens.scope.admin": "管理",
+  "tokens.scope.adminHint": "デバイスの変更・削除やトークン管理を含むすべての操作。",
+  "tokens.create": "トークンを作成",
+  "tokens.createFailed": "トークンの作成に失敗しました",
+  "tokens.created": "トークン「{name}」を作成しました",
+  "tokens.onceWarning": "今すぐコピーしてください。このトークンは二度と表示されません。",
+  "tokens.done": "完了",
+  "tokens.empty": "トークンはまだありません。",
+  "tokens.revoked": "失効済み",
+  "tokens.createdAt": "{date} に作成",
+  "tokens.lastUsed": "最終使用 {time}",
+  "tokens.neverUsed": "未使用",
+  "tokens.revoke": "失効",
+  "tokens.confirmRevoke": "「{name}」を失効させますか？これを使っているものはすぐに動作しなくなります。",
 
   "crypto.keyLength": "暗号化キーは 16 または 32 文字である必要があります",
   "crypto.ivLength": "IV は 16 バイトである必要があります",

@@ -33,10 +33,12 @@ export const en = {
   "error.unexpected": "An unexpected error occurred.",
   "error.notFound": "The requested page could not be found.",
 
-  "gate.title": "Master key required",
+  "gate.title": "Admin sign-in",
   "gate.description":
-    "This page needs the MASTER_KEY. It is stored only in this browser and never sent anywhere else.",
-  "gate.unlock": "Unlock",
+    "Enter the MASTER_KEY to sign in. It is sent once to this server, which keeps you signed in with a secure cookie for 12 hours. The key itself is not stored in this browser.",
+  "gate.placeholder": "Enter MASTER_KEY",
+  "gate.failed": "Sign-in failed",
+  "gate.unlock": "Sign in",
 
   "home.tagline": "Self-hosted push · script alerts straight to your phone",
   "home.iosTitle": "On iOS, add this app to your Home Screen first.",
@@ -144,14 +146,10 @@ export const en = {
 
   "settings.language.title": "Language",
   "settings.language.description": "Interface language for this browser.",
-  "settings.master.title": "Master key (MASTER_KEY)",
-  "settings.master.description":
-    "Used for the management API (sending, devices, message center). Stored only in this browser.",
-  "settings.master.placeholderNew": "Enter a new key to replace it",
-  "settings.master.placeholder": "Enter MASTER_KEY",
-  "settings.master.saved": "Master key saved in this browser",
-  "settings.master.confirmClear":
-    "Clear the master key stored in this browser? You will need to enter it again to use admin features.",
+  "settings.session.title": "Admin session",
+  "settings.session.description":
+    "This browser is signed in with a secure cookie that expires after 12 hours. Rotating MASTER_KEY signs out every browser.",
+  "settings.session.signOut": "Sign out",
   "settings.enc.title": "End-to-end encryption key",
   "settings.enc.description":
     "Bark-compatible AES-CBC key (16 or 32 characters). The server cannot read encrypted pushes; they are decrypted only on this device.",
@@ -164,16 +162,17 @@ export const en = {
     "To encrypt: build the JSON payload, encrypt it with AES-128-CBC using the same key, then pass ciphertext and iv to the send API.",
   "settings.api.title": "API reference",
   "settings.api.description":
-    "All send endpoints need the master key (Bark-style URLs authenticate with the device key itself)",
+    "Scripts and integrations should use an API token with only the scopes they need; keep MASTER_KEY for bootstrap. Bark-style URLs authenticate with the device key itself.",
+  "settings.api.tokensLink": "Manage API tokens →",
   "settings.api.mcp":
-    "MCP endpoint: POST {origin}/mcp (Bearer master key) · More parameters: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
+    "MCP endpoint: POST {origin}/mcp (Bearer API token) · More parameters: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
   "quick.placeholder": "What do you want to send?",
   "quick.more": "More options",
   "quick.target": "Send to",
   "quick.thisDevice": "This device",
   "quick.noTarget":
-    "Enable notifications on the Inbox tab to send to this device, or add the master key in the admin dashboard to send to others.",
+    "Enable notifications on the Inbox tab to send to this device, or sign in to the admin dashboard to send to others.",
 
   "me.device": "This device",
   "me.notSubscribed": "Notifications aren't enabled on this device yet. Turn them on in the Inbox tab.",
@@ -198,6 +197,7 @@ export const en = {
   "admin.nav.logs": "Delivery logs",
   "admin.nav.scheduled": "Scheduled",
   "admin.nav.console": "Send console",
+  "admin.nav.tokens": "API tokens",
   "admin.nav.settings": "Settings",
   "admin.overview.devices": "Devices",
   "admin.overview.disabled": "Pending / disabled",
@@ -220,6 +220,32 @@ export const en = {
   "admin.scheduled.status.sent": "Sent",
   "admin.scheduled.status.failed": "Failed",
   "admin.scheduled.status.canceled": "Canceled",
+
+  "tokens.description":
+    "Tokens for scripts, CI and MCP clients. Pass one as Authorization: Bearer <token>, and give each token only the scopes it needs.",
+  "tokens.new": "New token",
+  "tokens.name": "Name",
+  "tokens.namePlaceholder": "e.g. backup script",
+  "tokens.scopes": "Scopes",
+  "tokens.scope.send": "Send",
+  "tokens.scope.sendHint":
+    "Send and schedule notifications (/api/send, /api/schedule, Bark /push with device_keys, MCP send tools).",
+  "tokens.scope.read": "Read",
+  "tokens.scope.readHint": "Read devices, messages, logs, scheduled pushes and stats.",
+  "tokens.scope.admin": "Admin",
+  "tokens.scope.adminHint": "Everything, including device changes, deletes and token management.",
+  "tokens.create": "Create token",
+  "tokens.createFailed": "Failed to create the token",
+  "tokens.created": "Token \"{name}\" created",
+  "tokens.onceWarning": "Copy it now. You won't see this token again.",
+  "tokens.done": "Done",
+  "tokens.empty": "No tokens yet.",
+  "tokens.revoked": "Revoked",
+  "tokens.createdAt": "Created {date}",
+  "tokens.lastUsed": "Last used {time}",
+  "tokens.neverUsed": "Never used",
+  "tokens.revoke": "Revoke",
+  "tokens.confirmRevoke": "Revoke \"{name}\"? Anything using it stops working immediately.",
 
   "crypto.keyLength": "The encryption key must be 16 or 32 characters",
   "crypto.ivLength": "The IV must be 16 bytes",

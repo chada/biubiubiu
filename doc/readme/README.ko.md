@@ -37,9 +37,9 @@ npm run dev                      # http://localhost:5173
 # 빠른 GET: /:deviceKey/:body 또는 /:deviceKey/:title/:body
 curl "https://push.example.com/<deviceKey>/빌드%20완료/모든%20테스트%20통과"
 
-# JSON으로 모든 기기에 전송 (마스터 키)
+# JSON으로 모든 기기에 전송 (send 범위의 API 토큰)
 curl -X POST https://push.example.com/api/send \
-  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 ```
 

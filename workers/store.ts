@@ -1,4 +1,4 @@
-import type { DeviceRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
+import type { ApiTokenRow, DeviceRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
 const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, group_name, tags, muted_groups,
   user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash`;
@@ -521,27 +521,52 @@ export async function completeScheduled(
     .run();
 }
 
-// ---------------------------------------------------------------- rate limits
+// ---------------------------------------------------------------- api tokens
 
-export async function bumpRateLimit(
-  db: D1Database,
-  credentialHash: string,
-  windowStart: number
-): Promise<number> {
+const TOKEN_COLUMNS = 'id, name, token_hash, scopes, created_at, last_used_at, revoked_at';
+
+export async function insertApiToken(db: D1Database, row: ApiTokenRow): Promise<void> {
   await db
-    .prepare(
-      `INSERT INTO rate_limits (credential, window_start, count) VALUES (?, ?, 1)
-       ON CONFLICT(credential, window_start) DO UPDATE SET count = count + 1`
-    )
-    .bind(credentialHash, windowStart)
+    .prepare(`INSERT INTO api_tokens (${TOKEN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(row.id, row.name, row.token_hash, row.scopes, row.created_at, row.last_used_at, row.revoked_at)
     .run();
-  const row = await db
-    .prepare('SELECT count FROM rate_limits WHERE credential = ? AND window_start = ?')
-    .bind(credentialHash, windowStart)
-    .first<{ count: number }>();
-  return row?.count ?? 1;
 }
 
-export async function cleanupRateLimits(db: D1Database, before: number): Promise<void> {
-  await db.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(before).run();
+export async function listApiTokens(db: D1Database): Promise<ApiTokenRow[]> {
+  const res = await db
+    .prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens ORDER BY created_at DESC`)
+    .all<ApiTokenRow>();
+  return res.results ?? [];
+}
+
+/** Active (not revoked) token by the sha256 hex of its plain value. */
+export function getActiveApiTokenByHash(db: D1Database, tokenHash: string): Promise<ApiTokenRow | null> {
+  return db
+    .prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL`)
+    .bind(tokenHash)
+    .first<ApiTokenRow>();
+}
+
+/** Revokes an active token; returns 0 when it does not exist or is already revoked. */
+export async function revokeApiToken(db: D1Database, id: string): Promise<number> {
+  const res = await db
+    .prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+    .bind(Date.now(), id)
+    .run();
+  return res.meta.changes ?? 0;
+}
+
+/** Records use, but writes at most once per `minIntervalMs` per token. */
+export async function touchApiToken(
+  db: D1Database,
+  id: string,
+  now: number,
+  minIntervalMs: number
+): Promise<void> {
+  await db
+    .prepare(
+      'UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)'
+    )
+    .bind(now, id, now - minIntervalMs)
+    .run();
 }

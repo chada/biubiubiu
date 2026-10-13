@@ -1,6 +1,7 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import {
   ClockIcon,
+  KeyRoundIcon,
   LayoutDashboardIcon,
   MessageSquareIcon,
   ScrollTextIcon,
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { to: "/admin/logs", label: "admin.nav.logs", icon: ScrollTextIcon },
   { to: "/admin/scheduled", label: "admin.nav.scheduled", icon: ClockIcon },
   { to: "/admin/console", label: "admin.nav.console", icon: SendIcon },
+  { to: "/admin/tokens", label: "admin.nav.tokens", icon: KeyRoundIcon },
   { to: "/admin/settings", label: "admin.nav.settings", icon: SettingsIcon },
 ] as const;
 

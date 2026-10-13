@@ -1,7 +1,6 @@
 import { deliverMessage, type DeliverOptions } from './deliver';
 import {
   claimScheduled,
-  cleanupRateLimits,
   completeScheduled,
   deleteExpiredMessages,
   dueScheduled,
@@ -56,9 +55,8 @@ export async function runDueScheduled(
   return { sent, failed };
 }
 
-/** Hourly maintenance: drop expired messages and old rate-limit windows. */
+/** Hourly maintenance: drop expired messages. */
 export async function runCleanup(env: Env): Promise<{ messages: number }> {
   const messages = await deleteExpiredMessages(env.DB);
-  await cleanupRateLimits(env.DB, Date.now() - 3600_000);
   return { messages };
 }

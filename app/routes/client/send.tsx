@@ -3,7 +3,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { apiJson, getMasterKey } from "@/lib/api";
+import { apiJson, getAdminSession, migrateLegacyMasterKey } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { ApiDevice } from "@/lib/types";
@@ -34,7 +34,7 @@ const ALL = "all";
 
 export default function QuickSend() {
   const { status, device } = useClient();
-  const [hasMasterKey, setHasMasterKey] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [groups, setGroups] = useState<string[]>([]);
   const [body, setBody] = useState("");
   const [more, setMore] = useState(false);
@@ -50,18 +50,27 @@ export default function QuickSend() {
 
   const canSendSelf = status === "ready" && device !== null;
 
+  // A browser signed in to the admin dashboard may also send to everyone or a group.
   useEffect(() => {
-    if (!getMasterKey()) return;
-    setHasMasterKey(true);
-    apiJson<{ devices: ApiDevice[] }>("/api/devices")
-      .then((data) => setGroups([...new Set(data.devices.map((d) => d.group))].sort()))
+    let active = true;
+    migrateLegacyMasterKey()
+      .then(getAdminSession)
+      .then(async (authenticated) => {
+        if (!authenticated || !active) return;
+        setIsAdmin(true);
+        const data = await apiJson<{ devices: ApiDevice[] }>("/api/devices");
+        if (active) setGroups([...new Set(data.devices.map((d) => d.group))].sort());
+      })
       .catch(() => {
-        /* group chips are optional */
+        /* admin targets are optional */
       });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Default to this device; fall back to everyone when only the master key is available.
-  const selected = target || (canSendSelf ? SELF : hasMasterKey ? ALL : "");
+  // Default to this device; fall back to everyone when only the admin session is available.
+  const selected = target || (canSendSelf ? SELF : isAdmin ? ALL : "");
 
   const send = useCallback(async () => {
     setSending(true);
@@ -76,7 +85,7 @@ export default function QuickSend() {
 
       let data: SendResult;
       if (selected === SELF && device) {
-        // Without the master key a device can still push to itself via its Bark key.
+        // Without an admin session a device can still push to itself via its Bark key.
         const res = await fetch("/push", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -110,7 +119,7 @@ export default function QuickSend() {
 
   const targets = [
     ...(canSendSelf ? [{ id: SELF, label: t("quick.thisDevice") }] : []),
-    ...(hasMasterKey
+    ...(isAdmin
       ? [{ id: ALL, label: t("send.target.all") }, ...groups.map((g) => ({ id: `group:${g}`, label: g }))]
       : []),
   ];

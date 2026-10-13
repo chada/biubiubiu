@@ -78,3 +78,15 @@ export interface ApiScheduled {
     target?: { deviceKeys?: string[]; toGroup?: string; userId?: string };
   } | null;
 }
+
+export type ApiTokenScope = "send" | "read" | "admin";
+
+/** An API token as listed by `GET /api/admin/tokens`; the plain token is shown only at creation. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  scopes: ApiTokenScope[];
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+}

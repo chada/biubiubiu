@@ -1,9 +1,41 @@
-import type { DeviceRow, Env } from './types';
-import { bumpRateLimit, cleanupRateLimits, getDeviceBySecretHash } from './store';
-import { credentialsEqual, sha256Hex } from './util';
+import type { MiddlewareHandler } from 'hono';
+import type { DeviceRow, Env, Scope } from './types';
+import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken } from './store';
+import { b64url, b64urlDecode, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
+/** SEND_LIMITER's limit; keep in sync with wrangler.jsonc. */
 export const RATE_LIMIT_PER_MINUTE = 60;
 
+export const SCOPES: readonly Scope[] = ['send', 'read', 'admin'];
+
+export const SESSION_COOKIE = 'bb_admin';
+export const SESSION_TTL_MS = 12 * 3600_000;
+
+const TOKEN_PREFIX = 'bb_';
+/** last_used_at is written at most this often per token. */
+const TOKEN_TOUCH_INTERVAL_MS = 60_000;
+
+/** Who made a request and what it may do. */
+export interface Principal {
+  kind: 'master' | 'token' | 'session';
+  scopes: readonly Scope[];
+  tokenId?: string;
+  /** sha256 of the credential: the SEND_LIMITER key, never the credential itself. */
+  rateKey: string;
+}
+
+export type AppEnv = { Bindings: Env; Variables: { device: DeviceRow; principal: Principal } };
+
+export function isScope(value: unknown): value is Scope {
+  return typeof value === 'string' && (SCOPES as readonly string[]).includes(value);
+}
+
+/** `admin` implies every other scope. */
+export function hasScope(principal: Principal, scope: Scope): boolean {
+  return principal.scopes.includes('admin') || principal.scopes.includes(scope);
+}
+
+/** `Authorization: Bearer <credential>` or `X-API-Key: <credential>`. */
 export function getCredential(request: Request): string {
   const auth = request.headers.get('Authorization') ?? '';
   if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
@@ -12,21 +44,80 @@ export function getCredential(request: Request): string {
   return '';
 }
 
-/** Returns an error Response when the request lacks a valid master key, or null when OK. */
-export async function requireMasterKey(request: Request, env: Env): Promise<Response | null> {
+/** A new plain API token: "bb_" + 32 random bytes in base64url. */
+export function newApiToken(): string {
+  return TOKEN_PREFIX + b64url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+/** Resolves a Bearer credential: MASTER_KEY (full admin) or an active API token. */
+export async function authenticateBearer(credential: string, env: Env): Promise<Principal | null> {
+  if (!credential) return null;
+  if (await credentialsEqual(credential, env.MASTER_KEY)) {
+    return { kind: 'master', scopes: ['admin'], rateKey: await sha256Hex(credential) };
+  }
+  if (!credential.startsWith(TOKEN_PREFIX)) return null;
+  const hash = await sha256Hex(credential);
+  const row = await getActiveApiTokenByHash(env.DB, hash);
+  if (!row) return null;
+  const now = Date.now();
+  if (row.last_used_at === null || row.last_used_at < now - TOKEN_TOUCH_INTERVAL_MS) {
+    await touchApiToken(env.DB, row.id, now, TOKEN_TOUCH_INTERVAL_MS);
+  }
+  return { kind: 'token', scopes: parseJsonArray(row.scopes).filter(isScope), tokenId: row.id, rateKey: hash };
+}
+
+export type AuthResult =
+  | { status: 'ok'; principal: Principal }
+  | { status: 'missing' }
+  | { status: 'invalid' }
+  | { status: 'csrf' };
+
+/**
+ * Authenticates a Bearer credential, or else (when `allowSession`) the admin session
+ * cookie. A Bearer header always wins over the cookie.
+ */
+export async function authenticate(
+  request: Request,
+  env: Env,
+  { allowSession }: { allowSession: boolean }
+): Promise<AuthResult> {
   const credential = getCredential(request);
-  if (!credential) {
-    return errorResponse(401, 'Missing API key. Pass Authorization: Bearer <MASTER_KEY>.');
+  if (credential) {
+    const principal = await authenticateBearer(credential, env);
+    return principal ? { status: 'ok', principal } : { status: 'invalid' };
   }
-  if (!(await credentialsEqual(credential, env.MASTER_KEY))) {
-    return errorResponse(401, 'Invalid API key.');
-  }
-  return null;
+  if (!allowSession) return { status: 'missing' };
+  const cookie = getCookie(request, SESSION_COOKIE);
+  if (!cookie) return { status: 'missing' };
+  if (!(await verifySessionValue(cookie, env.MASTER_KEY))) return { status: 'invalid' };
+  // The cookie rides along automatically, so unsafe requests must prove they are same-origin.
+  if (!isSafeMethod(request.method) && !isSameOrigin(request)) return { status: 'csrf' };
+  return { status: 'ok', principal: { kind: 'session', scopes: ['admin'], rateKey: await sha256Hex(cookie) } };
+}
+
+/**
+ * Route guard for /api/*: a Bearer master key or API token, or the admin session cookie,
+ * holding `scope`. Failed credentials count against AUTH_LIMITER.
+ */
+export function requireScope(scope: Scope): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const result = await authenticate(c.req.raw, c.env, { allowSession: true });
+    if (result.status === 'missing') {
+      return errorResponse(401, 'Missing credentials. Pass Authorization: Bearer <API token>.');
+    }
+    if (result.status === 'invalid') return authFailure(c.env, c.req.raw, 'Invalid credentials.');
+    if (result.status === 'csrf') return errorResponse(403, 'Cross-origin request rejected.');
+    if (!hasScope(result.principal, scope)) {
+      return errorResponse(403, `This credential lacks the "${scope}" scope.`);
+    }
+    c.set('principal', result.principal);
+    await next();
+  };
 }
 
 /**
  * Resolves `Authorization: Device <secret>` to its device, or returns a 401 Response.
- * Only the device secret is accepted here; the master key is a different credential.
+ * Only the device secret is accepted here; admin credentials (Bearer, session cookie) are not.
  */
 export async function requireDevice(request: Request, env: Env): Promise<DeviceRow | Response> {
   const auth = request.headers.get('Authorization') ?? '';
@@ -35,23 +126,119 @@ export async function requireDevice(request: Request, env: Env): Promise<DeviceR
     return errorResponse(401, 'Missing device secret. Pass Authorization: Device <secret>.');
   }
   const device = await getDeviceBySecretHash(env.DB, await sha256Hex(secret));
-  if (!device) return errorResponse(401, 'Invalid device secret.');
+  if (!device) return authFailure(env, request, 'Invalid device secret.');
   return device;
 }
 
-/** Sliding-minute rate limit per credential. Returns an error Response when exceeded. */
-export async function enforceRateLimit(env: Env, credential: string): Promise<Response | null> {
-  const windowStart = Math.floor(Date.now() / 60000) * 60000;
-  const hash = await sha256Hex(credential);
-  const count = await bumpRateLimit(env.DB, hash, windowStart);
-  if (count > RATE_LIMIT_PER_MINUTE) {
-    return errorResponse(429, `Rate limit exceeded (${RATE_LIMIT_PER_MINUTE}/minute).`);
+// ---------------------------------------------------------------- admin session cookie
+
+const encoder = new TextEncoder();
+
+/** HMAC key derived from MASTER_KEY, so rotating MASTER_KEY ends every session. */
+async function sessionKey(masterKey: string): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(masterKey),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const derived = await crypto.subtle.sign('HMAC', base, encoder.encode('biubiubiu admin session v1'));
+  return crypto.subtle.importKey('raw', derived, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+/** Stateless cookie value: `<expiresAtMs>.<base64url HMAC-SHA256(expiresAtMs)>`. */
+export async function createSessionValue(masterKey: string, now = Date.now()): Promise<string> {
+  const expiresAt = String(now + SESSION_TTL_MS);
+  const signature = await crypto.subtle.sign('HMAC', await sessionKey(masterKey), encoder.encode(expiresAt));
+  return `${expiresAt}.${b64url(new Uint8Array(signature))}`;
+}
+
+export async function verifySessionValue(value: string, masterKey: string, now = Date.now()): Promise<boolean> {
+  if (!masterKey) return false;
+  const match = /^(\d{1,16})\.([A-Za-z0-9_-]{43})$/.exec(value);
+  if (!match || Number(match[1]) <= now) return false;
+  // crypto.subtle.verify compares the MAC in constant time.
+  return crypto.subtle.verify(
+    'HMAC',
+    await sessionKey(masterKey),
+    b64urlDecode(match[2]),
+    encoder.encode(match[1])
+  );
+}
+
+export function sessionCookie(value: string, maxAgeSeconds: number): string {
+  return `${SESSION_COOKIE}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+function getCookie(request: Request, name: string): string {
+  const header = request.headers.get('Cookie') ?? '';
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
   }
-  if (windowStart % (10 * 60000) === 0) {
-    // Opportunistic cleanup roughly every 10 minutes.
-    await cleanupRateLimits(env.DB, windowStart - 3600_000);
+  return '';
+}
+
+function isSafeMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+}
+
+/** `Origin` must equal the request origin; without it, `Sec-Fetch-Site: same-origin` will do. */
+function isSameOrigin(request: Request): boolean {
+  const origin = request.headers.get('Origin');
+  if (origin) return origin === new URL(request.url).origin;
+  return request.headers.get('Sec-Fetch-Site') === 'same-origin';
+}
+
+// ---------------------------------------------------------------- rate limiting
+
+let warnedMissingLimiter = false;
+
+/** True when `key` is over the limit. A missing or failing binding allows the request. */
+async function overLimit(limiter: RateLimit | undefined, key: string): Promise<boolean> {
+  if (!limiter) {
+    if (!warnedMissingLimiter) {
+      warnedMissingLimiter = true;
+      console.warn('Rate limiting binding is not configured; requests are not rate limited.');
+    }
+    return false;
   }
-  return null;
+  try {
+    const { success } = await limiter.limit({ key });
+    return !success;
+  } catch (err) {
+    console.error('Rate limiter failed', err);
+    return false;
+  }
+}
+
+export function clientIp(request: Request): string {
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
+}
+
+/** Counts a failed credential check against the client IP; true when the IP is now limited. */
+export function recordAuthFailure(env: Env, request: Request): Promise<boolean> {
+  return overLimit(env.AUTH_LIMITER, `auth:${clientIp(request)}`);
+}
+
+/** 401 with `message`, or 429 once this IP has failed too often. */
+export async function authFailure(env: Env, request: Request, message: string): Promise<Response> {
+  if (await recordAuthFailure(env, request)) return tooManyAuthFailures();
+  return errorResponse(401, message);
+}
+
+export function tooManyAuthFailures(): Response {
+  return errorResponse(429, 'Too many failed authentication attempts. Try again later.');
+}
+
+/** True when the sender identified by `key` exceeded RATE_LIMIT_PER_MINUTE. */
+export function overSendLimit(env: Env, key: string): Promise<boolean> {
+  return overLimit(env.SEND_LIMITER, `send:${key}`);
+}
+
+export function sendLimitResponse(): Response {
+  return errorResponse(429, `Rate limit exceeded (${RATE_LIMIT_PER_MINUTE}/minute).`);
 }
 
 export function errorResponse(status: number, message: string): Response {

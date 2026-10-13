@@ -1,11 +1,19 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { enforceRateLimit, getCredential, requireMasterKey } from './auth';
+import {
+  authFailure,
+  authenticateBearer,
+  errorResponse,
+  getCredential,
+  hasScope,
+  overSendLimit,
+  type Principal,
+} from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import { normalizeMessage, normalizeTarget } from './message';
 import { insertScheduled, listDevices, listMessages, listScheduled } from './store';
-import type { Env, MessageInput, SendTarget } from './types';
+import type { Env, MessageInput, Scope, SendTarget } from './types';
 import { parseTime } from './util';
 
 const levelSchema = z.enum(['active', 'timeSensitive', 'passive', 'critical']);
@@ -29,8 +37,15 @@ function buildTarget(args: { device_keys?: string[]; to_group?: string }): SendT
 
 const RATE_LIMITED = { error: 'rate limit exceeded' };
 
-function createServer(env: Env, credential: string): McpServer {
+function createServer(env: Env, principal: Principal): McpServer {
   const server = new McpServer({ name: 'biubiubiu', version: '1.0.0' });
+
+  /** An MCP error result when the credential lacks `scope`, else null. */
+  const denied = (scope: Scope) =>
+    hasScope(principal, scope) ? null : textResult({ error: `missing scope: ${scope}` }, true);
+  /** Scope check plus SEND_LIMITER for the send tools. */
+  const checkSend = async () =>
+    denied('send') ?? ((await overSendLimit(env, principal.rateKey)) ? textResult(RATE_LIMITED, true) : null);
 
   server.registerTool(
     'send_notification',
@@ -54,7 +69,8 @@ function createServer(env: Env, credential: string): McpServer {
       },
     },
     async (args) => {
-      if (await enforceRateLimit(env, credential)) return textResult(RATE_LIMITED, true);
+      const blocked = await checkSend();
+      if (blocked) return blocked;
       try {
         const result = await deliverMessage(env, buildInput(args), buildTarget(args));
         return textResult(result);
@@ -81,7 +97,8 @@ function createServer(env: Env, credential: string): McpServer {
       },
     },
     async (args) => {
-      if (await enforceRateLimit(env, credential)) return textResult(RATE_LIMITED, true);
+      const blocked = await checkSend();
+      if (blocked) return blocked;
       const scheduledAt = parseTime(args.at);
       if (scheduledAt === null) return textResult({ error: 'invalid "at" time' }, true);
       const id = crypto.randomUUID();
@@ -110,6 +127,8 @@ function createServer(env: Env, credential: string): McpServer {
       inputSchema: {},
     },
     async () => {
+      const blocked = denied('read');
+      if (blocked) return blocked;
       const rows = await listScheduled(env.DB, 50);
       return textResult(rows);
     }
@@ -123,6 +142,8 @@ function createServer(env: Env, credential: string): McpServer {
       inputSchema: {},
     },
     async () => {
+      const blocked = denied('read');
+      if (blocked) return blocked;
       const devices = await listDevices(env.DB);
       return textResult(
         devices.map((d) => ({
@@ -150,6 +171,8 @@ function createServer(env: Env, credential: string): McpServer {
       },
     },
     async (args) => {
+      const blocked = denied('read');
+      if (blocked) return blocked;
       const result = await listMessages(env.DB, { group: args.group, limit: args.limit ?? 20 });
       return textResult({ unread: result.unread, messages: result.messages });
     }
@@ -159,10 +182,13 @@ function createServer(env: Env, credential: string): McpServer {
 }
 
 export async function handleMcpRequest(request: Request, env: Env): Promise<Response> {
-  const authError = await requireMasterKey(request, env);
-  if (authError) return authError;
+  // MCP clients authenticate with an API token (or MASTER_KEY); each tool checks its scope.
+  const credential = getCredential(request);
+  if (!credential) return errorResponse(401, 'Missing credentials. Pass Authorization: Bearer <API token>.');
+  const principal = await authenticateBearer(credential, env);
+  if (!principal) return authFailure(env, request, 'Invalid credentials.');
 
-  const server = createServer(env, getCredential(request) || 'master');
+  const server = createServer(env, principal);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

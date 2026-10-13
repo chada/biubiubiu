@@ -37,9 +37,9 @@ npm run dev                      # http://localhost:5173
 # クイック GET: /:deviceKey/:body または /:deviceKey/:title/:body
 curl "https://push.example.com/<deviceKey>/ビルド完了/全テスト成功"
 
-# JSON で全デバイスへ（マスターキー）
+# JSON で全デバイスへ（send スコープの API トークン）
 curl -X POST https://push.example.com/api/send \
-  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 ```
 

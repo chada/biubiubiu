@@ -6,6 +6,26 @@ export interface Env {
   ADMIN_CONTACT?: string;
   /** "true" lets new devices receive pushes without approval. */
   OPEN_REGISTRATION?: string;
+  /** Comma-separated origins allowed to call the public CORS endpoints; unset means `*`. */
+  CORS_ORIGINS?: string;
+  /** Failed-authentication limiter, keyed by client IP. Optional so a missing binding fails open. */
+  AUTH_LIMITER?: RateLimit;
+  /** Send limiter, keyed by credential hash or Bark device key. */
+  SEND_LIMITER?: RateLimit;
+}
+
+export type Scope = 'send' | 'read' | 'admin';
+
+export interface ApiTokenRow {
+  id: string;
+  name: string;
+  /** sha256 hex of the plain token; never leaves the server. */
+  token_hash: string;
+  /** JSON array of scopes. */
+  scopes: string;
+  created_at: number;
+  last_used_at: number | null;
+  revoked_at: number | null;
 }
 
 export interface DeviceRow {

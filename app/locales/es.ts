@@ -33,10 +33,12 @@ export const es = {
   "error.unexpected": "Se produjo un error inesperado.",
   "error.notFound": "No se encontró la página solicitada.",
 
-  "gate.title": "Se requiere la clave maestra",
+  "gate.title": "Acceso de administrador",
   "gate.description":
-    "Esta página necesita la MASTER_KEY. Solo se guarda en este navegador y nunca se envía a ningún otro sitio.",
-  "gate.unlock": "Desbloquear",
+    "Introduce la MASTER_KEY para iniciar sesión. Se envía una sola vez a este servidor, que mantiene la sesión con una cookie segura durante 12 horas. La clave no se guarda en este navegador.",
+  "gate.placeholder": "Introduce la MASTER_KEY",
+  "gate.failed": "No se pudo iniciar sesión",
+  "gate.unlock": "Iniciar sesión",
 
   "home.tagline": "Push autoalojado · alertas de tus scripts directo al móvil",
   "home.iosTitle": "En iOS, primero añade esta app a la pantalla de inicio.",
@@ -147,14 +149,10 @@ export const es = {
 
   "settings.language.title": "Idioma",
   "settings.language.description": "Idioma de la interfaz en este navegador.",
-  "settings.master.title": "Clave maestra (MASTER_KEY)",
-  "settings.master.description":
-    "Se usa para la API de administración (envíos, dispositivos, centro de mensajes). Solo se guarda en este navegador.",
-  "settings.master.placeholderNew": "Introduce una clave nueva para reemplazarla",
-  "settings.master.placeholder": "Introduce la MASTER_KEY",
-  "settings.master.saved": "Clave maestra guardada en este navegador",
-  "settings.master.confirmClear":
-    "¿Borrar la clave maestra guardada en este navegador? Tendrás que volver a introducirla para usar las funciones de administración.",
+  "settings.session.title": "Sesión de administrador",
+  "settings.session.description":
+    "Este navegador ha iniciado sesión con una cookie segura que caduca a las 12 horas. Cambiar la MASTER_KEY cierra la sesión en todos los navegadores.",
+  "settings.session.signOut": "Cerrar sesión",
   "settings.enc.title": "Clave de cifrado de extremo a extremo",
   "settings.enc.description":
     "Clave AES-CBC compatible con Bark (16 o 32 caracteres). El servidor no puede leer los push cifrados; solo se descifran en este dispositivo.",
@@ -170,16 +168,17 @@ export const es = {
     "Para cifrar: crea el payload JSON, cífralo con AES-128-CBC usando la misma clave y pasa ciphertext e iv a la API de envío.",
   "settings.api.title": "Referencia de la API",
   "settings.api.description":
-    "Todos los endpoints de envío requieren la clave maestra (las URL estilo Bark se autentican con la propia clave del dispositivo)",
+    "Los scripts e integraciones deben usar un token de API solo con los permisos que necesiten; reserva la MASTER_KEY para la configuración inicial. Las URL estilo Bark se autentican con la propia clave del dispositivo.",
+  "settings.api.tokensLink": "Gestionar tokens de API →",
   "settings.api.mcp":
-    "Endpoint MCP: POST {origin}/mcp (Bearer clave maestra) · Más parámetros: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
+    "Endpoint MCP: POST {origin}/mcp (Bearer token de API) · Más parámetros: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
   "quick.placeholder": "¿Qué quieres enviar?",
   "quick.more": "Más opciones",
   "quick.target": "Enviar a",
   "quick.thisDevice": "Este dispositivo",
   "quick.noTarget":
-    "Activa las notificaciones en la pestaña Bandeja para enviar a este dispositivo, o añade la clave maestra en el panel de administración para enviar a otros.",
+    "Activa las notificaciones en la pestaña Bandeja para enviar a este dispositivo, o inicia sesión en el panel de administración para enviar a otros.",
 
   "me.device": "Este dispositivo",
   "me.notSubscribed":
@@ -205,6 +204,7 @@ export const es = {
   "admin.nav.logs": "Registro de entregas",
   "admin.nav.scheduled": "Programados",
   "admin.nav.console": "Consola de envío",
+  "admin.nav.tokens": "Tokens de API",
   "admin.nav.settings": "Ajustes",
   "admin.overview.devices": "Dispositivos",
   "admin.overview.disabled": "Pendientes / desactivados",
@@ -228,6 +228,33 @@ export const es = {
   "admin.scheduled.status.sent": "Enviado",
   "admin.scheduled.status.failed": "Fallido",
   "admin.scheduled.status.canceled": "Cancelado",
+
+  "tokens.description":
+    "Tokens para scripts, CI y clientes MCP. Pásalo como Authorization: Bearer <token> y da a cada token solo los permisos que necesite.",
+  "tokens.new": "Nuevo token",
+  "tokens.name": "Nombre",
+  "tokens.namePlaceholder": "p. ej. script de copias de seguridad",
+  "tokens.scopes": "Permisos",
+  "tokens.scope.send": "Enviar",
+  "tokens.scope.sendHint":
+    "Enviar y programar notificaciones (/api/send, /api/schedule, Bark /push con device_keys, herramientas de envío MCP).",
+  "tokens.scope.read": "Lectura",
+  "tokens.scope.readHint": "Ver dispositivos, mensajes, registros, envíos programados y estadísticas.",
+  "tokens.scope.admin": "Administración",
+  "tokens.scope.adminHint":
+    "Todo, incluidos los cambios y el borrado de dispositivos y la gestión de tokens.",
+  "tokens.create": "Crear token",
+  "tokens.createFailed": "No se pudo crear el token",
+  "tokens.created": "Token «{name}» creado",
+  "tokens.onceWarning": "Cópialo ahora. No volverás a ver este token.",
+  "tokens.done": "Hecho",
+  "tokens.empty": "Aún no hay tokens.",
+  "tokens.revoked": "Revocado",
+  "tokens.createdAt": "Creado el {date}",
+  "tokens.lastUsed": "Último uso {time}",
+  "tokens.neverUsed": "Nunca usado",
+  "tokens.revoke": "Revocar",
+  "tokens.confirmRevoke": "¿Revocar «{name}»? Lo que lo use dejará de funcionar de inmediato.",
 
   "crypto.keyLength": "La clave de cifrado debe tener 16 o 32 caracteres",
   "crypto.ivLength": "El IV debe tener 16 bytes",

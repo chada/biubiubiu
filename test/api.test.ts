@@ -96,7 +96,7 @@ async function deviceCount(): Promise<number> {
 }
 
 async function resetDb(): Promise<void> {
-  for (const table of ["devices", "messages", "push_logs", "scheduled", "rate_limits"]) {
+  for (const table of ["devices", "messages", "push_logs", "scheduled", "api_tokens"]) {
     await env.DB.prepare(`DELETE FROM ${table}`).run();
   }
   pushStatus.clear();

@@ -1,4 +1,4 @@
-import { b64url } from './util';
+import { b64url, b64urlDecode } from './util';
 
 /** Raised when VAPID_PRIVATE_KEY / VAPID_PUBLIC_KEY cannot be turned into a signing key. */
 export class VapidKeyError extends Error {
@@ -14,15 +14,6 @@ export interface VapidPrivateJwk extends JsonWebKey {
   d: string;
   x: string;
   y: string;
-}
-
-function b64urlDecode(value: string): Uint8Array {
-  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-  const raw = atob(padded);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
 }
 
 /**

@@ -36,9 +36,9 @@ npm run dev                      # http://localhost:5173
 # 快速 GET：/:deviceKey/:body 或 /:deviceKey/:title/:body
 curl "https://push.example.com/<deviceKey>/构建完成/所有测试通过"
 
-# JSON，发送给所有设备（需要主密钥）
+# JSON，发送给所有设备（需要带 send 权限的 API 令牌）
 curl -X POST https://push.example.com/api/send \
-  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 ```
 

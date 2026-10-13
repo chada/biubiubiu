@@ -46,7 +46,7 @@ if (existsSync(devVarsPath)) {
     '# Optional: contact sent to push services in the VAPID "sub" claim.',
     '# ADMIN_CONTACT=mailto:you@example.com',
     '',
-    '# Optional: "true" approves new devices without the master key.',
+    '# Optional: "true" approves new devices automatically.',
     '# OPEN_REGISTRATION=true',
     '',
   ].join('\n');

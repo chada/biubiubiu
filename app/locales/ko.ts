@@ -33,10 +33,12 @@ export const ko = {
   "error.unexpected": "예기치 않은 오류가 발생했습니다.",
   "error.notFound": "요청한 페이지를 찾을 수 없습니다.",
 
-  "gate.title": "마스터 키가 필요합니다",
+  "gate.title": "관리자 로그인",
   "gate.description":
-    "이 페이지에는 MASTER_KEY가 필요합니다. 키는 이 브라우저에만 저장되며 다른 곳으로 전송되지 않습니다.",
-  "gate.unlock": "잠금 해제",
+    "MASTER_KEY를 입력해 로그인하세요. 키는 이 서버에 한 번만 전송되고, 이후 보안 쿠키로 12시간 동안 로그인이 유지됩니다. 키 자체는 이 브라우저에 저장되지 않습니다.",
+  "gate.placeholder": "MASTER_KEY 입력",
+  "gate.failed": "로그인에 실패했습니다",
+  "gate.unlock": "로그인",
 
   "home.tagline": "셀프 호스팅 푸시 · 스크립트 알림을 휴대폰으로 바로",
   "home.iosTitle": "iOS에서는 먼저 홈 화면에 추가해야 합니다.",
@@ -141,14 +143,9 @@ export const ko = {
 
   "settings.language.title": "언어",
   "settings.language.description": "이 브라우저의 화면 언어입니다.",
-  "settings.master.title": "마스터 키 (MASTER_KEY)",
-  "settings.master.description":
-    "관리 API(전송, 기기 관리, 메시지 센터)에 사용됩니다. 이 브라우저에만 저장됩니다.",
-  "settings.master.placeholderNew": "교체할 새 키 입력",
-  "settings.master.placeholder": "MASTER_KEY 입력",
-  "settings.master.saved": "마스터 키를 이 브라우저에 저장했습니다",
-  "settings.master.confirmClear":
-    "이 브라우저에 저장된 마스터 키를 지울까요? 관리 기능을 사용하려면 다시 입력해야 합니다.",
+  "settings.session.title": "관리자 세션",
+  "settings.session.description": "이 브라우저는 12시간 후 만료되는 보안 쿠키로 로그인되어 있습니다. MASTER_KEY를 바꾸면 모든 브라우저가 로그아웃됩니다.",
+  "settings.session.signOut": "로그아웃",
   "settings.enc.title": "종단 간 암호화 키",
   "settings.enc.description":
     "Bark 호환 AES-CBC 키(16자 또는 32자). 암호화된 푸시는 서버에서 읽을 수 없으며 이 기기에서만 복호화됩니다.",
@@ -159,15 +156,17 @@ export const ko = {
   "settings.enc.cleared": "암호화 키를 지웠습니다",
   "settings.enc.hint": "암호화 방법: JSON 페이로드를 만들고 같은 키로 AES-128-CBC 암호화한 뒤 ciphertext와 iv를 전송 API에 전달하세요.",
   "settings.api.title": "API 참고",
-  "settings.api.description": "모든 전송 API에는 마스터 키가 필요합니다 (Bark 방식 URL은 기기 키 자체로 인증)",
+  "settings.api.description":
+    "스크립트와 연동에는 필요한 범위만 가진 API 토큰을 사용하세요. MASTER_KEY는 초기 설정용입니다. Bark 방식 URL은 기기 키 자체로 인증합니다.",
+  "settings.api.tokensLink": "API 토큰 관리 →",
   "settings.api.mcp":
-    "MCP 엔드포인트: POST {origin}/mcp (Bearer 마스터 키) · 추가 매개변수: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
+    "MCP 엔드포인트: POST {origin}/mcp (Bearer API 토큰) · 추가 매개변수: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
   "quick.placeholder": "무엇을 보낼까요?",
   "quick.more": "추가 옵션",
   "quick.target": "보낼 대상",
   "quick.thisDevice": "이 기기",
-  "quick.noTarget": "'수신함' 탭에서 알림을 켜면 이 기기로 보낼 수 있고, 관리 대시보드에 마스터 키를 입력하면 다른 기기로도 보낼 수 있습니다.",
+  "quick.noTarget": "'수신함' 탭에서 알림을 켜면 이 기기로 보낼 수 있고, 관리 대시보드에 로그인하면 다른 기기로도 보낼 수 있습니다.",
 
   "me.device": "이 기기",
   "me.notSubscribed": "이 기기에서 아직 알림이 켜져 있지 않습니다. '수신함' 탭에서 켜세요.",
@@ -191,6 +190,7 @@ export const ko = {
   "admin.nav.logs": "전송 기록",
   "admin.nav.scheduled": "예약 전송",
   "admin.nav.console": "전송 콘솔",
+  "admin.nav.tokens": "API 토큰",
   "admin.nav.settings": "설정",
   "admin.overview.devices": "기기",
   "admin.overview.disabled": "승인 대기 / 비활성화",
@@ -213,6 +213,31 @@ export const ko = {
   "admin.scheduled.status.sent": "전송됨",
   "admin.scheduled.status.failed": "실패",
   "admin.scheduled.status.canceled": "취소됨",
+
+  "tokens.description":
+    "스크립트, CI, MCP 클라이언트용 토큰입니다. Authorization: Bearer <토큰> 으로 전달하고, 각 토큰에는 필요한 범위만 부여하세요.",
+  "tokens.new": "새 토큰",
+  "tokens.name": "이름",
+  "tokens.namePlaceholder": "예: 백업 스크립트",
+  "tokens.scopes": "범위",
+  "tokens.scope.send": "전송",
+  "tokens.scope.sendHint": "알림 전송 및 예약 (/api/send, /api/schedule, device_keys를 쓰는 Bark /push, MCP 전송 도구).",
+  "tokens.scope.read": "읽기",
+  "tokens.scope.readHint": "기기, 메시지, 로그, 예약 푸시, 통계 조회.",
+  "tokens.scope.admin": "관리",
+  "tokens.scope.adminHint": "기기 변경·삭제와 토큰 관리를 포함한 모든 권한.",
+  "tokens.create": "토큰 만들기",
+  "tokens.createFailed": "토큰을 만들지 못했습니다",
+  "tokens.created": "토큰 '{name}'을(를) 만들었습니다",
+  "tokens.onceWarning": "지금 복사하세요. 이 토큰은 다시 볼 수 없습니다.",
+  "tokens.done": "완료",
+  "tokens.empty": "아직 토큰이 없습니다.",
+  "tokens.revoked": "폐기됨",
+  "tokens.createdAt": "{date} 생성",
+  "tokens.lastUsed": "마지막 사용 {time}",
+  "tokens.neverUsed": "사용한 적 없음",
+  "tokens.revoke": "폐기",
+  "tokens.confirmRevoke": "'{name}'을(를) 폐기할까요? 이 토큰을 쓰는 곳은 즉시 작동을 멈춥니다.",
 
   "crypto.keyLength": "암호화 키는 16자 또는 32자여야 합니다",
   "crypto.ivLength": "IV는 16바이트여야 합니다",

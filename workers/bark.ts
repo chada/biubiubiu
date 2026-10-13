@@ -1,4 +1,4 @@
-import { enforceRateLimit, getCredential, requireMasterKey } from './auth';
+import { authenticateBearer, getCredential, hasScope, overSendLimit, recordAuthFailure } from './auth';
 import { deliverMessage } from './deliver';
 import { normalizeMessage } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
@@ -120,6 +120,14 @@ export function barkEnvelope(
   );
 }
 
+const RATE_LIMITED = () => barkEnvelope(429, 'rate limit exceeded', undefined, 429);
+
+/** 404 for an unknown (or disabled) device key; repeated misses from one IP become 429. */
+async function deviceNotFound(env: Env, request: Request): Promise<Response> {
+  if (await recordAuthFailure(env, request)) return RATE_LIMITED();
+  return barkEnvelope(404, 'device not found', undefined, 404);
+}
+
 /** Handles Bark-compatible GET/POST /:key/... and POST /push. Returns null when the path is not a push request. */
 export async function handleBarkRequest(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
@@ -136,24 +144,31 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
       params.device_keys && params.device_keys.length > 0 ? params.device_keys : undefined;
     const singleKey = params.device_key && params.device_key !== '' ? params.device_key : undefined;
 
-    let credential: string;
+    let rateKey: string;
     let target: SendTarget;
     if (deviceKeys) {
-      const authError = await requireMasterKey(request, env);
-      if (authError) return barkEnvelope(401, 'device_keys requires the master key', undefined, 401);
-      credential = getCredential(request) || 'master';
+      // Bark routes take a Bearer credential only; the admin session cookie is for /api/*.
+      const credential = getCredential(request);
+      const principal = credential ? await authenticateBearer(credential, env) : null;
+      if (!principal) {
+        if (credential && (await recordAuthFailure(env, request))) return RATE_LIMITED();
+        return barkEnvelope(401, 'device_keys requires an API token with the send scope', undefined, 401);
+      }
+      if (!hasScope(principal, 'send')) {
+        return barkEnvelope(403, 'device_keys requires an API token with the send scope', undefined, 403);
+      }
+      rateKey = principal.rateKey;
       target = { deviceKeys };
     } else if (singleKey) {
       const device = await getDeviceByKey(env.DB, singleKey);
-      if (!device || device.disabled) return barkEnvelope(404, 'device not found', undefined, 404);
-      credential = singleKey;
+      if (!device || device.disabled) return deviceNotFound(env, request);
+      rateKey = `device:${singleKey}`;
       target = { deviceKeys: [singleKey] };
     } else {
       return barkEnvelope(400, 'missing device_key or device_keys', undefined, 400);
     }
 
-    const limited = await enforceRateLimit(env, credential);
-    if (limited) return barkEnvelope(429, 'rate limit exceeded', undefined, 429);
+    if (await overSendLimit(env, rateKey)) return RATE_LIMITED();
 
     const input = barkMessage(params, path);
     const result = await deliverMessage(env, input, target);
@@ -162,10 +177,9 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
 
   const deviceKey = path.deviceKey!;
   const device = await getDeviceByKey(env.DB, deviceKey);
-  if (!device || device.disabled) return barkEnvelope(404, 'device not found', undefined, 404);
+  if (!device || device.disabled) return deviceNotFound(env, request);
 
-  const limited = await enforceRateLimit(env, deviceKey);
-  if (limited) return barkEnvelope(429, 'rate limit exceeded', undefined, 429);
+  if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
 
   const input = barkMessage(params, path);
   const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });

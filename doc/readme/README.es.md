@@ -37,9 +37,9 @@ pestaña Perfil. El panel de administración está en `/admin`. ¿Listo para pro
 # GET rápido: /:deviceKey/:body o /:deviceKey/:title/:body
 curl "https://push.example.com/<deviceKey>/Build%20terminado/Todos%20los%20tests%20OK"
 
-# JSON, a todos los dispositivos (clave maestra)
+# JSON, a todos los dispositivos (token de API con permiso send)
 curl -X POST https://push.example.com/api/send \
-  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 ```
 

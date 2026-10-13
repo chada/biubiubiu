@@ -46,9 +46,9 @@ Ready to go live? See [Deployment](doc/deployment.md).
 # Quick GET: /:deviceKey/:body or /:deviceKey/:title/:body
 curl "https://push.example.com/<deviceKey>/Build%20finished/All%20tests%20passed"
 
-# JSON, to every device (master key)
+# JSON, to every device (an API token with the send scope)
 curl -X POST https://push.example.com/api/send \
-  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 ```
 

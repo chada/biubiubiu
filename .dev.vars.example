@@ -2,7 +2,8 @@
 # or copy this file to .dev.vars and fill it in by hand.
 # In production set these with `npx wrangler secret put <NAME>`.
 
-# Master key for the admin UI, JSON API and MCP endpoint.
+# Bootstrap admin key: signs in to the admin dashboard, where you create scoped
+# API tokens for scripts and MCP clients. Rotating it signs out every admin browser.
 MASTER_KEY=change-me
 
 # VAPID key pair. `npm run setup` generates one. VAPID_PUBLIC_KEY is the base64url
@@ -15,5 +16,9 @@ VAPID_PRIVATE_KEY=
 # ADMIN_CONTACT=mailto:you@example.com
 
 # Optional: "true" lets new devices receive pushes without approval. By default only
-# the first device, and devices subscribed with the master key, are approved.
+# the first device, and devices subscribed by a signed-in admin, are approved.
 # OPEN_REGISTRATION=true
+
+# Optional: comma-separated origins allowed to call /api/send, /api/schedule and
+# /api/vapid-key from a browser. Unset means any origin.
+# CORS_ORIGINS=https://example.com,https://app.example.com

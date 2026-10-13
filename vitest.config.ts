@@ -15,6 +15,12 @@ export default defineConfig({
             VAPID_PUBLIC_KEY: FIXTURES.vapidPublicKey,
             VAPID_PRIVATE_KEY: FIXTURES.vapidPrivateKey,
           },
+          // The real limiters (from wrangler.jsonc) with limits no suite reaches; the 429
+          // paths are tested with an injected fake limiter.
+          ratelimits: {
+            AUTH_LIMITER: { namespace_id: "4101", simple: { limit: 100_000, period: 60 } },
+            SEND_LIMITER: { namespace_id: "4102", simple: { limit: 100_000, period: 60 } },
+          },
         },
       };
     }),

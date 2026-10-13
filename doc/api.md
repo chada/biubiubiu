@@ -5,6 +5,8 @@
 All examples use `https://push.example.com`; replace it with your own domain.
 
 - [Authentication](#authentication)
+- [Rate limits](#rate-limits)
+- [CORS](#cors)
 - [Bark-compatible endpoints](#bark-compatible-endpoints)
 - [JSON API](#json-api)
 - [MCP](#mcp)
@@ -14,14 +16,90 @@ All examples use `https://push.example.com`; replace it with your own domain.
 
 | Credential | Where it comes from | Used for |
 | --- | --- | --- |
-| **Master key** | `MASTER_KEY` Worker secret | Sending to all/group/devices, device management, message center, MCP |
+| **API token** | Created in the admin dashboard (**API tokens**) or with `POST /api/admin/tokens` | Scripts, CI and MCP clients, limited to the token's scopes |
+| **Master key** | `MASTER_KEY` Worker secret | Bootstrap: signing in to the admin dashboard and creating the first tokens. Accepted everywhere a token is, with full `admin` rights |
+| **Admin session** | `bb_admin` cookie set by `POST /api/admin/session` | The admin dashboard (browser only) |
 | **Device key** | Issued per device at subscribe time (shown on the Me tab and in the admin dashboard) | Sending to that one device (URL path, `/push` with a single `device_key`) |
 | **Device secret** | Issued once to the subscribing browser, stored only as a hash | Re-binding that device to a new push endpoint (`POST /api/subscribe`); the device's own inbox (`/api/me/*`, `Authorization: Device <secret>`) |
 
 The device key is send-only: it cannot be used to re-register or take over a device.
 
-Pass the master key as `Authorization: Bearer <MASTER_KEY>` or `X-API-Key`.
-Requests are rate limited to 60/minute per credential.
+Pass an API token (or the master key) as `Authorization: Bearer <token>` or
+`X-API-Key: <token>`. Give scripts and integrations a token with only the scopes
+they need, and keep `MASTER_KEY` for bootstrap: anyone holding it controls everything.
+
+### API tokens and scopes
+
+A token looks like `bb_` followed by 43 base64url characters. The server stores
+only its SHA-256 hash, so the plain token is shown once, when it is created.
+`last_used_at` is updated at most once a minute per token.
+
+| Scope | Allows |
+| --- | --- |
+| `send` | `POST /api/send`, `POST /api/schedule`, Bark `POST /push` with `device_keys`, MCP `send_notification` / `schedule_notification` |
+| `read` | `GET` on messages, devices, logs, scheduled pushes and stats; MCP `list_devices`, `list_messages`, `list_scheduled` |
+| `admin` | Everything: the two scopes above, device changes and deletes, message changes, canceling scheduled pushes, approving devices at subscribe time, and token management |
+
+A credential without the needed scope gets `403`; a missing or invalid one gets `401`.
+
+```bash
+# Create a send-only token (the response is the only time you see it)
+curl -X POST https://push.example.com/api/admin/tokens \
+  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -d '{"name":"ci","scopes":["send"]}'
+# → {"success":true,"token":"bb_…","apiToken":{"id":"…","name":"ci","scopes":["send"],…}}
+```
+
+| Endpoint (scope `admin`) | Description |
+| --- | --- |
+| `GET /api/admin/tokens` | List tokens: `id`, `name`, `scopes`, `createdAt`, `lastUsedAt`, `revokedAt` (never the token or its hash) |
+| `POST /api/admin/tokens` | `{"name": "…", "scopes": ["send", "read", "admin"]}`; returns the plain `token` once |
+| `DELETE /api/admin/tokens/:id` | Revoke a token; it stops working immediately |
+
+### Admin session
+
+The admin dashboard does not keep the master key in the browser. It exchanges
+the key for an `HttpOnly; Secure; SameSite=Strict` cookie that lasts 12 hours.
+
+| Endpoint | Description |
+| --- | --- |
+| `POST /api/admin/session` | `{"masterKey": "…"}`; sets the `bb_admin` cookie |
+| `GET /api/admin/session` | `{"authenticated": true \| false}` |
+| `DELETE /api/admin/session` | Sign out (clears the cookie) |
+
+- The cookie is stateless: an expiry time plus an HMAC keyed by a value derived
+  from `MASTER_KEY`. Rotating `MASTER_KEY` signs out every browser.
+- It grants `admin` on `/api/*`, but never on the device API (`/api/me/*`),
+  Bark routes or MCP.
+- For cookie-authenticated `POST`/`PATCH`/`DELETE` requests, the `Origin`
+  header must match the server's origin (or, without `Origin`,
+  `Sec-Fetch-Site` must be `same-origin`); otherwise the request gets `403`.
+  Bearer requests are not affected.
+
+## Rate limits
+
+Both limits use the Workers Rate Limiting binding (see [Deployment](deployment.md#rate-limiting)).
+
+- **Sending:** 60 requests per minute (`RATE_LIMIT_PER_MINUTE`) per credential
+  (token, master key or admin session) on `/api/send`, `/api/schedule`, Bark
+  `/push` with `device_keys` and the MCP send tools, and per device key on the
+  Bark device routes. Over the limit: `429`.
+- **Failed authentication:** 10 per minute per client IP. A bad master key,
+  token, session cookie or device secret, a Bark request for an unknown device
+  key, and a subscribe that carries an invalid credential all count; successful
+  and credential-less requests do not. Over the limit: `429`.
+
+Cloudflare applies these limits per location and they are eventually
+consistent, so treat them as abuse protection, not exact quotas.
+
+## CORS
+
+Only the endpoints meant for third-party callers send CORS headers:
+`POST /api/send`, `POST /api/schedule` and `GET /api/vapid-key` (with preflight).
+They allow any origin (`*`, no credentials) unless `CORS_ORIGINS` is set to a
+comma-separated allow-list. Admin, device, session and token endpoints send no
+CORS headers, so other origins cannot call them from a browser. Bark routes
+send none either.
 
 ## Bark-compatible endpoints
 
@@ -37,7 +115,7 @@ curl -X POST "https://push.example.com/<deviceKey>" \
   -H "Content-Type: application/json" \
   -d '{"title":"Title","body":"Body"}'
 
-# JSON endpoint (device_keys requires the master key)
+# JSON endpoint (device_keys requires a token with the send scope)
 curl -X POST "https://push.example.com/push" \
   -H "Content-Type: application/json" \
   -d '{"device_key":"<deviceKey>","title":"Title","body":"Body"}'
@@ -57,12 +135,12 @@ other Web Push limitations.
 
 ## JSON API
 
-Master key required.
+Every endpoint below needs an API token (or the admin session) with the listed scope.
 
 ```bash
 # Send to every device
 curl -X POST https://push.example.com/api/send \
-  -H "Authorization: Bearer <MASTER_KEY>" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 
 # Group / device targeting, badge, id-replace, TTL, schedule, encryption
@@ -71,22 +149,24 @@ curl -X POST https://push.example.com/api/send \
 -d '{"ciphertext":"…","iv":"1234567890123456"}'
 ```
 
-| Endpoint | Description |
-| --- | --- |
-| `POST /api/send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
-| `POST /api/schedule` | Same payload, `scheduledAt` required |
-| `GET /api/scheduled` · `DELETE /api/scheduled/:id` | List / cancel scheduled pushes |
-| `GET /api/devices` · `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | Device management (`name`, `group`, `mutedGroups`, `tags`, `disabled`) |
-| `GET /api/messages` (`?group=&limit=&before=`) | Message center list + unread count |
-| `GET /api/messages/:id` · `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | Message actions |
-| `GET /api/logs` | Recent delivery logs (message × device) |
-| `GET /api/admin/stats` | Device totals and delivery counts for the last 24 hours |
-| `GET /api/vapid-key` · `POST /api/subscribe` | Public: VAPID key and device registration |
+| Endpoint | Scope | Description |
+| --- | --- | --- |
+| `POST /api/send` | `send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
+| `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
+| `GET /api/scheduled` · `DELETE /api/scheduled/:id` | `read` · `admin` | List / cancel scheduled pushes |
+| `GET /api/devices` | `read` | List devices |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `group`, `mutedGroups`, `tags`, `disabled`) |
+| `GET /api/messages` (`?group=&limit=&before=`) · `GET /api/messages/:id` | `read` | Message center list + unread count, message detail |
+| `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
+| `GET /api/logs` | `read` | Recent delivery logs (message × device) |
+| `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
+| `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
 
 ### Device API
 
 A subscribed device reads its own inbox with `Authorization: Device <deviceSecret>`.
-The master key is not accepted here, and the device secret is not accepted anywhere else.
+Tokens, the master key and the admin session cookie are not accepted here, and the
+device secret is not accepted anywhere else.
 
 | Endpoint | Description |
 | --- | --- |
@@ -150,27 +230,34 @@ Response:
   and existing devices that don't have one yet). Store it; it is not shown again.
 - `pending: true` means the device is disabled until it is approved
   (`PATCH /api/devices/:id` with `{"disabled": false}`, or the admin dashboard).
-  A new device is approved immediately when the request carries a valid master
-  key (`Authorization: Bearer <MASTER_KEY>`), when it is the first device on the
-  server, or when `OPEN_REGISTRATION=true`. An invalid master key is not an
-  error; the device is simply pending. Re-subscribing keeps the current state.
+  A new device is approved immediately when the request carries an `admin`
+  credential (the master key, an `admin` token, or the admin session cookie of a
+  browser signed in to the dashboard), when it is the first device on the
+  server, or when `OPEN_REGISTRATION=true`. An invalid credential is not an
+  error; the device is simply pending, but the attempt counts as a failed
+  authentication (see [Rate limits](#rate-limits)). Re-subscribing keeps the
+  current state.
 
 ## MCP
 
 AI agents can use biubiubiu as an MCP server over Streamable HTTP.
 
+Authenticate with an API token (or the master key). Each tool checks the
+token's scope and returns an MCP error result (`isError: true`, `missing scope: …`)
+when it is missing.
+
 ```bash
 curl -X POST https://push.example.com/mcp \
-  -H "Authorization: Bearer <MASTER_KEY>" \
+  -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Tools: `send_notification`, `schedule_notification`, `list_scheduled`,
-`list_devices`, `list_messages`. `send_notification` and
-`schedule_notification` count toward the same 60/minute rate limit as the
-HTTP API.
+Tools: `send_notification`, `schedule_notification` (scope `send`) and
+`list_scheduled`, `list_devices`, `list_messages` (scope `read`).
+`send_notification` and `schedule_notification` count toward the same
+60/minute send limit as the HTTP API.
 
 ## End-to-end encryption
 

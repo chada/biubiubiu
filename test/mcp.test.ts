@@ -1,24 +1,61 @@
 import { env, createExecutionContext } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../workers/app";
-import { RATE_LIMIT_PER_MINUTE } from "../workers/auth";
 import type { Env } from "../workers/types";
 import { sha256Hex } from "../workers/util";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
 
-function mcpCall(body: unknown, withAuth = true): Promise<Response> {
+/** Calls /mcp with `credential` as the Bearer (the master key by default; "" for none). */
+function mcpCall(body: unknown, credential = MASTER_KEY, envOverrides: Partial<Env> = {}): Promise<Response> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
   };
-  if (withAuth) headers.Authorization = `Bearer ${MASTER_KEY}`;
+  if (credential) headers.Authorization = `Bearer ${credential}`;
   const ctx = createExecutionContext();
   const request = new Request("https://pwa.test/mcp", {
     method: "POST",
     headers,
     body: JSON.stringify(body),
   });
-  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], env as unknown as Env, ctx);
+  const testEnv = { ...(env as unknown as Env), ...envOverrides };
+  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], testEnv, ctx);
+}
+
+type ToolResult = { result?: { content?: Array<{ text?: string }>; isError?: boolean } };
+
+function toolCall(name: string, args: Record<string, unknown>, credential?: string, envOverrides?: Partial<Env>) {
+  return mcpCall({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } }, credential, envOverrides);
+}
+
+async function createToken(scopes: string[]): Promise<string> {
+  const res = await worker.fetch(
+    new Request("https://pwa.test/api/admin/tokens", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${MASTER_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: `mcp ${scopes.join("+")}`, scopes }),
+    }) as unknown as Parameters<typeof worker.fetch>[0],
+    env as unknown as Env,
+    createExecutionContext()
+  );
+  return ((await res.json()) as { token: string }).token;
+}
+
+async function registerDevice(): Promise<void> {
+  const subscribeRequest = new Request("https://pwa.test/api/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      endpoint: "https://push.example.com/mcp-device",
+      keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth },
+      userId: "mcp-user",
+    }),
+  });
+  await worker.fetch(
+    subscribeRequest as unknown as Parameters<typeof worker.fetch>[0],
+    env as unknown as Env,
+    createExecutionContext()
+  );
 }
 
 const realFetch = globalThis.fetch;
@@ -36,15 +73,17 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  for (const table of ["devices", "messages", "push_logs", "scheduled", "rate_limits"]) {
+  for (const table of ["devices", "messages", "push_logs", "scheduled", "api_tokens"]) {
     await env.DB.prepare(`DELETE FROM ${table}`).run();
   }
 });
 
 describe("mcp endpoint", () => {
-  it("requires the master key", async () => {
-    const res = await mcpCall({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, false);
-    expect(res.status).toBe(401);
+  it("requires a master key or API token", async () => {
+    const missing = await mcpCall({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, "");
+    expect(missing.status).toBe(401);
+    const wrong = await mcpCall({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, "bb_not-a-token");
+    expect(wrong.status).toBe(401);
   });
 
   it("initializes and lists the push tools", async () => {
@@ -73,20 +112,7 @@ describe("mcp endpoint", () => {
 
   it("sends a notification through the send_notification tool", async () => {
     // Register a device; outbound push is mocked to succeed.
-    const subscribeRequest = new Request("https://pwa.test/api/subscribe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        endpoint: "https://push.example.com/mcp-device",
-        keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth },
-        userId: "mcp-user",
-      }),
-    });
-    await worker.fetch(
-      subscribeRequest as unknown as Parameters<typeof worker.fetch>[0],
-      env as unknown as Env,
-      createExecutionContext()
-    );
+    await registerDevice();
 
     const call = await mcpCall({
       jsonrpc: "2.0",
@@ -104,26 +130,66 @@ describe("mcp endpoint", () => {
   });
 });
 
+describe("mcp scopes", () => {
+  it("lets a send-only token send but not list", async () => {
+    await registerDevice();
+    const token = await createToken(["send"]);
+
+    const sent = (await (await toolCall("send_notification", { body: "scoped" }, token)).json()) as ToolResult;
+    expect(sent.result?.isError).toBeFalsy();
+    expect(JSON.parse(sent.result?.content?.[0]?.text ?? "{}").total).toBe(1);
+
+    for (const name of ["list_devices", "list_messages", "list_scheduled"]) {
+      const res = await toolCall(name, {}, token);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as ToolResult;
+      expect(body.result?.isError).toBe(true);
+      expect(body.result?.content?.[0]?.text).toMatch(/missing scope: read/);
+    }
+  });
+
+  it("lets a read-only token list but not send or schedule", async () => {
+    await registerDevice();
+    const token = await createToken(["read"]);
+
+    const list = (await (await toolCall("list_devices", {}, token)).json()) as ToolResult;
+    expect(list.result?.isError).toBeFalsy();
+    expect(JSON.parse(list.result?.content?.[0]?.text ?? "[]")).toHaveLength(1);
+
+    for (const [name, args] of [
+      ["send_notification", { body: "nope" }],
+      ["schedule_notification", { body: "nope", at: String(Date.now() + 60_000) }],
+    ] as const) {
+      const body = (await (await toolCall(name, args, token)).json()) as ToolResult;
+      expect(body.result?.isError).toBe(true);
+      expect(body.result?.content?.[0]?.text).toMatch(/missing scope: send/);
+    }
+    const messages = await env.DB.prepare("SELECT COUNT(*) AS count FROM messages").first<{ count: number }>();
+    expect(messages?.count).toBe(0);
+  });
+});
+
 describe("mcp rate limiting", () => {
   it("rate limits send_notification and schedule_notification", async () => {
-    const hash = await sha256Hex(MASTER_KEY);
-    const window = Math.floor(Date.now() / 60000) * 60000;
-    // Fill the current and next window so a minute rollover cannot flake the test.
-    for (const start of [window, window + 60000]) {
-      await env.DB.prepare("INSERT INTO rate_limits (credential, window_start, count) VALUES (?, ?, ?)")
-        .bind(hash, start, RATE_LIMIT_PER_MINUTE)
-        .run();
-    }
+    const keys: string[] = [];
+    const SEND_LIMITER = {
+      limit: async ({ key }: { key: string }) => {
+        keys.push(key);
+        return { success: false };
+      },
+    };
 
     for (const [name, args] of [
       ["send_notification", { body: "too many" }],
       ["schedule_notification", { body: "too many", at: String(Date.now() + 60_000) }],
     ] as const) {
-      const res = await mcpCall({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name, arguments: args } });
-      const body = (await res.json()) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } };
+      const res = await toolCall(name, args, MASTER_KEY, { SEND_LIMITER });
+      const body = (await res.json()) as ToolResult;
       expect(body.result?.isError).toBe(true);
       expect(body.result?.content?.[0]?.text).toMatch(/rate limit/);
     }
+    // Keyed by the credential's hash, never the credential itself.
+    expect(keys).toEqual(Array(2).fill(`send:${await sha256Hex(MASTER_KEY)}`));
 
     const scheduled = await env.DB.prepare("SELECT COUNT(*) AS count FROM scheduled").first<{ count: number }>();
     expect(scheduled?.count).toBe(0);
