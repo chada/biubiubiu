@@ -81,7 +81,6 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/messages/:id` · `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | Message actions |
 | `GET /api/logs` | Recent delivery logs (message × device) |
 | `GET /api/vapid-key` · `POST /api/subscribe` | Public: VAPID key and device registration |
-| `POST /api/admin/import-legacy` | One-time import of pre-D1 KV subscriptions |
 
 ### Delivery behaviour
 

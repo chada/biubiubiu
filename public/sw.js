@@ -1,18 +1,9 @@
 /* biubiubiu service worker: notifications, badge, id-replace, delete, decryption. */
 
 const DB_NAME = "biubiubiu";
-// Name used before the rename to biubiubiu; read as a fallback until the page
-// has migrated its contents into DB_NAME.
-const LEGACY_DB_NAME = "pwa-push";
 const STORE = "kv";
 
-// Never creates a database: the page owns creation (and the legacy migration).
-async function idbGet(key) {
-  const value = await idbGetFrom(DB_NAME, key);
-  if (value !== undefined) return value;
-  return idbGetFrom(LEGACY_DB_NAME, key);
-}
-
+// Never creates a database: the page owns creation.
 function idbPut(key, value) {
   return new Promise((resolve) => {
     try {
@@ -37,10 +28,10 @@ function idbPut(key, value) {
   });
 }
 
-function idbGetFrom(name, key) {
+function idbGet(key) {
   return new Promise((resolve) => {
     try {
-      const request = indexedDB.open(name);
+      const request = indexedDB.open(DB_NAME);
       // Database doesn't exist yet: abort instead of creating an empty one.
       request.onupgradeneeded = () => request.transaction.abort();
       request.onsuccess = () => {

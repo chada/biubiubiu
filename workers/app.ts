@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { RouterContextProvider, createRequestHandler } from 'react-router';
@@ -16,7 +16,6 @@ import {
   getDeviceByEndpoint,
   getDeviceById,
   getDeviceBySecretHash,
-  getDeviceByUserId,
   getMessage,
   insertScheduled,
   listDevices,
@@ -25,15 +24,15 @@ import {
   listScheduled,
   markAllMessagesRead,
   markMessageRead,
+  rotateDeviceKey,
   updateDeviceFields,
   upsertDevice,
 } from './store';
-import type { DeviceRow, Env, MessageInput, SendTarget } from './types';
+import { normalizeMessage, normalizeTarget } from './message';
+import type { DeviceRow, Env } from './types';
 import {
   credentialsEqual,
   endpointHashId,
-  isTrue,
-  normalizeLevel,
   parseJsonArray,
   parseTime,
   randomDeviceKey,
@@ -74,47 +73,35 @@ function publicDevice(device: DeviceRow) {
   };
 }
 
-interface ParsedSend {
-  input: MessageInput;
-  target: SendTarget;
-  scheduledAt: number | null;
-}
+/** Shared by /api/send and /api/schedule: rate limit, parse, then queue or deliver now. */
+async function handleSendRequest(c: Context<{ Bindings: Env }>, requireSchedule: boolean): Promise<Response> {
+  const credential = getCredential(c.req.raw) || 'master';
+  const limited = await enforceRateLimit(c.env, credential);
+  if (limited) return limited;
 
-function parseSendBody(body: Record<string, unknown>): ParsedSend {
-  const markdown = isTrue(body.markdown);
-  const ttl = toInt(body.ttl);
-  const input: MessageInput = {
-    title: String(body.title ?? '').trim(),
-    subtitle: String(body.subtitle ?? '').trim(),
-    body: String(body.body ?? body.markdown ?? ''),
-    markdown,
-    url: body.url ? String(body.url) : undefined,
-    group: String(body.group ?? 'default').trim() || 'default',
-    icon: body.icon ? String(body.icon) : undefined,
-    image: body.image ? String(body.image) : undefined,
-    level: normalizeLevel(body.level),
-    badge: toInt(body.badge),
-    copy: body.copy ? String(body.copy) : undefined,
-    action: body.action ? String(body.action) : undefined,
-    notifId: body.id !== undefined && body.id !== null && String(body.id) !== '' ? String(body.id) : undefined,
-    isArchive: body.isArchive === undefined ? true : isTrue(body.isArchive),
-    ttl,
-    ciphertext: body.ciphertext ? String(body.ciphertext) : undefined,
-    iv: body.iv !== undefined && body.iv !== null ? String(body.iv) : undefined,
-    delete: isTrue(body.delete),
-  };
+  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
+  const input = normalizeMessage(body);
+  const target = normalizeTarget(body);
+  const scheduledAt = parseTime(body.scheduledAt);
 
-  const target: SendTarget = {};
-  if (Array.isArray(body.deviceKeys) && body.deviceKeys.length > 0) {
-    target.deviceKeys = body.deviceKeys.map((k) => String(k));
-  } else if (body.toGroup) {
-    target.toGroup = String(body.toGroup);
-  } else if (body.userId) {
-    target.userId = String(body.userId);
+  if (requireSchedule && !scheduledAt) return errorResponse(400, 'scheduledAt is required');
+
+  // /api/send queues only future times; /api/schedule queues any time (a past one runs on the next cron).
+  if (scheduledAt && (requireSchedule || scheduledAt > Date.now() + 1000)) {
+    // Reject an oversize encrypted payload now instead of failing at send time.
+    assertPayloadFits(input);
+    const id = crypto.randomUUID();
+    await insertScheduled(c.env.DB, {
+      id,
+      payload: JSON.stringify({ input, target }),
+      scheduled_at: scheduledAt,
+      created_at: Date.now(),
+    });
+    return c.json({ success: true, scheduled: true, id, scheduledAt });
   }
 
-  const scheduledAt = parseTime(body.scheduledAt);
-  return { input, target, scheduledAt };
+  const result = await deliverMessage(c.env, input, target);
+  return c.json({ success: true, ...result });
 }
 
 // ---------------------------------------------------------------- public API
@@ -211,49 +198,9 @@ api.use('/api/*', async (c, next) => {
   return next();
 });
 
-api.post('/api/send', async (c) => {
-  const credential = getCredential(c.req.raw) || 'master';
-  const limited = await enforceRateLimit(c.env, credential);
-  if (limited) return limited;
+api.post('/api/send', (c) => handleSendRequest(c, false));
 
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
-  const { input, target, scheduledAt } = parseSendBody(body);
-
-  if (scheduledAt && scheduledAt > Date.now() + 1000) {
-    // Reject an oversize encrypted payload now instead of failing at send time.
-    assertPayloadFits(input);
-    const id = crypto.randomUUID();
-    await insertScheduled(c.env.DB, {
-      id,
-      payload: JSON.stringify({ input, target }),
-      scheduled_at: scheduledAt,
-      created_at: Date.now(),
-    });
-    return c.json({ success: true, scheduled: true, id, scheduledAt });
-  }
-
-  const result = await deliverMessage(c.env, input, target);
-  return c.json({ success: true, ...result });
-});
-
-api.post('/api/schedule', async (c) => {
-  const credential = getCredential(c.req.raw) || 'master';
-  const limited = await enforceRateLimit(c.env, credential);
-  if (limited) return limited;
-
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}));
-  const { input, target, scheduledAt } = parseSendBody(body);
-  if (!scheduledAt) return errorResponse(400, 'scheduledAt is required');
-  assertPayloadFits(input);
-  const id = crypto.randomUUID();
-  await insertScheduled(c.env.DB, {
-    id,
-    payload: JSON.stringify({ input, target }),
-    scheduled_at: scheduledAt,
-    created_at: Date.now(),
-  });
-  return c.json({ success: true, scheduled: true, id, scheduledAt });
-});
+api.post('/api/schedule', (c) => handleSendRequest(c, true));
 
 api.get('/api/scheduled', async (c) => {
   const rows = await listScheduled(c.env.DB, toInt(c.req.query('limit')) ?? 100);
@@ -280,12 +227,6 @@ api.delete('/api/scheduled/:id', async (c) => {
 api.get('/api/devices', async (c) => {
   const devices = await listDevices(c.env.DB);
   return c.json({ success: true, count: devices.length, devices: devices.map(publicDevice) });
-});
-
-// Legacy alias used by the old send page.
-api.get('/api/subscriptions', async (c) => {
-  const devices = await listDevices(c.env.DB);
-  return c.json({ success: true, count: devices.length, subscriptions: devices.map(publicDevice) });
 });
 
 api.patch('/api/devices/:id', async (c) => {
@@ -322,9 +263,7 @@ api.post('/api/devices/:id/rotate-key', async (c) => {
   const device = await getDeviceById(c.env.DB, c.req.param('id'));
   if (!device) return errorResponse(404, 'Device not found');
   const deviceKey = randomDeviceKey();
-  await c.env.DB.prepare('UPDATE devices SET device_key = ?, updated_at = ? WHERE id = ?')
-    .bind(deviceKey, Date.now(), device.id)
-    .run();
+  await rotateDeviceKey(c.env.DB, device.id, deviceKey);
   return c.json({ success: true, deviceKey });
 });
 
@@ -364,57 +303,6 @@ api.delete('/api/messages/:id', async (c) => {
 api.get('/api/logs', async (c) => {
   const logs = await listPushLogs(c.env.DB, toInt(c.req.query('limit')) ?? 100);
   return c.json({ success: true, logs });
-});
-
-// One-time import of pre-D1 subscriptions from KV (legacy).
-api.post('/api/admin/import-legacy', async (c) => {
-  if (!c.env.SUBSCRIPTIONS) return errorResponse(400, 'KV binding not configured');
-  const list = await c.env.SUBSCRIPTIONS.list();
-  let imported = 0;
-  let skipped = 0;
-  for (const key of list.keys) {
-    const raw = await c.env.SUBSCRIPTIONS.get(key.name);
-    if (!raw) continue;
-    const sub = safeJson<{
-      endpoint?: string;
-      keys?: { p256dh?: string; auth?: string };
-      userId?: string;
-      group?: string;
-      tags?: string[];
-    }>(raw, {});
-    if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {
-      skipped++;
-      continue;
-    }
-    let existing = await getDeviceByEndpoint(c.env.DB, sub.endpoint);
-    if (!existing && sub.userId) existing = await getDeviceByUserId(c.env.DB, sub.userId);
-    if (existing) {
-      skipped++;
-      continue;
-    }
-    const now = Date.now();
-    const group = sub.group || 'default';
-    await upsertDevice(c.env.DB, {
-      id: await endpointHashId(sub.endpoint),
-      device_key: randomDeviceKey(),
-      name: '',
-      endpoint: sub.endpoint,
-      p256dh: sub.keys.p256dh,
-      auth: sub.keys.auth,
-      group_name: group,
-      tags: JSON.stringify(sub.tags && sub.tags.length > 0 ? sub.tags : [group]),
-      muted_groups: '[]',
-      user_id: sub.userId ?? null,
-      platform: '',
-      disabled: 0,
-      created_at: now,
-      updated_at: now,
-      last_seen_at: null,
-      secret_hash: null,
-    });
-    imported++;
-  }
-  return c.json({ success: true, imported, skipped, total: list.keys.length });
 });
 
 // ---------------------------------------------------------------- react router

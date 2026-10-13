@@ -1,8 +1,8 @@
 import { enforceRateLimit, getCredential, requireMasterKey } from './auth';
 import { deliverMessage } from './deliver';
+import { normalizeMessage } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
 import { getDeviceByKey } from './store';
-import { isTrue, normalizeLevel, toInt } from './util';
 
 export interface BarkPathInfo {
   kind: 'device' | 'push';
@@ -95,31 +95,14 @@ async function collectParams(request: Request, url: URL): Promise<RawParams> {
   return params;
 }
 
-export function normalizeBarkInput(params: RawParams, path: BarkPathInfo): MessageInput {
-  const markdownRaw = params.markdown;
-  const title = path.pathTitle ?? params.title ?? '';
-  const subtitle = path.pathSubtitle ?? params.subtitle ?? '';
-  const body = markdownRaw !== undefined ? markdownRaw : (path.pathBody ?? params.body ?? '');
-  return {
-    title: title.trim(),
-    subtitle: subtitle.trim(),
-    body,
-    markdown: markdownRaw !== undefined,
-    url: params.url || undefined,
-    group: (params.group || 'default').trim() || 'default',
-    icon: params.icon || undefined,
-    image: params.image || undefined,
-    level: normalizeLevel(params.level),
-    badge: toInt(params.badge),
-    copy: params.copy || undefined,
-    action: params.action || undefined,
-    notifId: params.id !== undefined && params.id !== '' ? params.id : undefined,
-    isArchive: params.isArchive === undefined ? true : isTrue(params.isArchive),
-    ttl: toInt(params.ttl),
-    ciphertext: params.ciphertext || undefined,
-    iv: params.iv ?? undefined,
-    delete: isTrue(params.delete),
-  };
+/** Bark path segments (title/subtitle/body) override the same params; a `markdown` param still replaces the body. */
+function barkMessage(params: RawParams, path: BarkPathInfo): MessageInput {
+  return normalizeMessage({
+    ...params,
+    title: path.pathTitle ?? params.title,
+    subtitle: path.pathSubtitle ?? params.subtitle,
+    body: path.pathBody ?? params.body,
+  });
 }
 
 export function barkEnvelope(
@@ -169,7 +152,7 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
     const limited = await enforceRateLimit(env, credential);
     if (limited) return barkEnvelope(429, 'rate limit exceeded', undefined, 429);
 
-    const input = normalizeBarkInput(params, path);
+    const input = barkMessage(params, path);
     const result = await deliverMessage(env, input, target);
     return barkEnvelope(200, 'success', result);
   }
@@ -181,7 +164,7 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
   const limited = await enforceRateLimit(env, deviceKey);
   if (limited) return barkEnvelope(429, 'rate limit exceeded', undefined, 429);
 
-  const input = normalizeBarkInput(params, path);
+  const input = barkMessage(params, path);
   const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });
   return barkEnvelope(200, 'success', result);
 }

@@ -17,11 +17,5 @@
 			"database_id": "",
 			"migrations_dir": "migrations"
 		}
-	],
-	"kv_namespaces": [
-		{
-			"binding": "SUBSCRIPTIONS",
-			"id": "66cbc612842d43c1a620702a4a4e0292"
-		}
 	]
 }

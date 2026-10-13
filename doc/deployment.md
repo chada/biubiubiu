@@ -22,7 +22,7 @@ npm test             # vitest (Workers runtime + local D1)
 | `MASTER_KEY` | yes | Admin credential for the web app, JSON API and MCP |
 | `VAPID_PUBLIC_KEY` | yes | VAPID public key (base64url uncompressed P-256 point) |
 | `VAPID_PRIVATE_KEY` | yes | VAPID private key: base64url raw key or a JWK JSON string |
-| `ADMIN_CONTACT` | no | Contact sent to push services, e.g. `mailto:you@example.com` |
+| `ADMIN_CONTACT` | recommended | Contact sent to push services, e.g. `mailto:you@example.com` (defaults to `mailto:admin@example.com`) |
 | `OPEN_REGISTRATION` | no | `true` approves every new device automatically (see below) |
 
 Generate a master key and VAPID key pair:
@@ -80,10 +80,6 @@ A device is approved immediately when:
 
    When upgrading an existing deployment, run the migrations before deploying
    the new code (migration `0002` adds the device secret column).
-
-The `SUBSCRIPTIONS` KV binding only exists for importing subscriptions from
-older pre-D1 versions (`POST /api/admin/import-legacy`); new deployments can
-remove it from `wrangler.jsonc`.
 
 ## Cron triggers
 

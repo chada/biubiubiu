@@ -1,7 +1,5 @@
 import type { MessageLevel } from './types';
 
-export const nowMs = () => Date.now();
-
 /**
  * Id for a new device row, derived from its push endpoint. Rows created before this
  * scheme keep their old (truncated base64) ids; lookups go by endpoint, not by id.

@@ -1,7 +1,5 @@
 export interface Env {
   DB: D1Database;
-  /** Legacy KV store, kept for the one-time import of pre-D1 subscriptions. */
-  SUBSCRIPTIONS?: KVNamespace;
   VAPID_PUBLIC_KEY: string;
   VAPID_PRIVATE_KEY: string;
   MASTER_KEY: string;
@@ -143,24 +141,3 @@ export interface DeliveryResult {
   skipped: number;
   total: number;
 }
-
-export const RESERVED_FIRST_SEGMENTS = new Set([
-  '',
-  'api',
-  'mcp',
-  'messages',
-  'send',
-  'devices',
-  'settings',
-  'activity',
-  'alerts',
-  'push',
-  'assets',
-  'favicon.ico',
-  'icon-192.svg',
-  'icon-512.svg',
-  'manifest.json',
-  'sw.js',
-  'apple-touch-icon.png',
-  'robots.txt',
-]);

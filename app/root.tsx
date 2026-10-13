@@ -11,19 +11,12 @@ import {
 import { Nav } from "./components/nav";
 import { DEFAULT_LOCALE, I18nProvider, LOCALE_TAGS, resolveLocale, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/root";
+// Self-hosted Inter (weight + optical size axes, upright and italic).
+import "@fontsource-variable/inter/opsz.css";
+import "@fontsource-variable/inter/opsz-italic.css";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
-  { rel: "preconnect", href: "https://fonts.googleapis.com" },
-  {
-    rel: "preconnect",
-    href: "https://fonts.gstatic.com",
-    crossOrigin: "anonymous",
-  },
-  {
-    rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
-  },
   { rel: "manifest", href: "/manifest.json" },
   { rel: "icon", href: "/icon-192.svg", type: "image/svg+xml" },
   { rel: "apple-touch-icon", href: "/icon-192.svg" },

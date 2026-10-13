@@ -35,13 +35,6 @@ export async function countDevices(db: D1Database): Promise<number> {
   return row?.count ?? 0;
 }
 
-export function getDeviceByUserId(db: D1Database, userId: string): Promise<DeviceRow | null> {
-  return db
-    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE user_id = ? ORDER BY updated_at DESC`)
-    .bind(userId)
-    .first<DeviceRow>();
-}
-
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
@@ -141,6 +134,13 @@ export async function updateDeviceFields(
   sets.push('updated_at = ?');
   values.push(Date.now(), id);
   await db.prepare(`UPDATE devices SET ${sets.join(', ')} WHERE id = ?`).bind(...values).run();
+}
+
+export async function rotateDeviceKey(db: D1Database, id: string, deviceKey: string): Promise<void> {
+  await db
+    .prepare('UPDATE devices SET device_key = ?, updated_at = ? WHERE id = ?')
+    .bind(deviceKey, Date.now(), id)
+    .run();
 }
 
 export async function deleteDevice(db: D1Database, id: string): Promise<void> {

@@ -3,9 +3,10 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { enforceRateLimit, getCredential, requireMasterKey } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
+import { normalizeMessage, normalizeTarget } from './message';
 import { insertScheduled, listDevices, listMessages, listScheduled } from './store';
 import type { Env, MessageInput, SendTarget } from './types';
-import { normalizeLevel, parseTime } from './util';
+import { parseTime } from './util';
 
 const levelSchema = z.enum(['active', 'timeSensitive', 'passive', 'critical']);
 
@@ -16,38 +17,14 @@ function textResult(value: unknown, isError = false) {
   };
 }
 
-function buildInput(args: {
-  title?: string;
-  subtitle?: string;
-  body: string;
-  markdown?: boolean;
-  url?: string;
-  group?: string;
-  badge?: number;
-  id?: string;
-  level?: 'active' | 'timeSensitive' | 'passive' | 'critical';
-  ttl?: number;
-}): MessageInput {
-  return {
-    title: args.title ?? '',
-    subtitle: args.subtitle ?? '',
-    body: args.body,
-    markdown: args.markdown ?? false,
-    url: args.url,
-    group: args.group ?? 'default',
-    level: normalizeLevel(args.level),
-    badge: args.badge,
-    notifId: args.id,
-    isArchive: true,
-    ttl: args.ttl,
-  };
+/** MCP arguments map onto the shared normalizer; MCP messages are always archived. */
+function buildInput(args: Record<string, unknown>): MessageInput {
+  return normalizeMessage({ ...args, isArchive: true });
 }
 
+/** MCP uses snake_case target names (device_keys, to_group). */
 function buildTarget(args: { device_keys?: string[]; to_group?: string }): SendTarget {
-  const target: SendTarget = {};
-  if (args.device_keys && args.device_keys.length > 0) target.deviceKeys = args.device_keys;
-  else if (args.to_group) target.toGroup = args.to_group;
-  return target;
+  return normalizeTarget({ deviceKeys: args.device_keys, toGroup: args.to_group });
 }
 
 const RATE_LIMITED = { error: 'rate limit exceeded' };
@@ -108,7 +85,7 @@ function createServer(env: Env, credential: string): McpServer {
       const scheduledAt = parseTime(args.at);
       if (scheduledAt === null) return textResult({ error: 'invalid "at" time' }, true);
       const id = crypto.randomUUID();
-      const input = buildInput({ ...args, body: args.body });
+      const input = buildInput(args);
       try {
         assertPayloadFits(input);
       } catch (err) {
