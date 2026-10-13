@@ -67,6 +67,9 @@ export const es = {
   "home.howDevices": "Listar dispositivos:",
   "home.exampleTitle": "Título",
   "home.exampleBody": "Contenido",
+  "home.pendingTitle": "Pendiente de aprobación",
+  "home.pendingHint":
+    "Este dispositivo está registrado, pero aún no recibirá notificaciones. Apruébalo en la página Dispositivos (requiere la clave maestra) y vuelve a abrir esta página.",
 
   "messages.unread": "{count} sin leer",
   "messages.markAllRead": "Marcar todo como leído",
@@ -110,6 +113,10 @@ export const es = {
   "devices.muted": "Grupos silenciados (separados por comas)",
   "devices.mutedPlaceholder": "p. ej. beta, admin",
   "devices.delete": "Eliminar dispositivo",
+  "devices.approve": "Aprobar",
+  "devices.disable": "Desactivar",
+  "devices.approvedNotice": "Dispositivo aprobado. Ahora recibirá notificaciones.",
+  "devices.disabledNotice": "Dispositivo desactivado. Ya no recibirá notificaciones.",
 
   "send.title": "Enviar push",
   "send.defaultTitle": "Notificación de prueba",

@@ -9,7 +9,7 @@ database. You need Node.js 20+ and a Cloudflare account.
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars
+npm run setup        # writes .dev.vars (master key + VAPID keys) if it doesn't exist
 npx wrangler d1 migrations apply DB --local
 npm run dev          # http://localhost:5173
 npm test             # vitest (Workers runtime + local D1)
@@ -20,24 +20,43 @@ npm test             # vitest (Workers runtime + local D1)
 | Name | Required | Description |
 | --- | --- | --- |
 | `MASTER_KEY` | yes | Admin credential for the web app, JSON API and MCP |
-| `VAPID_PUBLIC_KEY` | yes | VAPID public key (base64url) |
-| `VAPID_PRIVATE_KEY` | yes | VAPID private key (base64url) |
+| `VAPID_PUBLIC_KEY` | yes | VAPID public key (base64url uncompressed P-256 point) |
+| `VAPID_PRIVATE_KEY` | yes | VAPID private key: base64url raw key or a JWK JSON string |
 | `ADMIN_CONTACT` | no | Contact sent to push services, e.g. `mailto:you@example.com` |
+| `OPEN_REGISTRATION` | no | `true` approves every new device automatically (see below) |
 
-Generate a VAPID key pair:
+Generate a master key and VAPID key pair:
 
 ```bash
-npx web-push generate-vapid-keys
+npm run setup
 ```
 
-Locally, put the values in `.dev.vars`. In production, set each one with:
+This writes `.dev.vars` if it doesn't exist yet (an existing file is left
+alone and the new values are printed instead), and prints the
+`npx wrangler secret put` commands for production. Keys from
+`npx web-push generate-vapid-keys` also work: `VAPID_PRIVATE_KEY` may be either
+the base64url private key or a JWK JSON string.
+
+Locally, the values live in `.dev.vars`. In production, set each one with:
 
 ```bash
 npx wrangler secret put MASTER_KEY
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_KEY
 ```
 
 Keep the VAPID keys stable: changing them invalidates every existing
 subscription, and all devices must subscribe again.
+
+## Device approval
+
+Anyone who opens the app can subscribe, so new devices start out **pending**
+(disabled) and receive nothing until you approve them on the **Devices** page.
+A device is approved immediately when:
+
+- it subscribes while the app has your master key saved (Settings), or
+- it is the very first device on the server, or
+- `OPEN_REGISTRATION` is set to `true`.
 
 ## Deploying to Cloudflare
 
@@ -58,6 +77,9 @@ subscription, and all devices must subscribe again.
    npx wrangler d1 migrations apply DB --remote
    npm run deploy
    ```
+
+   When upgrading an existing deployment, run the migrations before deploying
+   the new code (migration `0002` adds the device secret column).
 
 The `SUBSCRIPTIONS` KV binding only exists for importing subscriptions from
 older pre-D1 versions (`POST /api/admin/import-legacy`); new deployments can

@@ -31,7 +31,7 @@ notifications.
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # fill in a master key and VAPID keys
+npm run setup                    # writes .dev.vars with a master key and VAPID keys
 npx wrangler d1 migrations apply DB --local
 npm run dev                      # http://localhost:5173
 ```

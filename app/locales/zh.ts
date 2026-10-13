@@ -66,6 +66,8 @@ export const zh = {
   "home.howDevices": "查看设备列表：",
   "home.exampleTitle": "标题",
   "home.exampleBody": "内容",
+  "home.pendingTitle": "等待审批",
+  "home.pendingHint": "此设备已注册，但暂时不会收到通知。请在“设备”页面批准它（需要主密钥），然后重新打开此页面。",
 
   "messages.unread": "{count} 条未读",
   "messages.markAllRead": "全部已读",
@@ -106,6 +108,10 @@ export const zh = {
   "devices.muted": "静音分组（逗号分隔）",
   "devices.mutedPlaceholder": "如：beta, admin",
   "devices.delete": "删除设备",
+  "devices.approve": "批准",
+  "devices.disable": "停用",
+  "devices.approvedNotice": "设备已批准，现在可以接收通知。",
+  "devices.disabledNotice": "设备已停用，将不再接收通知。",
 
   "send.title": "发送推送",
   "send.defaultTitle": "测试通知",

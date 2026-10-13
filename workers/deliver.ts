@@ -8,6 +8,7 @@ import {
   listDevicesForTarget,
 } from './store';
 import { parseJsonArray, pushTtlSeconds, topicForId, truncate, urgencyForLevel } from './util';
+import { parseVapidPrivateKey, type VapidPrivateJwk } from './vapid';
 
 export interface DeliverOptions {
   fetchImpl?: typeof fetch;
@@ -44,12 +45,12 @@ function buildPayload(input: MessageInput): PushPayload {
 
 async function sendToDevice(
   env: Env,
+  privateJWK: VapidPrivateJwk,
   device: DeviceRow,
   payload: PushPayload,
   input: MessageInput,
   fetchImpl: typeof fetch
 ): Promise<{ ok: boolean; status: number | null; error?: string }> {
-  const privateJWK = JSON.parse(env.VAPID_PRIVATE_KEY);
   const messageOptions: { ttl: number; urgency?: 'very-low' | 'low' | 'normal' | 'high'; topic?: string } = {
     ttl: pushTtlSeconds(input.ttl),
     urgency: urgencyForLevel(input.level),
@@ -105,6 +106,8 @@ export async function deliverMessage(
   options: DeliverOptions = {}
 ): Promise<DeliveryResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  // Parsed once per call; throws VapidKeyError with a readable message when misconfigured.
+  const privateJWK = parseVapidPrivateKey(env.VAPID_PRIVATE_KEY, env.VAPID_PUBLIC_KEY);
   const devices = await listDevicesForTarget(env.DB, target);
   const result: DeliveryResult = { messageId: null, sent: 0, failed: 0, skipped: 0, total: devices.length };
 
@@ -114,7 +117,7 @@ export async function deliverMessage(
     const deletePayload: PushPayload = { type: 'delete', id: input.notifId, title: '', body: '' };
     const deleteInput: MessageInput = { ...input, title: '', body: '', isArchive: false };
     for (const device of devices) {
-      const outcome = await sendToDevice(env, device, deletePayload, deleteInput, fetchImpl);
+      const outcome = await sendToDevice(env, privateJWK, device, deletePayload, deleteInput, fetchImpl);
       if (outcome.ok) result.sent++;
       else result.failed++;
       await insertPushLog(env.DB, {
@@ -183,7 +186,7 @@ export async function deliverMessage(
       continue;
     }
 
-    const outcome = await sendToDevice(env, device, payload, input, fetchImpl);
+    const outcome = await sendToDevice(env, privateJWK, device, payload, input, fetchImpl);
     if (outcome.ok) result.sent++;
     else result.failed++;
 

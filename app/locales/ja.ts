@@ -67,6 +67,9 @@ export const ja = {
   "home.howDevices": "デバイス一覧：",
   "home.exampleTitle": "タイトル",
   "home.exampleBody": "本文",
+  "home.pendingTitle": "承認待ち",
+  "home.pendingHint":
+    "このデバイスは登録されましたが、まだ通知を受け取りません。「デバイス」ページで承認してから（マスターキーが必要）、このページを開き直してください。",
 
   "messages.unread": "未読 {count} 件",
   "messages.markAllRead": "すべて既読にする",
@@ -107,6 +110,10 @@ export const ja = {
   "devices.muted": "ミュートするグループ（カンマ区切り）",
   "devices.mutedPlaceholder": "例：beta, admin",
   "devices.delete": "デバイスを削除",
+  "devices.approve": "承認",
+  "devices.disable": "無効にする",
+  "devices.approvedNotice": "デバイスを承認しました。通知を受け取れるようになりました。",
+  "devices.disabledNotice": "デバイスを無効にしました。今後は通知を受け取りません。",
 
   "send.title": "プッシュ送信",
   "send.defaultTitle": "テスト通知",

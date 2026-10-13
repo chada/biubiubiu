@@ -16,6 +16,9 @@ All examples use `https://push.example.com`; replace it with your own domain.
 | --- | --- | --- |
 | **Master key** | `MASTER_KEY` Worker secret | Sending to all/group/devices, device management, message center, MCP |
 | **Device key** | Issued per device at subscribe time (shown on Home / Devices) | Sending to that one device (URL path, `/push` with a single `device_key`) |
+| **Device secret** | Issued once to the subscribing browser, stored only as a hash | Re-binding that device to a new push endpoint (`POST /api/subscribe`) |
+
+The device key is send-only: it cannot be used to re-register or take over a device.
 
 Pass the master key as `Authorization: Bearer <MASTER_KEY>` or `X-API-Key`.
 Requests are rate limited to 60/minute per credential.
@@ -78,6 +81,41 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/logs` | Recent delivery logs (message × device) |
 | `GET /api/vapid-key` · `POST /api/subscribe` | Public: VAPID key and device registration |
 | `POST /api/admin/import-legacy` | One-time import of pre-D1 KV subscriptions |
+
+### Device registration
+
+`POST /api/subscribe` is public; the web app calls it when you enable
+notifications.
+
+```json
+{
+  "endpoint": "https://…",
+  "keys": { "p256dh": "…", "auth": "…" },
+  "userId": "…", "group": "default", "tags": ["default"], "name": "iPhone", "platform": "…",
+  "deviceSecret": "…"
+}
+```
+
+The server finds an existing device by the exact `endpoint`, or, when the
+browser's endpoint has changed, by `deviceSecret`. `deviceKey` and `userId`
+are never used to match a device (`userId` is stored as metadata only), so
+knowing them is not enough to redirect another device's pushes.
+
+Response:
+
+```json
+{ "success": true, "id": "…", "deviceKey": "…", "group": "default", "userId": "…",
+  "pending": false, "deviceSecret": "…" }
+```
+
+- `deviceSecret` is present only when the server issues a new one (new devices,
+  and existing devices that don't have one yet). Store it; it is not shown again.
+- `pending: true` means the device is disabled until it is approved
+  (`PATCH /api/devices/:id` with `{"disabled": false}`, or the Devices page).
+  A new device is approved immediately when the request carries a valid master
+  key (`Authorization: Bearer <MASTER_KEY>`), when it is the first device on the
+  server, or when `OPEN_REGISTRATION=true`. An invalid master key is not an
+  error; the device is simply pending. Re-subscribing keeps the current state.
 
 ## MCP
 

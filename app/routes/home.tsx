@@ -44,6 +44,7 @@ export default function Home() {
   const [group, setGroup] = useState("default");
   const [subscribedGroup, setSubscribedGroup] = useState("");
   const [deviceKey, setDeviceKey] = useState("");
+  const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState(false);
   const { t } = useI18n();
 
@@ -61,8 +62,11 @@ export default function Home() {
       if (sub) {
         setStatus("subscribed");
         setSubscribedGroup(getStoredGroup());
-        const key = await ensureRegistration(uid);
-        if (key) setDeviceKey(key);
+        const result = await ensureRegistration(uid);
+        if (result) {
+          setDeviceKey(result.deviceKey);
+          setPending(result.pending);
+        }
       }
     })();
   }, []);
@@ -71,8 +75,9 @@ export default function Home() {
     setStatus("subscribing");
     setError("");
     try {
-      const { deviceKey: key } = await subscribeToPush(userId, group);
-      setDeviceKey(key);
+      const result = await subscribeToPush(userId, group);
+      setDeviceKey(result.deviceKey);
+      setPending(result.pending);
       setStatus("subscribed");
       setPermission("granted");
       setSubscribedGroup(group);
@@ -191,7 +196,14 @@ export default function Home() {
             </div>
           )}
 
-          {status === "subscribed" && deviceKey && (
+          {status === "subscribed" && deviceKey && pending && (
+            <div className="rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-3 text-sm text-yellow-700 dark:text-yellow-400 space-y-1">
+              <p className="font-medium">{t("home.pendingTitle")}</p>
+              <p>{t("home.pendingHint")}</p>
+            </div>
+          )}
+
+          {status === "subscribed" && deviceKey && !pending && (
             <div className="rounded-lg border border-green-500/50 bg-green-500/10 p-3 text-sm text-green-700 dark:text-green-400 space-y-3">
               <p className="font-medium">{t("home.subscribed")}</p>
 

@@ -67,6 +67,9 @@ export const en = {
   "home.howDevices": "List devices:",
   "home.exampleTitle": "Title",
   "home.exampleBody": "Body",
+  "home.pendingTitle": "Waiting for approval",
+  "home.pendingHint":
+    "This device is registered but won't receive notifications yet. Approve it on the Devices page (master key required), then reopen this page.",
 
   "messages.unread": "{count} unread",
   "messages.markAllRead": "Mark all read",
@@ -109,6 +112,10 @@ export const en = {
   "devices.muted": "Muted groups (comma separated)",
   "devices.mutedPlaceholder": "e.g. beta, admin",
   "devices.delete": "Delete device",
+  "devices.approve": "Approve",
+  "devices.disable": "Disable",
+  "devices.approvedNotice": "Device approved. It will now receive notifications.",
+  "devices.disabledNotice": "Device disabled. It will no longer receive notifications.",
 
   "send.title": "Send Push",
   "send.defaultTitle": "Test Notification",

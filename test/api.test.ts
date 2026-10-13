@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import worker from "../workers/app";
 import { runCleanup, runDueScheduled } from "../workers/scheduled";
 import type { Env } from "../workers/types";
+import { b64url } from "../workers/util";
+import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
 
 const ORIGIN = "https://pwa.test";
@@ -22,14 +24,19 @@ async function mockedFetch(input: RequestInfo | URL, init?: RequestInit): Promis
   return realFetch(input as RequestInfo, init);
 }
 
-function call(path: string, init: RequestInit = {}): Promise<Response> {
+function call(path: string, init: RequestInit = {}, envOverrides: Partial<Env> = {}): Promise<Response> {
   const ctx = createExecutionContext();
   const request = new Request(`${ORIGIN}${path}`, init);
-  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], env as unknown as Env, ctx);
+  const testEnv = { ...(env as unknown as Env), ...envOverrides };
+  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], testEnv, ctx);
 }
 
-async function jsonCall<T>(path: string, init: RequestInit = {}): Promise<{ status: number; body: T }> {
-  const res = await call(path, init);
+async function jsonCall<T>(
+  path: string,
+  init: RequestInit = {},
+  envOverrides: Partial<Env> = {}
+): Promise<{ status: number; body: T }> {
+  const res = await call(path, init, envOverrides);
   const body = (await res.json().catch(() => ({}))) as T;
   return { status: res.status, body };
 }
@@ -38,24 +45,51 @@ function authHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${MASTER_KEY}`, "Content-Type": "application/json" };
 }
 
+interface SubscribeResult {
+  id: string;
+  deviceKey: string;
+  group: string;
+  pending: boolean;
+  deviceSecret?: string;
+}
+
+/** Subscribes with the master key (approved) unless `anonymous` is set. */
 async function subscribe(
   endpoint: string,
-  options: { userId?: string; group?: string; name?: string } = {}
-): Promise<{ id: string; deviceKey: string; group: string }> {
-  const { status, body } = await jsonCall<{ id: string; deviceKey: string; group: string }>(
+  options: {
+    userId?: string;
+    group?: string;
+    name?: string;
+    deviceKey?: string;
+    deviceSecret?: string;
+    anonymous?: boolean;
+  } = {},
+  envOverrides: Partial<Env> = {}
+): Promise<SubscribeResult> {
+  const { anonymous, ...fields } = options;
+  const headers: Record<string, string> = anonymous
+    ? { "Content-Type": "application/json" }
+    : authHeaders();
+  const { status, body } = await jsonCall<SubscribeResult>(
     "/api/subscribe",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         endpoint,
         keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth },
-        ...options,
+        ...fields,
       }),
-    }
+    },
+    envOverrides
   );
   expect(status).toBe(200);
   return body;
+}
+
+async function deviceCount(): Promise<number> {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM devices").first<{ count: number }>();
+  return row?.count ?? 0;
 }
 
 async function resetDb(): Promise<void> {
@@ -82,10 +116,204 @@ describe("subscription", () => {
     const first = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1", group: "vip" });
     expect(first.deviceKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(first.group).toBe("vip");
+    expect(first.deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    // Re-subscribing with the same userId keeps the device key.
-    const second = await subscribe(`${PUSH_HOST}/device-1b`, { userId: "user-1" });
+    // Re-subscribing the same endpoint keeps the device key and does not reissue the secret.
+    const second = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1" });
+    expect(second.id).toBe(first.id);
     expect(second.deviceKey).toBe(first.deviceKey);
+    expect(second.deviceSecret).toBeUndefined();
+  });
+
+  it("keeps endpoints with a long shared prefix apart", async () => {
+    const prefix = "https://updates.push.services.mozilla.com/wpush/v2/";
+    const a = await subscribe(`${prefix}gAAAAABkTokenForDeviceA`);
+    const b = await subscribe(`${prefix}gAAAAABkTokenForDeviceB`);
+    expect(a.id).not.toBe(b.id);
+    expect(a.deviceKey).not.toBe(b.deviceKey);
+    expect(a.id).toMatch(/^[0-9a-f]{32}$/);
+    expect(await deviceCount()).toBe(2);
+  });
+
+  it("matches legacy rows by endpoint without rewriting their id", async () => {
+    const endpoint = `${PUSH_HOST}/legacy`;
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO devices (id, device_key, endpoint, p256dh, auth, created_at, updated_at)
+       VALUES ('legacyId123', 'legacyDeviceKey1234567', ?, 'p', 'a', ?, ?)`
+    )
+      .bind(endpoint, now, now)
+      .run();
+
+    const res = await subscribe(endpoint, { anonymous: true });
+    expect(res.id).toBe("legacyId123");
+    expect(res.deviceKey).toBe("legacyDeviceKey1234567");
+    expect(res.pending).toBe(false);
+    // Legacy rows have no secret yet; the first re-subscribe issues one.
+    expect(res.deviceSecret).toBeTruthy();
+  });
+
+  it("does not let another device's deviceKey or userId take over a device", async () => {
+    const victim = await subscribe(`${PUSH_HOST}/victim`, { userId: "victim-user" });
+
+    for (const attempt of [{ deviceKey: victim.deviceKey }, { userId: "victim-user" }]) {
+      const attacker = await subscribe(`${PUSH_HOST}/attacker-${Object.keys(attempt)[0]}`, {
+        ...attempt,
+        anonymous: true,
+      });
+      expect(attacker.id).not.toBe(victim.id);
+      expect(attacker.deviceKey).not.toBe(victim.deviceKey);
+      expect(attacker.pending).toBe(true);
+    }
+
+    const row = await env.DB.prepare("SELECT endpoint FROM devices WHERE id = ?")
+      .bind(victim.id)
+      .first<{ endpoint: string }>();
+    expect(row?.endpoint).toBe(`${PUSH_HOST}/victim`);
+  });
+
+  it("rebinds a rotated endpoint only with the correct device secret", async () => {
+    const original = await subscribe(`${PUSH_HOST}/old-endpoint`, { anonymous: true });
+    expect(original.pending).toBe(false); // first device is auto-approved
+
+    const rotated = await subscribe(`${PUSH_HOST}/new-endpoint`, {
+      deviceSecret: original.deviceSecret,
+      anonymous: true,
+    });
+    expect(rotated.id).toBe(original.id);
+    expect(rotated.deviceKey).toBe(original.deviceKey);
+    expect(rotated.pending).toBe(false);
+    expect(rotated.deviceSecret).toBeUndefined();
+    const row = await env.DB.prepare("SELECT endpoint FROM devices WHERE id = ?")
+      .bind(original.id)
+      .first<{ endpoint: string }>();
+    expect(row?.endpoint).toBe(`${PUSH_HOST}/new-endpoint`);
+
+    const wrong = await subscribe(`${PUSH_HOST}/other-endpoint`, {
+      deviceSecret: "not-the-secret",
+      anonymous: true,
+    });
+    expect(wrong.id).not.toBe(original.id);
+    expect(wrong.deviceKey).not.toBe(original.deviceKey);
+    expect(wrong.pending).toBe(true);
+    expect(await deviceCount()).toBe(2);
+  });
+
+  it("never exposes the secret hash", async () => {
+    await subscribe(`${PUSH_HOST}/one`);
+    const res = await call("/api/devices", { headers: authHeaders() });
+    const text = await res.text();
+    expect(text).not.toMatch(/secret/i);
+  });
+});
+
+describe("registration approval", () => {
+  it("auto-approves the first device and leaves later anonymous devices pending", async () => {
+    const first = await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    expect(first.pending).toBe(false);
+
+    const second = await subscribe(`${PUSH_HOST}/second`, { anonymous: true });
+    expect(second.pending).toBe(true);
+
+    // Pending devices do not receive broadcasts or Bark pushes.
+    const { body } = await jsonCall<{ total: number }>("/api/send", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ body: "all" }),
+    });
+    expect(body.total).toBe(1);
+    const bark = await call(`/${second.deviceKey}/hello`);
+    expect(bark.status).toBe(404);
+
+    // Re-subscribing keeps the pending state.
+    const again = await subscribe(`${PUSH_HOST}/second`, { anonymous: true });
+    expect(again.pending).toBe(true);
+
+    // Approving via PATCH enables it.
+    await jsonCall(`/api/devices/${second.id}`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ disabled: false }),
+    });
+    const approved = await subscribe(`${PUSH_HOST}/second`, { anonymous: true });
+    expect(approved.pending).toBe(false);
+  });
+
+  it("approves a subscribe that carries the master key", async () => {
+    await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const withKey = await subscribe(`${PUSH_HOST}/admin`);
+    expect(withKey.pending).toBe(false);
+  });
+
+  it("treats an invalid master key as an anonymous (pending) subscribe", async () => {
+    await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const { status, body } = await jsonCall<SubscribeResult>("/api/subscribe", {
+      method: "POST",
+      headers: { Authorization: "Bearer wrong", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        endpoint: `${PUSH_HOST}/wrong-key`,
+        keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth },
+      }),
+    });
+    expect(status).toBe(200);
+    expect(body.pending).toBe(true);
+  });
+
+  it("approves everyone when OPEN_REGISTRATION is true", async () => {
+    await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const open = await subscribe(`${PUSH_HOST}/open`, { anonymous: true }, { OPEN_REGISTRATION: "true" });
+    expect(open.pending).toBe(false);
+  });
+});
+
+describe("vapid keys", () => {
+  async function generatePair(): Promise<{ jwk: JsonWebKey; rawPrivate: string; rawPublic: string }> {
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    const jwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JsonWebKey;
+    const pub = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
+    return { jwk, rawPrivate: jwk.d!, rawPublic: b64url(pub) };
+  }
+
+  it("accepts both the JWK and the base64url raw format", async () => {
+    const { jwk, rawPrivate, rawPublic } = await generatePair();
+
+    const fromJwk = parseVapidPrivateKey(JSON.stringify(jwk), rawPublic);
+    expect(fromJwk.d).toBe(jwk.d);
+
+    const fromRaw = parseVapidPrivateKey(rawPrivate, rawPublic);
+    expect(fromRaw).toEqual({ kty: "EC", crv: "P-256", d: jwk.d, x: jwk.x, y: jwk.y });
+  });
+
+  it("rejects malformed keys with a readable error", async () => {
+    const { rawPublic } = await generatePair();
+    expect(() => parseVapidPrivateKey("{not json", rawPublic)).toThrow(VapidKeyError);
+    expect(() => parseVapidPrivateKey("abc", rawPublic)).toThrow(VapidKeyError);
+    expect(() => parseVapidPrivateKey(b64url(new Uint8Array(32)), "short")).toThrow(VapidKeyError);
+  });
+
+  it("delivers with raw base64url keys and reports a bad key as a clear error", async () => {
+    const { rawPrivate, rawPublic } = await generatePair();
+    const keys = { VAPID_PRIVATE_KEY: rawPrivate, VAPID_PUBLIC_KEY: rawPublic };
+    await subscribe(`${PUSH_HOST}/raw`);
+
+    const ok = await jsonCall<{ sent: number }>(
+      "/api/send",
+      { method: "POST", headers: authHeaders(), body: JSON.stringify({ body: "raw keys" }) },
+      keys
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.body.sent).toBe(1);
+
+    const bad = await jsonCall<{ error: string }>(
+      "/api/send",
+      { method: "POST", headers: authHeaders(), body: JSON.stringify({ body: "bad key" }) },
+      { VAPID_PRIVATE_KEY: "{oops" }
+    );
+    expect(bad.status).toBe(500);
+    expect(bad.body.error).toMatch(/VAPID_PRIVATE_KEY/);
   });
 });
 

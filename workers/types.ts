@@ -6,6 +6,8 @@ export interface Env {
   VAPID_PRIVATE_KEY: string;
   MASTER_KEY: string;
   ADMIN_CONTACT?: string;
+  /** "true" lets new devices receive pushes without approval. */
+  OPEN_REGISTRATION?: string;
 }
 
 export interface DeviceRow {
@@ -24,6 +26,8 @@ export interface DeviceRow {
   created_at: number;
   updated_at: number;
   last_seen_at: number | null;
+  /** sha256 hex of the device secret; never leaves the server. */
+  secret_hash: string | null;
 }
 
 export interface MessageRow {

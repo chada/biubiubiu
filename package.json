@@ -8,6 +8,7 @@
     "start": "react-router-serve ./build/server/index.js",
     "deploy": "react-router build && wrangler deploy",
     "typecheck": "react-router typegen && tsc",
+    "setup": "node scripts/setup.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -1,12 +1,19 @@
-# biubiubiu local secrets — copy to .dev.vars for `npm run dev` / `npm test`.
+# biubiubiu local secrets. Run `npm run setup` to generate .dev.vars with fresh values,
+# or copy this file to .dev.vars and fill it in by hand.
 # In production set these with `npx wrangler secret put <NAME>`.
 
 # Master key for the admin UI, JSON API and MCP endpoint.
 MASTER_KEY=change-me
 
-# VAPID key pair (base64url). Generate one with: npx web-push generate-vapid-keys
+# VAPID key pair. `npm run setup` generates one. VAPID_PUBLIC_KEY is the base64url
+# uncompressed P-256 point; VAPID_PRIVATE_KEY may be either the base64url private key
+# (e.g. from `npx web-push generate-vapid-keys`) or a JWK JSON string.
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
 
 # Optional: contact sent to push services in the VAPID "sub" claim.
 # ADMIN_CONTACT=mailto:you@example.com
+
+# Optional: "true" lets new devices receive pushes without approval. By default only
+# the first device, and devices subscribed with the master key, are approved.
+# OPEN_REGISTRATION=true

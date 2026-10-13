@@ -84,6 +84,24 @@ function DevicesInner() {
     [drafts, load, t]
   );
 
+  const setDisabled = useCallback(
+    async (device: ApiDevice, disabled: boolean) => {
+      setError("");
+      setNotice("");
+      try {
+        await apiJson(`/api/devices/${device.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ disabled }),
+        });
+        setNotice(t(disabled ? "devices.disabledNotice" : "devices.approvedNotice"));
+        load();
+      } catch (err) {
+        setError(t.error(err, "common.saveFailed"));
+      }
+    },
+    [load, t]
+  );
+
   const rotate = useCallback(
     async (device: ApiDevice) => {
       if (!confirm(t("devices.confirmRotate", { name: device.name || device.platform || t("common.device") }))) return;
@@ -158,6 +176,13 @@ function DevicesInner() {
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">{device.group}</Badge>
                     {device.disabled && <Badge variant="destructive">{t("devices.disabled")}</Badge>}
+                    <Button
+                      size="sm"
+                      variant={device.disabled ? "default" : "outline"}
+                      onClick={() => setDisabled(device, !device.disabled)}
+                    >
+                      {device.disabled ? t("devices.approve") : t("devices.disable")}
+                    </Button>
                   </div>
                 </div>
                 <CardDescription>

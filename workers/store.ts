@@ -1,7 +1,7 @@
 import type { DeviceRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
 const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, group_name, tags, muted_groups,
-  user_id, platform, disabled, created_at, updated_at, last_seen_at`;
+  user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash`;
 
 // ---------------------------------------------------------------- devices
 
@@ -16,6 +16,25 @@ export function getDeviceByKey(db: D1Database, deviceKey: string): Promise<Devic
     .first<DeviceRow>();
 }
 
+export function getDeviceByEndpoint(db: D1Database, endpoint: string): Promise<DeviceRow | null> {
+  return db
+    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE endpoint = ?`)
+    .bind(endpoint)
+    .first<DeviceRow>();
+}
+
+export function getDeviceBySecretHash(db: D1Database, secretHash: string): Promise<DeviceRow | null> {
+  return db
+    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE secret_hash = ?`)
+    .bind(secretHash)
+    .first<DeviceRow>();
+}
+
+export async function countDevices(db: D1Database): Promise<number> {
+  const row = await db.prepare('SELECT COUNT(*) AS count FROM devices').first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
 export function getDeviceByUserId(db: D1Database, userId: string): Promise<DeviceRow | null> {
   return db
     .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE user_id = ? ORDER BY updated_at DESC`)
@@ -26,7 +45,7 @@ export function getDeviceByUserId(db: D1Database, userId: string): Promise<Devic
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          device_key = excluded.device_key,
          name = excluded.name,
@@ -40,7 +59,8 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
          platform = excluded.platform,
          disabled = excluded.disabled,
          updated_at = excluded.updated_at,
-         last_seen_at = excluded.last_seen_at`
+         last_seen_at = excluded.last_seen_at,
+         secret_hash = excluded.secret_hash`
     )
     .bind(
       row.id,
@@ -57,7 +77,8 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
       row.disabled,
       row.created_at,
       row.updated_at,
-      row.last_seen_at
+      row.last_seen_at,
+      row.secret_hash
     )
     .run();
 }

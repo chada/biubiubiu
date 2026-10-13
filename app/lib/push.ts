@@ -1,10 +1,19 @@
+import { getMasterKey } from "./api";
 import { I18nError } from "./i18n";
-import { idbSet } from "./idb";
+import { idbGet, idbSet } from "./idb";
 import { storageKey } from "./storage";
 
 const USER_ID_KEY = () => storageKey("user-id");
 const DEVICE_KEY_KEY = () => storageKey("device-key");
 const GROUP_KEY = () => storageKey("group");
+const DEVICE_SECRET_KEY = () => storageKey("device-secret");
+const PENDING_KEY = () => storageKey("device-pending");
+
+export interface Registration {
+  deviceKey: string;
+  /** True while the device waits for approval on the Devices page. */
+  pending: boolean;
+}
 
 export async function getVapidKey(): Promise<string> {
   const res = await fetch("/api/vapid-key");
@@ -36,6 +45,14 @@ export function getDeviceKey(): string {
   return localStorage.getItem(DEVICE_KEY_KEY()) ?? "";
 }
 
+function getDeviceSecret(): string {
+  return localStorage.getItem(DEVICE_SECRET_KEY()) ?? "";
+}
+
+export function getStoredPending(): boolean {
+  return localStorage.getItem(PENDING_KEY()) === "1";
+}
+
 export function getStoredGroup(): string {
   return localStorage.getItem(GROUP_KEY()) ?? "default";
 }
@@ -50,52 +67,72 @@ export function deviceName(): string {
   return "Browser";
 }
 
-function rememberRegistration(userId: string, group: string, deviceKey: string): void {
+function rememberRegistration(
+  userId: string,
+  group: string,
+  deviceKey: string,
+  deviceSecret: string,
+  pending: boolean
+): void {
   localStorage.setItem(DEVICE_KEY_KEY(), deviceKey);
   localStorage.setItem(GROUP_KEY(), group);
+  localStorage.setItem(PENDING_KEY(), pending ? "1" : "0");
+  if (deviceSecret) localStorage.setItem(DEVICE_SECRET_KEY(), deviceSecret);
   // Mirror into IndexedDB so the service worker can re-register after
   // a push subscription change.
-  idbSet("registration", { userId, group, deviceKey, name: deviceName() }).catch(() => {});
+  idbSet("registration", { userId, group, deviceKey, deviceSecret, name: deviceName() }).catch(() => {});
 }
 
 async function registerOnServer(
   subscription: PushSubscription,
   userId: string,
-  group: string,
-  deviceKey?: string
-): Promise<string> {
+  group: string
+): Promise<Registration> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  // With the master key the server approves the device right away.
+  const masterKey = getMasterKey();
+  if (masterKey) headers.Authorization = `Bearer ${masterKey}`;
   const res = await fetch("/api/subscribe", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       ...subscription.toJSON(),
       userId,
       group,
-      deviceKey: deviceKey || undefined,
+      deviceSecret: getDeviceSecret() || undefined,
       name: deviceName(),
       platform: navigator.platform || "",
     }),
   });
-  const data = (await res.json()) as { deviceKey?: string; group?: string; error?: string };
+  const data = (await res.json()) as {
+    deviceKey?: string;
+    deviceSecret?: string;
+    pending?: boolean;
+    group?: string;
+    error?: string;
+  };
   if (!res.ok || !data.deviceKey) {
     throw data.error ? new Error(data.error) : new I18nError("push.registerFailed");
   }
-  rememberRegistration(userId, data.group || group, data.deviceKey);
-  return data.deviceKey;
+  // The server only returns a secret when it issues a new one; keep the old one otherwise.
+  const deviceSecret = data.deviceSecret || getDeviceSecret();
+  const pending = Boolean(data.pending);
+  rememberRegistration(userId, data.group || group, data.deviceKey, deviceSecret, pending);
+  return { deviceKey: data.deviceKey, pending };
 }
 
 export async function subscribeToPush(
   userId: string,
   group: string
-): Promise<{ subscription: PushSubscription; deviceKey: string }> {
+): Promise<{ subscription: PushSubscription } & Registration> {
   const registration = await navigator.serviceWorker.ready;
   const vapidKey = await getVapidKey();
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidKey),
   });
-  const deviceKey = await registerOnServer(subscription, userId, group, getDeviceKey() || undefined);
-  return { subscription, deviceKey };
+  const result = await registerOnServer(subscription, userId, group);
+  return { subscription, ...result };
 }
 
 export async function getExistingSubscription(): Promise<PushSubscription | null> {
@@ -109,18 +146,26 @@ export function getPermissionState(): NotificationPermission {
 }
 
 /**
- * Re-registers an existing subscription with the server when the local
- * device key is missing (e.g. devices that subscribed before device keys existed).
+ * Re-registers an existing subscription with the server when the local device key
+ * or device secret is missing (devices that subscribed before either existed), or
+ * while the device is still pending so the approval state stays current.
  */
-export async function ensureRegistration(userId: string): Promise<string | null> {
+export async function ensureRegistration(userId: string): Promise<Registration | null> {
   const existing = await getExistingSubscription();
   if (!existing) return null;
   const stored = getDeviceKey();
-  if (stored) return stored;
+  const pending = getStoredPending();
+  // The service worker may have re-registered after an endpoint change.
+  const mirrored = await idbGet<{ deviceKey?: string; deviceSecret?: string }>("registration").catch(
+    () => undefined
+  );
+  const inSync = !mirrored?.deviceKey || mirrored.deviceKey === stored;
+  if (stored && getDeviceSecret() && !pending && inSync) return { deviceKey: stored, pending };
+  if (!inSync && mirrored?.deviceSecret) localStorage.setItem(DEVICE_SECRET_KEY(), mirrored.deviceSecret);
   try {
     return await registerOnServer(existing, userId, getStoredGroup());
   } catch {
-    return null;
+    return stored ? { deviceKey: stored, pending } : null;
   }
 }
 

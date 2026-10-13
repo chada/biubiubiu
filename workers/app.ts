@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { RouterContextProvider, createRequestHandler } from 'react-router';
 import { enforceRateLimit, errorResponse, getCredential, requireMasterKey } from './auth';
-import { handleBarkRequest } from './bark';
+import { barkEnvelope, handleBarkRequest } from './bark';
 import { deliverMessage } from './deliver';
 import { handleMcpRequest } from './mcp';
 import { runCleanup, runDueScheduled } from './scheduled';
@@ -11,8 +12,10 @@ import {
   countUnread,
   deleteDevice,
   deleteMessage,
+  countDevices,
+  getDeviceByEndpoint,
   getDeviceById,
-  getDeviceByKey,
+  getDeviceBySecretHash,
   getDeviceByUserId,
   getMessage,
   insertScheduled,
@@ -26,10 +29,30 @@ import {
   upsertDevice,
 } from './store';
 import type { DeviceRow, Env, MessageInput, SendTarget } from './types';
-import { endpointHashId, isTrue, normalizeLevel, parseJsonArray, parseTime, randomDeviceKey, safeJson, toInt } from './util';
+import {
+  credentialsEqual,
+  endpointHashId,
+  isTrue,
+  normalizeLevel,
+  parseJsonArray,
+  parseTime,
+  randomDeviceKey,
+  randomDeviceSecret,
+  safeJson,
+  sha256Hex,
+  toInt,
+} from './util';
+import { VapidKeyError } from './vapid';
 
 const api = new Hono<{ Bindings: Env }>();
 api.use('/api/*', cors());
+api.onError((err) => {
+  // Misconfigured VAPID keys surface as a readable error instead of a bare 500.
+  if (err instanceof VapidKeyError) return errorResponse(500, err.message);
+  if (err instanceof HTTPException) return err.getResponse();
+  console.error(err);
+  return errorResponse(500, 'Internal Server Error');
+});
 
 // ---------------------------------------------------------------- helpers
 
@@ -106,17 +129,37 @@ api.post('/api/subscribe', async (c) => {
     tags?: string[];
     name?: string;
     platform?: string;
-    deviceKey?: string;
+    deviceSecret?: string;
   }>();
   if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
     return errorResponse(400, 'Missing endpoint or keys');
   }
 
-  const endpointId = endpointHashId(body.endpoint);
-  let existing: DeviceRow | null = null;
-  if (body.deviceKey) existing = await getDeviceByKey(c.env.DB, body.deviceKey);
-  if (!existing) existing = await getDeviceById(c.env.DB, endpointId);
-  if (!existing && body.userId) existing = await getDeviceByUserId(c.env.DB, body.userId);
+  // Match an existing device by exact endpoint, or by the device secret when the
+  // endpoint rotated. Never by deviceKey or userId: those are not proof of ownership.
+  let existing = await getDeviceByEndpoint(c.env.DB, body.endpoint);
+  if (!existing && body.deviceSecret) {
+    existing = await getDeviceBySecretHash(c.env.DB, await sha256Hex(body.deviceSecret));
+  }
+
+  // New devices wait for approval unless the request carries the master key,
+  // this is the first device, or the server runs with open registration.
+  let disabled = existing?.disabled ?? 0;
+  if (!existing) {
+    const credential = getCredential(c.req.raw);
+    const approved =
+      c.env.OPEN_REGISTRATION === 'true' ||
+      (credential !== '' && (await credentialsEqual(credential, c.env.MASTER_KEY))) ||
+      (await countDevices(c.env.DB)) === 0;
+    disabled = approved ? 0 : 1;
+  }
+
+  let deviceSecret: string | undefined;
+  let secretHash = existing?.secret_hash ?? null;
+  if (!secretHash) {
+    deviceSecret = randomDeviceSecret();
+    secretHash = await sha256Hex(deviceSecret);
+  }
 
   const now = Date.now();
   const group = (body.group || existing?.group_name || 'default').trim() || 'default';
@@ -128,7 +171,7 @@ api.post('/api/subscribe', async (c) => {
         : [group];
 
   const row: DeviceRow = {
-    id: existing?.id ?? endpointId,
+    id: existing?.id ?? (await endpointHashId(body.endpoint)),
     device_key: existing?.device_key ?? randomDeviceKey(),
     name: body.name ?? existing?.name ?? '',
     endpoint: body.endpoint,
@@ -139,10 +182,11 @@ api.post('/api/subscribe', async (c) => {
     muted_groups: existing?.muted_groups ?? '[]',
     user_id: body.userId ?? existing?.user_id ?? null,
     platform: body.platform ?? existing?.platform ?? '',
-    disabled: existing?.disabled ?? 0,
+    disabled,
     created_at: existing?.created_at ?? now,
     updated_at: now,
     last_seen_at: now,
+    secret_hash: secretHash,
   };
   await upsertDevice(c.env.DB, row);
 
@@ -152,6 +196,8 @@ api.post('/api/subscribe', async (c) => {
     deviceKey: row.device_key,
     group: row.group_name,
     userId: row.user_id,
+    pending: Boolean(row.disabled),
+    ...(deviceSecret ? { deviceSecret } : {}),
   });
 });
 
@@ -336,8 +382,7 @@ api.post('/api/admin/import-legacy', async (c) => {
       skipped++;
       continue;
     }
-    const endpointId = endpointHashId(sub.endpoint);
-    let existing = await getDeviceById(c.env.DB, endpointId);
+    let existing = await getDeviceByEndpoint(c.env.DB, sub.endpoint);
     if (!existing && sub.userId) existing = await getDeviceByUserId(c.env.DB, sub.userId);
     if (existing) {
       skipped++;
@@ -346,7 +391,7 @@ api.post('/api/admin/import-legacy', async (c) => {
     const now = Date.now();
     const group = sub.group || 'default';
     await upsertDevice(c.env.DB, {
-      id: endpointId,
+      id: await endpointHashId(sub.endpoint),
       device_key: randomDeviceKey(),
       name: '',
       endpoint: sub.endpoint,
@@ -361,6 +406,7 @@ api.post('/api/admin/import-legacy', async (c) => {
       created_at: now,
       updated_at: now,
       last_seen_at: null,
+      secret_hash: null,
     });
     imported++;
   }
@@ -383,7 +429,13 @@ export default {
     if (url.pathname === '/mcp') {
       return handleMcpRequest(request, env as unknown as Env);
     }
-    const barkResponse = await handleBarkRequest(request, env as unknown as Env);
+    let barkResponse: Response | null;
+    try {
+      barkResponse = await handleBarkRequest(request, env as unknown as Env);
+    } catch (err) {
+      if (err instanceof VapidKeyError) return barkEnvelope(500, err.message, undefined, 500);
+      throw err;
+    }
     if (barkResponse) return barkResponse;
 
     const loadContext = new RouterContextProvider();

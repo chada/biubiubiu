@@ -13,6 +13,30 @@ async function idbGet(key) {
   return idbGetFrom(LEGACY_DB_NAME, key);
 }
 
+function idbPut(key, value) {
+  return new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(DB_NAME);
+      request.onupgradeneeded = () => request.transaction.abort();
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction(STORE, "readwrite");
+          tx.objectStore(STORE).put(value, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+        db.close();
+      };
+      request.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 function idbGetFrom(name, key) {
   return new Promise((resolve) => {
     try {
@@ -238,17 +262,28 @@ self.addEventListener("pushsubscriptionchange", (event) => {
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(publicKey),
         });
-        await fetch("/api/subscribe", {
+        const res = await fetch("/api/subscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...subscription.toJSON(),
             userId: registrationInfo.userId,
             group: registrationInfo.group,
-            deviceKey: registrationInfo.deviceKey,
+            // Proves ownership of the old device row so the server rebinds it to the new endpoint.
+            deviceSecret: registrationInfo.deviceSecret,
             name: registrationInfo.name,
           }),
         });
+        // A wrong or missing secret yields a new (possibly pending) device; remember it
+        // so the page picks it up on next open.
+        const data = await res.json();
+        if (res.ok && data.deviceKey) {
+          await idbPut("registration", {
+            ...registrationInfo,
+            deviceKey: data.deviceKey,
+            deviceSecret: data.deviceSecret || registrationInfo.deviceSecret,
+          });
+        }
       } catch {
         /* the page will re-register on next open */
       }

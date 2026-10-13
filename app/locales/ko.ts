@@ -67,6 +67,9 @@ export const ko = {
   "home.howDevices": "기기 목록 보기:",
   "home.exampleTitle": "제목",
   "home.exampleBody": "내용",
+  "home.pendingTitle": "승인 대기 중",
+  "home.pendingHint":
+    "이 기기는 등록되었지만 아직 알림을 받지 않습니다. '기기' 페이지에서 승인한 뒤(마스터 키 필요) 이 페이지를 다시 여세요.",
 
   "messages.unread": "읽지 않음 {count}개",
   "messages.markAllRead": "모두 읽음으로 표시",
@@ -107,6 +110,10 @@ export const ko = {
   "devices.muted": "음소거 그룹 (쉼표로 구분)",
   "devices.mutedPlaceholder": "예: beta, admin",
   "devices.delete": "기기 삭제",
+  "devices.approve": "승인",
+  "devices.disable": "비활성화",
+  "devices.approvedNotice": "기기를 승인했습니다. 이제 알림을 받습니다.",
+  "devices.disabledNotice": "기기를 비활성화했습니다. 더 이상 알림을 받지 않습니다.",
 
   "send.title": "푸시 보내기",
   "send.defaultTitle": "테스트 알림",

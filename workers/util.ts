@@ -2,15 +2,23 @@ import type { MessageLevel } from './types';
 
 export const nowMs = () => Date.now();
 
-/** Stable id derived from a push endpoint (same scheme as the legacy KV ids). */
-export function endpointHashId(endpoint: string): string {
-  return btoa(endpoint).replace(/[+/=]/g, '').slice(0, 64);
+/**
+ * Id for a new device row, derived from its push endpoint. Rows created before this
+ * scheme keep their old (truncated base64) ids; lookups go by endpoint, not by id.
+ */
+export async function endpointHashId(endpoint: string): Promise<string> {
+  return (await sha256Hex(endpoint)).slice(0, 32);
 }
 
 export function b64url(bytes: Uint8Array): string {
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** 43-char random secret that lets a device rebind itself to a new endpoint. */
+export function randomDeviceSecret(): string {
+  return b64url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 /** 22-char random key, same shape as Bark device keys. */
