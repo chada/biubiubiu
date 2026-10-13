@@ -186,8 +186,8 @@ async function handlePush(event) {
   const tag = data.id ? "msg-" + data.id : undefined;
   const options = {
     body: data.body || "",
-    icon: data.icon || "/icon-192.svg",
-    badge: "/icon-192.svg",
+    icon: data.icon || "/icon-192.png",
+    badge: "/badge-96.png",
     data: {
       url: data.url || "",
       group: data.group || "default",

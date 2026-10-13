@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, Trash2Icon } from "lucide-react";
+import { BiuLoader } from "@/components/brand";
 import { MessageView, copyText, messageUrl, useDecrypted } from "@/components/message-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError, apiMe } from "@/lib/api";
@@ -90,7 +91,7 @@ export default function Message() {
           {error}
         </div>
       ) : !message ? (
-        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+        <BiuLoader label={t("common.loading")} />
       ) : (
         <>
           <MessageView message={message} decrypted={decrypted} decryptError={decryptError} />

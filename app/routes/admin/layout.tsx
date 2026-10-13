@@ -9,6 +9,7 @@ import {
   SettingsIcon,
   SmartphoneIcon,
 } from "lucide-react";
+import { BrandGlyph } from "@/components/brand";
 import { MasterKeyGate } from "@/components/master-key-gate";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/lib/i18n";
@@ -40,7 +41,8 @@ export default function AdminLayout() {
     <MasterKeyGate>
       <div className="min-h-dvh md:flex">
         <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-1 border-r p-3 md:flex">
-          <Link to="/admin" className="px-3 py-2 font-semibold">
+          <Link to="/admin" className="flex items-center gap-2 px-3 py-2 font-semibold">
+            <BrandGlyph className="h-4 w-auto" />
             biubiubiu · {t("admin.title")}
           </Link>
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
@@ -65,6 +67,9 @@ export default function AdminLayout() {
         </aside>
 
         <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur md:hidden">
+          <Link to="/admin" aria-label="biubiubiu" className="shrink-0 pr-1">
+            <BrandGlyph className="h-5 w-auto" />
+          </Link>
           <Select value={current} onValueChange={(value) => value && navigate(value)}>
             <SelectTrigger className="flex-1 data-[size=default]:h-10" aria-label={t("admin.title")}>
               <SelectValue>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { BellIcon, CheckCheckIcon, RefreshCwIcon, ShareIcon } from "lucide-react";
+import { BrandGlyph } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiMe } from "@/lib/api";
@@ -24,9 +25,8 @@ export default function Inbox() {
   const { status, error, refreshDevice } = useClient();
   const { t } = useI18n();
 
-  if (status === "loading") {
-    return <p className="py-8 text-center text-sm text-muted-foreground">{t("common.loading")}</p>;
-  }
+  // The layout shows the launch screen while loading.
+  if (status === "loading") return null;
   if (status === "unsubscribed") return <Onboarding />;
   if (status === "pending") {
     return (
@@ -90,7 +90,7 @@ function Onboarding() {
   return (
     <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
       <div className="space-y-3 pt-12 text-center">
-        <BellIcon className="mx-auto size-12" />
+        <BrandGlyph className="mx-auto h-12 w-auto" />
         <h1 className="text-2xl font-bold">biubiubiu</h1>
         <p className="text-sm text-muted-foreground">{t("home.tagline")}</p>
       </div>

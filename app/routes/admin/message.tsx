@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { BiuLoader } from "@/components/brand";
 import { MessageView, copyText, useDecrypted } from "@/components/message-view";
 import { Button } from "@/components/ui/button";
 import { apiJson } from "@/lib/api";
@@ -81,7 +82,7 @@ export default function AdminMessage() {
       ) : message ? (
         <MessageView message={message} decrypted={decrypted} decryptError={decryptError} />
       ) : (
-        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+        <BiuLoader label={t("common.loading")} />
       )}
     </div>
   );

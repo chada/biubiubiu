@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { InboxIcon, SendIcon, UserRoundIcon } from "lucide-react";
+import { SplashScreen } from "@/components/brand";
 import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
 import type { ClientContext, ClientStatus } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
@@ -98,6 +99,7 @@ export default function ClientLayout() {
 
   return (
     <>
+      {status === "loading" && <SplashScreen label={t("common.loading")} />}
       <main
         className="mx-auto w-full max-w-lg px-4"
         style={{

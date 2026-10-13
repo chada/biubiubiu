@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { BiuLoader } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -162,7 +163,7 @@ export default function Tokens() {
       </Card>
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+        <BiuLoader label={t("common.loading")} />
       ) : tokens.length === 0 ? (
         <Card>
           <CardContent className="pt-6 text-center text-sm text-muted-foreground">{t("tokens.empty")}</CardContent>
