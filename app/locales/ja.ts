@@ -22,8 +22,7 @@ export const ja = {
   "common.retry": "再試行",
 
   "nav.inbox": "受信箱",
-  "nav.send": "送信",
-  "nav.me": "マイページ",
+  "nav.me": "設定",
 
   "meta.description": "スクリプトやアラート向けのセルフホスト型プッシュ通知",
   "meta.message": "メッセージ {id}",
@@ -57,12 +56,13 @@ export const ja = {
   "messages.markAllRead": "すべて既読にする",
   "messages.allRead": "未読はありません",
   "messages.loadMore": "さらに読み込む",
+  "messages.tapToCopy": "タップしてコピー",
   "messages.all": "すべて",
-  "messages.empty": "メッセージはまだありません。プッシュを送信するとここに表示されます。",
+  "messages.empty": "メッセージはまだありません。テストを送ってみましょう：",
   "messages.encryptedTitle": "暗号化されたメッセージ",
   "messages.encryptedPreview": "暗号化された内容（詳細ページで復号）",
 
-  "detail.noKey": "このデバイスに暗号化キーがありません。先に「マイページ」で登録してください。",
+  "detail.noKey": "このデバイスに暗号化キーがありません。先に「設定」で登録してください。",
   "detail.decryptFailed": "復号に失敗しました",
   "detail.decryptFailedWith": "復号に失敗しました：{error}",
   "detail.copyContent": "内容をコピー",
@@ -163,12 +163,6 @@ export const ja = {
   "settings.api.mcp":
     "MCP エンドポイント：POST {origin}/mcp（Bearer API トークン）· その他のパラメータ：subtitle、markdown、badge、id、ttl、level、scheduledAt、toGroup、deviceKeys。",
 
-  "quick.placeholder": "何を送りますか？",
-  "quick.more": "その他のオプション",
-  "quick.target": "送信先",
-  "quick.thisDevice": "このデバイス",
-  "quick.noTarget": "「受信箱」で通知を有効にするとこのデバイスに送信できます。他のデバイスに送るには管理画面にサインインしてください。",
-
   "me.device": "このデバイス",
   "me.notSubscribed": "このデバイスではまだ通知が有効になっていません。「受信箱」で有効にしてください。",
   "me.deviceKey": "デバイスキー",
@@ -181,7 +175,6 @@ export const ja = {
   "me.mute": "ミュート",
   "me.unmute": "{group} のミュートを解除",
   "me.saved": "保存しました",
-  "me.admin": "管理画面 →",
 
   "admin.title": "管理画面",
   "admin.backToApp": "← アプリに戻る",

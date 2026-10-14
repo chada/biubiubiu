@@ -35,7 +35,7 @@ npm run dev                      # http://localhost:5173
 ```
 
 Abre la app, activa las notificaciones y copia la clave del dispositivo desde la
-pestaña Perfil. El panel de administración está en `/admin`. ¿Listo para producción? Consulta [Despliegue](../deployment.md) (en inglés).
+sección Ajustes. El panel de administración está en `/admin`. ¿Listo para producción? Consulta [Despliegue](../deployment.md) (en inglés).
 
 ## Enviar notificaciones
 

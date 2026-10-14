@@ -203,6 +203,10 @@ async function handlePush(event) {
   if (data.image) options.image = data.image;
 
   await self.registration.showNotification(data.title || texts.defaultTitle || "Notification", options);
+
+  // An open app reloads its inbox.
+  const clients = await self.clients.matchAll({ type: "window" });
+  for (const client of clients) client.postMessage({ type: "pushed" });
 }
 
 self.addEventListener("push", (event) => {

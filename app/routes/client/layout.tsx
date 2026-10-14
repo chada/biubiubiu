@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, Outlet, useLocation } from "react-router";
-import { InboxIcon, SendIcon, UserRoundIcon } from "lucide-react";
+import { Outlet } from "react-router";
 import { SplashScreen } from "@/components/brand";
 import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
 import type { ClientContext, ClientStatus } from "@/lib/client";
@@ -15,20 +14,12 @@ import {
   syncAppBadge,
 } from "@/lib/push";
 import type { ApiMe, ApiMessageList } from "@/lib/types";
-import { cn } from "@/lib/utils";
-
-const TABS = [
-  { to: "/", label: "nav.inbox", icon: InboxIcon },
-  { to: "/send", label: "nav.send", icon: SendIcon },
-  { to: "/me", label: "nav.me", icon: UserRoundIcon },
-] as const;
 
 export default function ClientLayout() {
   const [status, setStatus] = useState<ClientStatus>("loading");
   const [device, setDevice] = useState<ApiMe | null>(null);
   const [error, setError] = useState("");
   const [unread, setUnread] = useState(0);
-  const location = useLocation();
   const { t } = useI18n();
 
   const refreshDevice = useCallback(async () => {
@@ -104,46 +95,11 @@ export default function ClientLayout() {
         className="mx-auto w-full max-w-lg px-4"
         style={{
           paddingTop: "max(1rem, env(safe-area-inset-top))",
-          paddingBottom: "calc(5rem + env(safe-area-inset-bottom))",
+          paddingBottom: "max(1rem, env(safe-area-inset-bottom))",
         }}
       >
         <Outlet context={context} />
       </main>
-      <nav
-        className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/90 backdrop-blur"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      >
-        <div className="mx-auto flex max-w-lg">
-          {TABS.map(({ to, label, icon: Icon }) => {
-            // Message details belong to the Inbox tab.
-            const active =
-              to === "/"
-                ? location.pathname === "/" || location.pathname.startsWith("/messages/")
-                : location.pathname.startsWith(to);
-            return (
-              <Link
-                key={to}
-                to={to}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-16 flex-1 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors",
-                  active ? "text-foreground" : "text-muted-foreground"
-                )}
-              >
-                <span className="relative">
-                  <Icon className="size-6" />
-                  {to === "/" && status === "ready" && unread > 0 && (
-                    <span className="absolute -top-1.5 -right-3 min-w-5 rounded-full bg-destructive px-1 text-center text-[0.65rem] leading-5 text-white">
-                      {unread > 99 ? "99+" : unread}
-                    </span>
-                  )}
-                </span>
-                {t(label)}
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
     </>
   );
 }

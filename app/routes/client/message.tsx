@@ -95,30 +95,31 @@ export default function Message() {
       ) : (
         <>
           <MessageView message={message} decrypted={decrypted} decryptError={decryptError} />
-          <div className="grid grid-cols-3 gap-2">
-            <Button variant="outline" className="h-12 flex-col gap-0.5 text-xs" onClick={copy}>
-              <CopyIcon className="size-5" />
-              {copied ? t("common.copied") : t("common.copy")}
-            </Button>
-            {url ? (
+          <div className="flex gap-2">
+            {url && (
               <a
                 href={url}
                 target="_blank"
                 rel="noreferrer"
-                className={cn(buttonVariants({ variant: "outline" }), "h-12 flex-col gap-0.5 text-xs")}
+                className={cn(buttonVariants(), "h-12 flex-1 text-base")}
               >
                 <ExternalLinkIcon className="size-5" />
                 {t("detail.openLink")}
               </a>
-            ) : (
-              <Button variant="outline" className="h-12 flex-col gap-0.5 text-xs" disabled>
-                <ExternalLinkIcon className="size-5" />
-                {t("detail.openLink")}
-              </Button>
             )}
-            <Button variant="destructive" className="h-12 flex-col gap-0.5 text-xs" onClick={hide}>
+            <Button variant="outline" className="h-12 flex-1 text-base" onClick={copy}>
+              <CopyIcon className="size-5" />
+              {copied ? t("common.copied") : t("common.copy")}
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-12 shrink-0 text-destructive"
+              aria-label={t("common.delete")}
+              title={t("common.delete")}
+              onClick={hide}
+            >
               <Trash2Icon className="size-5" />
-              {t("common.delete")}
             </Button>
           </div>
         </>

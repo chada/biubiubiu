@@ -7,6 +7,7 @@ const REDIRECTS: Record<string, string> = {
   "/activity": "/admin/logs",
   "/devices": "/admin/devices",
   "/settings": "/me",
+  "/send": "/",
 };
 
 export function loader({ request }: Route.LoaderArgs) {

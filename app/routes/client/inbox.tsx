@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { BellIcon, CheckCheckIcon, RefreshCwIcon, ShareIcon } from "lucide-react";
-import { BrandGlyph } from "@/components/brand";
+import { BellIcon, CheckCheckIcon, SettingsIcon, ShareIcon } from "lucide-react";
+import { BiuLoader, BrandGlyph } from "@/components/brand";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { apiMe } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { formatRelative } from "@/lib/format";
@@ -20,7 +21,6 @@ export function meta({ matches }: Route.MetaArgs) {
 
 const PAGE_SIZE = 50;
 
-
 export default function Inbox() {
   const { status, error, refreshDevice } = useClient();
   const { t } = useI18n();
@@ -31,7 +31,8 @@ export default function Inbox() {
   if (status === "pending") {
     return (
       <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
-        <div className="space-y-3 pt-12 text-center">
+        <div className="space-y-3 text-center">
+          <CornerLanguage />
           <BellIcon className="mx-auto size-10 text-muted-foreground" />
           <h1 className="text-xl font-semibold">{t("home.pendingTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t("home.pendingHint")}</p>
@@ -55,6 +56,15 @@ export default function Inbox() {
     );
   }
   return <MessageList />;
+}
+
+/** Language picker for the screens shown before Settings is reachable. */
+function CornerLanguage() {
+  return (
+    <div className="flex justify-end pb-6">
+      <LanguageSwitcher compact />
+    </div>
+  );
 }
 
 function Onboarding() {
@@ -89,7 +99,8 @@ function Onboarding() {
 
   return (
     <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
-      <div className="space-y-3 pt-12 text-center">
+      <div className="space-y-3 text-center">
+        <CornerLanguage />
         <BrandGlyph className="mx-auto h-12 w-auto" />
         <h1 className="text-2xl font-bold">biubiubiu</h1>
         <p className="text-sm text-muted-foreground">{t("home.tagline")}</p>
@@ -128,7 +139,7 @@ function Onboarding() {
 }
 
 function MessageList() {
-  const { unread, setUnread } = useClient();
+  const { device, unread, setUnread } = useClient();
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
@@ -162,13 +173,20 @@ function MessageList() {
     load();
   }, [load]);
 
-  // Reload when the app returns to the foreground, e.g. after a new notification.
+  // Reload when the app returns to the foreground, or when a push arrives while it is open.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === "visible") load();
     };
+    const onPush = (event: MessageEvent) => {
+      if (event.data?.type === "pushed") load();
+    };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    navigator.serviceWorker?.addEventListener("message", onPush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
+    };
   }, [load]);
 
   const markAllRead = useCallback(async () => {
@@ -190,28 +208,27 @@ function MessageList() {
             {unread > 0 ? t("messages.unread", { count: unread }) : t("messages.allRead")}
           </p>
         </div>
-        <div className="flex items-center">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11"
-            aria-label={t("common.refresh")}
-            onClick={() => load()}
-            disabled={loading}
+        <div className="-mr-2 flex items-center">
+          {unread > 0 && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label={t("messages.markAllRead")}
+              title={t("messages.markAllRead")}
+              onClick={markAllRead}
+            >
+              <CheckCheckIcon className="size-5" />
+            </Button>
+          )}
+          <Link
+            to="/me"
+            aria-label={t("nav.me")}
+            title={t("nav.me")}
+            className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-11")}
           >
-            <RefreshCwIcon className={cn("size-5", loading && "animate-spin")} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11"
-            aria-label={t("messages.markAllRead")}
-            title={t("messages.markAllRead")}
-            onClick={markAllRead}
-            disabled={unread === 0}
-          >
-            <CheckCheckIcon className="size-5" />
-          </Button>
+            <SettingsIcon className="size-5" />
+          </Link>
         </div>
       </div>
 
@@ -236,8 +253,12 @@ function MessageList() {
         </div>
       )}
 
-      {messages.length === 0 && !loading ? (
-        <p className="py-12 text-center text-sm text-muted-foreground">{t("messages.empty")}</p>
+      {messages.length === 0 ? (
+        loading ? (
+          <BiuLoader label={t("common.loading")} className="justify-center py-12" />
+        ) : (
+          !filter && device && <EmptyInbox deviceKey={device.deviceKey} />
+        )
       ) : (
         <ul className="divide-y overflow-hidden rounded-xl ring-1 ring-foreground/10">
           {messages.map((msg) => (
@@ -258,6 +279,40 @@ function MessageList() {
           {t("messages.loadMore")}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** First run: an empty inbox shows how to send this device a test push. */
+function EmptyInbox({ deviceKey }: { deviceKey: string }) {
+  const [origin, setOrigin] = useState("");
+  const [copied, setCopied] = useState(false);
+  const { t } = useI18n();
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  const curl = `curl ${origin}/${deviceKey}/Hello`;
+
+  const copy = useCallback(async () => {
+    await navigator.clipboard.writeText(curl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }, [curl]);
+
+  return (
+    <div className="space-y-3 py-12 text-center">
+      <BrandGlyph className="mx-auto h-8 w-auto opacity-60" />
+      <p className="text-sm text-muted-foreground">{t("messages.empty")}</p>
+      <button
+        type="button"
+        onClick={copy}
+        className="block w-full rounded-lg bg-muted p-3 text-left font-mono text-xs break-all active:opacity-70"
+      >
+        {curl}
+      </button>
+      <p className="text-xs text-muted-foreground">{copied ? t("common.copied") : t("messages.tapToCopy")}</p>
     </div>
   );
 }

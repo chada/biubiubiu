@@ -22,8 +22,7 @@ export const ko = {
   "common.retry": "다시 시도",
 
   "nav.inbox": "수신함",
-  "nav.send": "보내기",
-  "nav.me": "내 정보",
+  "nav.me": "설정",
 
   "meta.description": "스크립트와 알림을 위한 셀프 호스팅 푸시 알림",
   "meta.message": "메시지 {id}",
@@ -57,12 +56,13 @@ export const ko = {
   "messages.markAllRead": "모두 읽음으로 표시",
   "messages.allRead": "모두 읽었습니다",
   "messages.loadMore": "더 보기",
+  "messages.tapToCopy": "탭하여 복사",
   "messages.all": "전체",
-  "messages.empty": "아직 메시지가 없습니다. 푸시를 보내면 여기에 표시됩니다.",
+  "messages.empty": "아직 메시지가 없습니다. 테스트를 보내 보세요:",
   "messages.encryptedTitle": "암호화된 메시지",
   "messages.encryptedPreview": "암호화된 내용 (상세 페이지에서 복호화)",
 
-  "detail.noKey": "이 기기에 암호화 키가 없습니다. 먼저 '내 정보' 탭에서 등록하세요.",
+  "detail.noKey": "이 기기에 암호화 키가 없습니다. 먼저 '설정'에서 등록하세요.",
   "detail.decryptFailed": "복호화하지 못했습니다",
   "detail.decryptFailedWith": "복호화하지 못했습니다: {error}",
   "detail.copyContent": "내용 복사",
@@ -162,14 +162,8 @@ export const ko = {
   "settings.api.mcp":
     "MCP 엔드포인트: POST {origin}/mcp (Bearer API 토큰) · 추가 매개변수: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
-  "quick.placeholder": "무엇을 보낼까요?",
-  "quick.more": "추가 옵션",
-  "quick.target": "보낼 대상",
-  "quick.thisDevice": "이 기기",
-  "quick.noTarget": "'수신함' 탭에서 알림을 켜면 이 기기로 보낼 수 있고, 관리 대시보드에 로그인하면 다른 기기로도 보낼 수 있습니다.",
-
   "me.device": "이 기기",
-  "me.notSubscribed": "이 기기에서 아직 알림이 켜져 있지 않습니다. '수신함' 탭에서 켜세요.",
+  "me.notSubscribed": "이 기기에서 아직 알림이 켜져 있지 않습니다. '수신함'에서 켜세요.",
   "me.deviceKey": "기기 키",
   "me.curl": "이 기기로 보내기",
   "me.curlHint": "이 기기 키를 아는 사람은 누구나 이 기기로 보낼 수 있습니다. 유출되면 관리 대시보드에서 키를 교체하세요.",
@@ -180,7 +174,6 @@ export const ko = {
   "me.mute": "음소거",
   "me.unmute": "{group} 음소거 해제",
   "me.saved": "저장했습니다",
-  "me.admin": "관리 대시보드 →",
 
   "admin.title": "관리",
   "admin.backToApp": "← 앱으로 돌아가기",

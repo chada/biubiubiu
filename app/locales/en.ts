@@ -22,8 +22,7 @@ export const en = {
   "common.retry": "Try again",
 
   "nav.inbox": "Inbox",
-  "nav.send": "Send",
-  "nav.me": "Me",
+  "nav.me": "Settings",
 
   "meta.description": "Self-hosted push notifications for scripts and alerts",
   "meta.message": "Message {id}",
@@ -59,12 +58,13 @@ export const en = {
   "messages.markAllRead": "Mark all read",
   "messages.allRead": "All caught up",
   "messages.loadMore": "Load more",
+  "messages.tapToCopy": "Tap to copy",
   "messages.all": "All",
-  "messages.empty": "No messages yet. Messages appear here once you send a push.",
+  "messages.empty": "No messages yet. Send yourself a test:",
   "messages.encryptedTitle": "Encrypted message",
   "messages.encryptedPreview": "Encrypted content (decrypted on the detail page)",
 
-  "detail.noKey": "No encryption key on this device. Set one on the Me tab first.",
+  "detail.noKey": "No encryption key on this device. Add one in Settings first.",
   "detail.decryptFailed": "Decryption failed",
   "detail.decryptFailedWith": "Decryption failed: {error}",
   "detail.copyContent": "Copy content",
@@ -167,15 +167,8 @@ export const en = {
   "settings.api.mcp":
     "MCP endpoint: POST {origin}/mcp (Bearer API token) · More parameters: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
-  "quick.placeholder": "What do you want to send?",
-  "quick.more": "More options",
-  "quick.target": "Send to",
-  "quick.thisDevice": "This device",
-  "quick.noTarget":
-    "Enable notifications on the Inbox tab to send to this device, or sign in to the admin dashboard to send to others.",
-
   "me.device": "This device",
-  "me.notSubscribed": "Notifications aren't enabled on this device yet. Turn them on in the Inbox tab.",
+  "me.notSubscribed": "Notifications aren't enabled on this device yet. Turn them on from the Inbox.",
   "me.deviceKey": "Device key",
   "me.curl": "Send to this device",
   "me.curlHint":
@@ -187,7 +180,6 @@ export const en = {
   "me.mute": "Mute",
   "me.unmute": "Unmute {group}",
   "me.saved": "Saved",
-  "me.admin": "Admin dashboard →",
 
   "admin.title": "Admin",
   "admin.backToApp": "← Back to app",

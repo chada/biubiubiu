@@ -8,12 +8,12 @@ import type { ApiMe } from "./types";
  */
 export type ClientStatus = "loading" | "unsubscribed" | "pending" | "ready" | "error";
 
-/** State the client layout shares with the Inbox, Send, Me and message pages. */
+/** State the client layout shares with the Inbox, Me and message pages. */
 export interface ClientContext {
   status: ClientStatus;
   device: ApiMe | null;
   error: string;
-  /** This device's unread count; drives the tab bar and the app badge. */
+  /** This device's unread count; drives the app badge. */
   unread: number;
   setUnread: (unread: number) => void;
   setDevice: (device: ApiMe) => void;
@@ -22,9 +22,9 @@ export interface ClientContext {
   subscribe: () => Promise<void>;
 }
 
-/** Fills the space above the tab bar, so a page's primary action can sit in the bottom third. */
+/** Fills the viewport, so a page's primary action can sit in the bottom third. */
 export const FULL_HEIGHT = {
-  minHeight: "calc(100dvh - 6rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+  minHeight: "calc(100dvh - max(1rem, env(safe-area-inset-top)) - max(1rem, env(safe-area-inset-bottom)))",
 };
 
 export function useClient(): ClientContext {

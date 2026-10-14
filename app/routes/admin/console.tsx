@@ -34,7 +34,6 @@ const LEVELS = [
 ] as const;
 const URL_PRESETS = [
   { label: "nav.inbox", value: "/" },
-  { label: "nav.send", value: "/send" },
   { label: "nav.me", value: "/me" },
   { label: "admin.nav.logs", value: "/admin/logs" },
 ] as const;

@@ -22,8 +22,7 @@ export const zh = {
   "common.retry": "重试",
 
   "nav.inbox": "收件箱",
-  "nav.send": "发送",
-  "nav.me": "我的",
+  "nav.me": "设置",
 
   "meta.description": "自建推送服务 · 脚本告警直达手机",
   "meta.message": "消息 {id}",
@@ -56,12 +55,13 @@ export const zh = {
   "messages.markAllRead": "全部已读",
   "messages.allRead": "没有未读消息",
   "messages.loadMore": "加载更多",
+  "messages.tapToCopy": "点击复制",
   "messages.all": "全部",
-  "messages.empty": "暂无消息。发送一条推送后会自动出现在这里。",
+  "messages.empty": "暂无消息。给自己发一条试试：",
   "messages.encryptedTitle": "加密消息",
   "messages.encryptedPreview": "加密内容（在详情页解密）",
 
-  "detail.noKey": "本机未配置加密密钥，请先在「我的」页设置。",
+  "detail.noKey": "本机未配置加密密钥，请先在「设置」中添加。",
   "detail.decryptFailed": "解密失败",
   "detail.decryptFailedWith": "解密失败：{error}",
   "detail.copyContent": "复制内容",
@@ -159,12 +159,6 @@ export const zh = {
   "settings.api.mcp":
     "MCP 端点：POST {origin}/mcp（Bearer API 令牌）· 支持更多参数：subtitle、markdown、badge、id、ttl、level、scheduledAt、toGroup、deviceKeys。",
 
-  "quick.placeholder": "想发送什么？",
-  "quick.more": "更多选项",
-  "quick.target": "发送到",
-  "quick.thisDevice": "本设备",
-  "quick.noTarget": "在「收件箱」页启用通知后可发送到本设备；登录管理后台后可发送到其他设备。",
-
   "me.device": "本设备",
   "me.notSubscribed": "此设备尚未启用通知。请在「收件箱」页开启。",
   "me.deviceKey": "设备密钥",
@@ -177,7 +171,6 @@ export const zh = {
   "me.mute": "静音",
   "me.unmute": "取消静音 {group}",
   "me.saved": "已保存",
-  "me.admin": "管理后台 →",
 
   "admin.title": "管理后台",
   "admin.backToApp": "← 返回应用",

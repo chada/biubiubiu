@@ -19,7 +19,7 @@ All examples use `https://push.example.com`; replace it with your own domain.
 | **API token** | Created in the admin dashboard (**API tokens**) or with `POST /api/admin/tokens` | Scripts, CI and MCP clients, limited to the token's scopes |
 | **Master key** | `MASTER_KEY` Worker secret | Bootstrap: signing in to the admin dashboard and creating the first tokens. Accepted everywhere a token is, with full `admin` rights |
 | **Admin session** | `bb_admin` cookie set by `POST /api/admin/session` | The admin dashboard (browser only) |
-| **Device key** | Issued per device at subscribe time (shown on the Me tab and in the admin dashboard) | Sending to that one device (URL path, `/push` with a single `device_key`) |
+| **Device key** | Issued per device at subscribe time (shown in the app's Settings and in the admin dashboard) | Sending to that one device (URL path, `/push` with a single `device_key`) |
 | **Device secret** | Issued once to the subscribing browser, stored only as a hash | Re-binding that device to a new push endpoint (`POST /api/subscribe`); the device's own inbox (`/api/me/*`, `Authorization: Device <secret>`) |
 
 The device key is send-only: it cannot be used to re-register or take over a device.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { PlusIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -29,8 +29,19 @@ export default function Me() {
     setError(failed ? message : "");
   }, []);
 
+  // Confirmations fade on their own; errors stay until the next action.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   return (
     <div className="space-y-4">
+      <Link to="/" className={cn(buttonVariants({ variant: "ghost" }), "-ml-2 h-11")}>
+        <ChevronLeftIcon className="size-5" />
+        {t("nav.inbox")}
+      </Link>
       <h1 className="text-2xl font-bold">{t("nav.me")}</h1>
 
       {notice && <div className="rounded-lg border border-green-500/50 bg-green-500/10 p-3 text-sm">{notice}</div>}
@@ -47,11 +58,8 @@ export default function Me() {
         </>
       ) : (
         <Card>
-          <CardContent className="space-y-3">
+          <CardContent>
             <p className="text-sm text-muted-foreground">{t("me.notSubscribed")}</p>
-            <Link to="/" className={cn(buttonVariants({ variant: "outline" }), "h-11 w-full")}>
-              {t("nav.inbox")}
-            </Link>
           </CardContent>
         </Card>
       )}
@@ -67,15 +75,6 @@ export default function Me() {
           <LanguageSwitcher className="data-[size=default]:h-11" />
         </CardContent>
       </Card>
-
-      <div className="py-2 text-center">
-        <Link
-          to="/admin"
-          className="inline-flex h-11 items-center px-3 text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
-          {t("me.admin")}
-        </Link>
-      </div>
     </div>
   );
 }

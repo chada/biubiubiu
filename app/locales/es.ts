@@ -22,8 +22,7 @@ export const es = {
   "common.retry": "Reintentar",
 
   "nav.inbox": "Bandeja",
-  "nav.send": "Enviar",
-  "nav.me": "Perfil",
+  "nav.me": "Ajustes",
 
   "meta.description": "Notificaciones push autoalojadas para scripts y alertas",
   "meta.message": "Mensaje {id}",
@@ -59,12 +58,13 @@ export const es = {
   "messages.markAllRead": "Marcar todo como leído",
   "messages.allRead": "Todo leído",
   "messages.loadMore": "Cargar más",
+  "messages.tapToCopy": "Toca para copiar",
   "messages.all": "Todos",
-  "messages.empty": "Aún no hay mensajes. Aparecerán aquí cuando envíes un push.",
+  "messages.empty": "Aún no hay mensajes. Envíate una prueba:",
   "messages.encryptedTitle": "Mensaje cifrado",
   "messages.encryptedPreview": "Contenido cifrado (se descifra en la página de detalle)",
 
-  "detail.noKey": "Este dispositivo no tiene clave de cifrado. Configúrala primero en la pestaña Perfil.",
+  "detail.noKey": "Este dispositivo no tiene clave de cifrado. Configúrala primero en Ajustes.",
   "detail.decryptFailed": "No se pudo descifrar",
   "detail.decryptFailedWith": "No se pudo descifrar: {error}",
   "detail.copyContent": "Copiar contenido",
@@ -173,16 +173,8 @@ export const es = {
   "settings.api.mcp":
     "Endpoint MCP: POST {origin}/mcp (Bearer token de API) · Más parámetros: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
-  "quick.placeholder": "¿Qué quieres enviar?",
-  "quick.more": "Más opciones",
-  "quick.target": "Enviar a",
-  "quick.thisDevice": "Este dispositivo",
-  "quick.noTarget":
-    "Activa las notificaciones en la pestaña Bandeja para enviar a este dispositivo, o inicia sesión en el panel de administración para enviar a otros.",
-
   "me.device": "Este dispositivo",
-  "me.notSubscribed":
-    "Las notificaciones aún no están activadas en este dispositivo. Actívalas en la pestaña Bandeja.",
+  "me.notSubscribed": "Las notificaciones aún no están activadas en este dispositivo. Actívalas desde la Bandeja.",
   "me.deviceKey": "Clave del dispositivo",
   "me.curl": "Enviar a este dispositivo",
   "me.curlHint":
@@ -194,7 +186,6 @@ export const es = {
   "me.mute": "Silenciar",
   "me.unmute": "Dejar de silenciar {group}",
   "me.saved": "Guardado",
-  "me.admin": "Panel de administración →",
 
   "admin.title": "Administración",
   "admin.backToApp": "← Volver a la app",

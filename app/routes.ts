@@ -4,7 +4,6 @@ export default [
   // Mobile client: authenticated by this device's secret.
   layout("routes/client/layout.tsx", [
     index("routes/client/inbox.tsx"),
-    route("send", "routes/client/send.tsx"),
     route("me", "routes/client/me.tsx"),
     // The service worker opens this path when a notification is tapped.
     route("messages/:id", "routes/client/message.tsx"),
@@ -28,4 +27,5 @@ export default [
   route("activity", "routes/redirects.tsx", { id: "redirect-activity" }),
   route("devices", "routes/redirects.tsx", { id: "redirect-devices" }),
   route("settings", "routes/redirects.tsx", { id: "redirect-settings" }),
+  route("send", "routes/redirects.tsx", { id: "redirect-send" }),
 ] satisfies RouteConfig;
