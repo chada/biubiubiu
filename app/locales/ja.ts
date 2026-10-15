@@ -340,6 +340,7 @@ export const ja = {
   "reset.send": "リセットリンクを送信",
   "reset.haveCode": "リセットコードを持っている",
   "reset.sentTitle": "デバイスを確認してください",
+  "reset.sentTitleEmail": "メールとデバイスを確認してください",
   "reset.sentDescription": "{email} のアカウントが存在する場合、リセットリンクを送りました。30 分間有効です。",
   "reset.codeDescription": "受け取ったリセットコードを入力してください。",
   "reset.invalid": "このリセットリンクは無効か期限切れです",

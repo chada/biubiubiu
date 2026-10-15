@@ -354,6 +354,7 @@ export const es = {
   "reset.send": "Enviar enlace",
   "reset.haveCode": "Tengo un código",
   "reset.sentTitle": "Revisa tus dispositivos",
+  "reset.sentTitleEmail": "Revisa tu correo y tus dispositivos",
   "reset.sentDescription": "Si existe una cuenta para {email}, el enlace va en camino. Es válido durante 30 minutos.",
   "reset.codeDescription": "Introduce el código que recibiste.",
   "reset.invalid": "Este enlace no es válido o ha caducado",

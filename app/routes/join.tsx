@@ -45,13 +45,18 @@ export default function Join() {
   );
 
   useEffect(() => {
-    const token = window.location.hash.slice(1);
-    if (token) {
+    const readToken = () => {
+      const token = window.location.hash.slice(1);
+      if (!token) return;
       // Keep the token out of history and anything that copies the URL from here on.
       history.replaceState(null, "", window.location.pathname);
       look({ token });
-    }
+    };
+    readToken();
     setCheckedLink(true);
+    // An invite link opened while this page is already showing only changes the hash.
+    window.addEventListener("hashchange", readToken);
+    return () => window.removeEventListener("hashchange", readToken);
   }, [look]);
 
   const submitCode = (event: FormEvent) => {

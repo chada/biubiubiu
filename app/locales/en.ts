@@ -346,6 +346,7 @@ export const en = {
   "reset.send": "Send reset link",
   "reset.haveCode": "I have a reset code",
   "reset.sentTitle": "Check your devices",
+  "reset.sentTitleEmail": "Check your email and devices",
   "reset.sentDescription": "If an account exists for {email}, a reset link is on its way. It's valid for 30 minutes.",
   "reset.codeDescription": "Enter the reset code you were given.",
   "reset.invalid": "This reset link is invalid or has expired",

@@ -58,14 +58,19 @@ export default function Reset() {
     getAuthMode()
       .then((mode) => setEmailEnabled(mode.mode === "accounts" && mode.emailEnabled))
       .catch(() => {});
-    const token = window.location.hash.slice(1);
-    if (token) {
+    const readToken = () => {
+      const token = window.location.hash.slice(1);
+      if (!token) return false;
       // Keep the token out of history and anything that copies the URL from here on.
       history.replaceState(null, "", window.location.pathname);
       look({ token });
-    } else {
-      setView("request");
-    }
+      return true;
+    };
+    if (!readToken()) setView("request");
+    // A reset link opened while this page is already showing (e.g. tapping the reset
+    // notification on the "check your devices" screen) only changes the hash.
+    window.addEventListener("hashchange", readToken);
+    return () => window.removeEventListener("hashchange", readToken);
   }, [look]);
 
   /** Wraps a submit handler with the busy flag and a translated error. */
@@ -124,7 +129,7 @@ export default function Reset() {
     content = (
       <Card>
         <CardHeader>
-          <CardTitle>{t("reset.sentTitle")}</CardTitle>
+          <CardTitle>{emailEnabled ? t("reset.sentTitleEmail") : t("reset.sentTitle")}</CardTitle>
           <CardDescription>{t("reset.sentDescription", { email })}</CardDescription>
         </CardHeader>
         <CardContent>

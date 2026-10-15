@@ -339,6 +339,7 @@ export const ko = {
   "reset.send": "재설정 링크 보내기",
   "reset.haveCode": "재설정 코드가 있어요",
   "reset.sentTitle": "기기를 확인하세요",
+  "reset.sentTitleEmail": "이메일과 기기를 확인하세요",
   "reset.sentDescription": "{email} 계정이 있다면 재설정 링크를 보냈습니다. 30분 동안 유효합니다.",
   "reset.codeDescription": "받은 재설정 코드를 입력하세요.",
   "reset.invalid": "재설정 링크가 잘못되었거나 만료되었습니다",

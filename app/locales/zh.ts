@@ -335,6 +335,7 @@ export const zh = {
   "reset.send": "发送重置链接",
   "reset.haveCode": "我有重置码",
   "reset.sentTitle": "请查看你的设备",
+  "reset.sentTitleEmail": "请查看邮箱和设备",
   "reset.sentDescription": "如果 {email} 对应的账号存在，重置链接已在路上，30 分钟内有效。",
   "reset.codeDescription": "输入你收到的重置码。",
   "reset.invalid": "重置链接无效或已过期",
