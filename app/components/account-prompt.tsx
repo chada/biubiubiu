@@ -1,7 +1,7 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { BrandGlyph } from "@/components/brand";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { ClientCorner } from "@/components/client-corner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, claimThisDevice, signInClient, signOutClient } from "@/lib/api";
@@ -21,9 +21,7 @@ export function AccountPrompt() {
   return (
     <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
       <div className="space-y-3 text-center">
-        <div className="flex justify-end pb-6">
-          <LanguageSwitcher compact />
-        </div>
+        <ClientCorner />
         <BrandGlyph className="mx-auto h-12 w-auto" />
       </div>
       {account.signedIn ? <ClaimDevice /> : <SignInForm />}

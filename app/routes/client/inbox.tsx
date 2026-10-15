@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { BellIcon, CheckCheckIcon, SettingsIcon, ShareIcon } from "lucide-react";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { ClientCorner } from "@/components/client-corner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError, apiMe } from "@/lib/api";
@@ -34,7 +34,7 @@ export default function Inbox() {
     return (
       <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
         <div className="space-y-3 text-center">
-          <CornerLanguage />
+          <ClientCorner />
           <BellIcon className="mx-auto size-10 text-muted-foreground" />
           <h1 className="text-xl font-semibold">{t("home.pendingTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t("home.pendingHint")}</p>
@@ -48,8 +48,11 @@ export default function Inbox() {
   if (status === "error") {
     return (
       <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
-        <div className="mt-12 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
+        <div>
+          <ClientCorner />
+          <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+            {error}
+          </div>
         </div>
         <Button size="lg" className="h-12 w-full text-base" onClick={() => refreshDevice()}>
           {t("common.retry")}
@@ -60,14 +63,6 @@ export default function Inbox() {
   return <MessageList />;
 }
 
-/** Language picker for the screens shown before Settings is reachable. */
-function CornerLanguage() {
-  return (
-    <div className="flex justify-end pb-6">
-      <LanguageSwitcher compact />
-    </div>
-  );
-}
 
 function Onboarding() {
   const { subscribe } = useClient();
@@ -102,7 +97,7 @@ function Onboarding() {
   return (
     <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
       <div className="space-y-3 text-center">
-        <CornerLanguage />
+        <ClientCorner />
         <BrandGlyph className="mx-auto h-12 w-auto" />
         <h1 className="text-2xl font-bold">biubiubiu</h1>
         <p className="text-sm text-muted-foreground">{t("home.tagline")}</p>
