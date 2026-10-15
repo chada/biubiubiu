@@ -118,15 +118,28 @@ people share one server, for example a household or a small team:
 
 ### Turning it on
 
-1. Add the `ACCOUNT_LIMITER` and `RECOVERY_LIMITER` bindings from
-   `wrangler.jsonc` to your own config (`wrangler.local.jsonc`) if you keep one.
-2. Set the variable and deploy (migrations add the account tables):
+1. If you keep your own `wrangler.local.jsonc`, copy the `ACCOUNT_LIMITER` and
+   `RECOVERY_LIMITER` bindings from `wrangler.jsonc` into it. Without them,
+   sign-in and reset attempts are not rate limited (the Worker logs a warning).
+2. Set `AUTH_MODE` to `accounts`. It is not a secret, so a plain variable in
+   your wrangler config is enough:
+
+   ```jsonc
+   "vars": {
+     "AUTH_MODE": "accounts"
+   }
+   ```
+
+   Then deploy (migrations add the account tables first):
 
    ```bash
-   npx wrangler secret put AUTH_MODE   # enter: accounts
    npm run deploy
    ```
 
+   With the Deploy button, add `AUTH_MODE` under **Settings → Variables and
+   Secrets** in the Worker's dashboard page instead. Note that `vars` in a
+   wrangler config replace dashboard variables on every deploy, so set each
+   variable in one place only.
 3. Open `/admin`. With no accounts yet, it asks for `MASTER_KEY` once, then the
    first admin's name, email and password. Every existing device is assigned
    to that admin.
@@ -171,15 +184,54 @@ iteration count, so changing the setting never breaks existing passwords.
 
 ### Email (optional)
 
-Without email, invites and admin resets are links and codes the admin passes
-on, and self-service resets go to the user's devices. To also email them, set
-up [Cloudflare Email Service](https://developers.cloudflare.com/email-service/)
-sending (in beta at the time of writing; sending to arbitrary addresses needs
-Workers Paid):
+Without email, everything still works:
 
-1. Onboard your domain: `npx wrangler email sending enable example.com`.
-2. Uncomment the `send_email` binding (`EMAIL`) in your wrangler config.
-3. Set `EMAIL_FROM`, for example `push@example.com`.
+- **Invites** are a link and a code that the admin passes on.
+- **Forgot password?** pushes the reset link to the person's own devices.
+- **Admin resets** (Users → Reset password) are a link and code to hand over.
+
+With [Cloudflare Email Service](https://developers.cloudflare.com/email-service/)
+set up, all three are also emailed. Email Sending is in open beta at the time
+of writing, and sending to arbitrary addresses needs Workers Paid.
+
+1. **Onboard the sending domain.** This adds the SPF and DKIM DNS records to the
+   zone, which must be on your Cloudflare account. They usually take effect
+   within 5–15 minutes:
+
+   ```bash
+   npx wrangler email sending enable example.com
+   npx wrangler email sending dns get example.com   # check the records
+   ```
+
+   You can onboard a subdomain instead (for example `notify.example.com`) to
+   keep this mail apart from your main domain's mail.
+
+2. **Add the binding and the sender** to your wrangler config. `EMAIL_FROM`
+   must be on the onboarded domain:
+
+   ```jsonc
+   "send_email": [{ "name": "EMAIL" }],
+   "vars": {
+     "AUTH_MODE": "accounts",
+     "EMAIL_FROM": "push@example.com"
+   }
+   ```
+
+3. **Deploy** with `npm run deploy`.
+
+4. **Check it.** `GET /api/account/mode` should show `"emailEnabled": true`.
+   Invite an address you control: the Users page says "Sent to …" when the
+   email went out.
+
+Things to know:
+
+- Email is used only when both `EMAIL` and `EMAIL_FROM` are set.
+- If a send fails, the link and code still show on screen, and the failure is
+  logged without breaking anything.
+- New accounts start with conservative daily sending limits.
+- A DMARC record for the domain (for example `v=DMARC1; p=none;`) helps keep
+  mail out of spam folders.
+- Emails and the reset notification are in English only for now.
 
 ### Turning it off
 
