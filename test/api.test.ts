@@ -1472,3 +1472,100 @@ describe("message list paging", () => {
     expect(status).toBe(400);
   });
 });
+
+describe("scheduled list paging", () => {
+  interface ScheduledBody {
+    scheduled: { id: string; status: string; scheduledAt: number }[];
+    nextCursor: string | null;
+  }
+
+  async function seedScheduled(count: number, status: (i: number) => string): Promise<void> {
+    const base = Date.now() + 3600_000;
+    for (let i = 0; i < count; i++) {
+      await env.DB.prepare(
+        "INSERT INTO scheduled (id, payload, scheduled_at, status, created_at) VALUES (?, '{}', ?, ?, ?)"
+      )
+        .bind(`s${String(i).padStart(3, "0")}`, base + Math.floor(i / 2) * 1000, status(i), Date.now())
+        .run();
+    }
+  }
+
+  async function allPages(query: string, limit: number): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const params = new URLSearchParams(query);
+      params.set("limit", String(limit));
+      if (cursor) params.set("cursor", cursor);
+      const { status, body } = await jsonCall<ScheduledBody>(`/api/scheduled?${params}`, { headers: authHeaders() });
+      expect(status).toBe(200);
+      ids.push(...body.scheduled.map((r) => r.id));
+      cursor = body.nextCursor;
+    } while (cursor);
+    return ids;
+  }
+
+  it("pages by scheduled time, latest first, without gaps or repeats", async () => {
+    await seedScheduled(9, () => "pending");
+    const all = await env.DB.prepare("SELECT id FROM scheduled ORDER BY scheduled_at DESC, id DESC").all<{ id: string }>();
+    expect(await allPages("", 4)).toEqual(all.results?.map((r) => r.id));
+  });
+
+  it("filters by status across pages and rejects unknown statuses", async () => {
+    await seedScheduled(10, (i) => (i % 3 === 0 ? "pending" : "sent"));
+    expect((await allPages("status=pending", 2)).sort()).toEqual(["s000", "s003", "s006", "s009"]);
+    const bad = await jsonCall("/api/scheduled?status=nope", { headers: authHeaders() });
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe("retention cleanup", () => {
+  const DAY = 24 * 3600_000;
+
+  async function seed(): Promise<void> {
+    const old = Date.now() - 40 * DAY;
+    const recent = Date.now() - 2 * DAY;
+    await env.DB.prepare("INSERT INTO messages (id, title, created_at) VALUES ('live', 'kept', ?)").bind(old).run();
+    const log = (id: number, messageId: string | null, status: string, at: number) =>
+      env.DB.prepare("INSERT INTO push_logs (id, message_id, device_id, status, created_at) VALUES (?, ?, 'd', ?, ?)")
+        .bind(id, messageId, status, at)
+        .run();
+    await log(1, "live", "sent", old); // inbox entry of a live message: kept
+    await log(2, "gone", "sent", old); // its message was deleted: pruned
+    await log(3, "live", "failed", old); // old failure: pruned
+    await log(4, "live", "skipped", old); // old skip: pruned
+    await log(5, "live", "failed", recent); // recent: kept
+    const job = (id: string, status: string, at: number, sentAt: number | null) =>
+      env.DB.prepare(
+        "INSERT INTO scheduled (id, payload, scheduled_at, status, created_at, sent_at) VALUES (?, '{}', ?, ?, ?, ?)"
+      )
+        .bind(id, at, status, at, sentAt)
+        .run();
+    await job("old-sent", "sent", old, old); // pruned
+    await job("old-canceled", "canceled", old, null); // pruned
+    await job("old-pending", "pending", old, null); // never pruned: still due
+    await job("recent-failed", "failed", recent, recent); // kept
+  }
+
+  async function remaining(): Promise<{ logs: number[]; scheduled: string[] }> {
+    const logs = await env.DB.prepare("SELECT id FROM push_logs ORDER BY id").all<{ id: number }>();
+    const jobs = await env.DB.prepare("SELECT id FROM scheduled ORDER BY id").all<{ id: string }>();
+    return { logs: logs.results!.map((r) => r.id), scheduled: jobs.results!.map((r) => r.id) };
+  }
+
+  it("prunes old logs no inbox shows and old finished scheduled pushes", async () => {
+    await seed();
+    const result = await runCleanup(env as unknown as Env);
+    expect(result).toMatchObject({ logs: 3, scheduled: 2 });
+    expect(await remaining()).toEqual({ logs: [1, 5], scheduled: ["old-pending", "recent-failed"] });
+  });
+
+  it("keeps everything when RETENTION_DAYS is 0, and honours a shorter window", async () => {
+    await seed();
+    await runCleanup({ ...(env as unknown as Env), RETENTION_DAYS: "0" });
+    expect((await remaining()).logs).toHaveLength(5);
+
+    await runCleanup({ ...(env as unknown as Env), RETENTION_DAYS: "1" });
+    expect(await remaining()).toEqual({ logs: [1], scheduled: ["old-pending"] });
+  });
+});

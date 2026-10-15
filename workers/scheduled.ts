@@ -6,10 +6,13 @@ import {
   claimScheduled,
   completeScheduled,
   deleteExpiredMessages,
+  pruneDeliveryLogs,
+  pruneScheduled,
   dueScheduled,
   failStaleScheduled,
 } from './store';
 import type { Env, MessageInput, SendTarget } from './types';
+import { toInt } from './util';
 
 export interface ScheduledPayload {
   input: MessageInput;
@@ -64,9 +67,29 @@ export async function runDueScheduled(
   return { sent, failed };
 }
 
-/** Hourly maintenance: drop expired messages and, in accounts mode, stale sessions and invites. */
-export async function runCleanup(env: Env): Promise<{ messages: number }> {
+export const DEFAULT_RETENTION_DAYS = 30;
+
+/** RETENTION_DAYS as days, or null to keep everything ("0"); unset or invalid means the default. */
+export function retentionDays(env: Pick<Env, 'RETENTION_DAYS'>): number | null {
+  const days = toInt(env.RETENTION_DAYS);
+  if (days === undefined || days < 0) return DEFAULT_RETENTION_DAYS;
+  return days === 0 ? null : days;
+}
+
+/**
+ * Hourly maintenance: drop expired messages, delivery logs and finished scheduled pushes
+ * past the retention window and, in accounts mode, stale sessions and invites.
+ */
+export async function runCleanup(env: Env): Promise<{ messages: number; logs: number; scheduled: number }> {
   const messages = await deleteExpiredMessages(env.DB);
+  const days = retentionDays(env);
+  let logs = 0;
+  let scheduled = 0;
+  if (days !== null) {
+    const before = Date.now() - days * 24 * 3600_000;
+    logs = await pruneDeliveryLogs(env.DB, before);
+    scheduled = await pruneScheduled(env.DB, before);
+  }
   if (isAccountsMode(env)) await cleanupAccounts(env.DB, Date.now());
-  return { messages };
+  return { messages, logs, scheduled };
 }

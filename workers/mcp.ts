@@ -130,8 +130,8 @@ function createServer(env: Env, principal: Principal): McpServer {
     async () => {
       const blocked = denied('read');
       if (blocked) return blocked;
-      const rows = await listScheduled(env.DB, 50);
-      return textResult(rows);
+      const { items } = await listScheduled(env.DB, { limit: 50 });
+      return textResult(items);
     }
   );
 

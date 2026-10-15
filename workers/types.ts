@@ -11,6 +11,8 @@ export interface Env {
   PASSWORD_ITERATIONS?: string;
   /** "true" lets new devices receive pushes without approval. */
   OPEN_REGISTRATION?: string;
+  /** Days to keep delivery logs and finished scheduled pushes; default 30, "0" keeps them forever. */
+  RETENTION_DAYS?: string;
   /** Comma-separated origins allowed to call the public CORS endpoints; unset means `*`. */
   CORS_ORIGINS?: string;
   /** Failed-authentication limiter, keyed by client IP. Optional so a missing binding fails open. */

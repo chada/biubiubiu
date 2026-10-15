@@ -156,7 +156,7 @@ curl -X POST https://push.example.com/api/send \
 | --- | --- | --- |
 | `POST /api/send` | `send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
 | `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
-| `GET /api/scheduled` · `DELETE /api/scheduled/:id` | `read` · `admin` | List / cancel scheduled pushes |
+| `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes, latest `scheduledAt` first, with `nextCursor` for the next page / cancel one |
 | `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them); `pending` tells a device waiting for approval apart from one an admin disabled |
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
 | `POST /api/devices/bulk` | `admin` | One change to up to 500 devices: `{ids, action}` with `action` one of `approve`, `disable`, `delete`, `addToGroup` (plus `group`) or `setOwner` (plus `ownerId`, accounts mode); returns `{changed, missing}` |
@@ -208,6 +208,11 @@ A pending (not yet approved) device gets an empty inbox.
   network errors are retried once; a 429 is retried once only when its
   `Retry-After` is 2 seconds or less. Devices whose subscription is gone
   (404/410) are removed.
+- **Retention.** Every hour, delivery logs and finished scheduled pushes (sent,
+  failed or canceled) older than `RETENTION_DAYS` (default 30) are deleted. A
+  sent log is also a device's inbox entry, so it is kept for as long as its
+  message exists; only failed and skipped logs, and logs of deleted or expired
+  messages, are pruned. `RETENTION_DAYS=0` keeps everything.
 
 ### Device groups
 

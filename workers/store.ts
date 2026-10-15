@@ -508,6 +508,56 @@ export async function deleteExpiredMessages(db: D1Database): Promise<number> {
   return res.meta.changes ?? 0;
 }
 
+// ---------------------------------------------------------------- retention
+
+/** Rows deleted per statement, and statements per run, so one cleanup stays well inside a cron's limits. */
+const PRUNE_BATCH = 1000;
+const PRUNE_MAX_BATCHES = 20;
+
+async function pruneInBatches(statement: D1PreparedStatement): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < PRUNE_MAX_BATCHES; i++) {
+    const changed = (await statement.run()).meta.changes ?? 0;
+    total += changed;
+    if (changed < PRUNE_BATCH) break;
+  }
+  return total;
+}
+
+/**
+ * Deletes delivery logs older than `before` that no inbox shows: failed and skipped
+ * deliveries, and sent ones whose message is gone. A sent log of a message that still
+ * exists is that device's inbox entry, so it is kept as long as the message.
+ */
+export function pruneDeliveryLogs(db: D1Database, before: number): Promise<number> {
+  return pruneInBatches(
+    db
+      .prepare(
+        `DELETE FROM push_logs WHERE id IN (
+           SELECT l.id FROM push_logs l LEFT JOIN messages m ON m.id = l.message_id
+           WHERE l.created_at < ?
+             AND (l.status != 'sent' OR m.id IS NULL OR m.is_archive = 0
+                  OR (m.expires_at IS NOT NULL AND m.expires_at <= ?))
+           LIMIT ${PRUNE_BATCH})`
+      )
+      .bind(before, Date.now())
+  );
+}
+
+/** Deletes finished scheduled pushes (sent, failed or canceled) from before `before`. */
+export function pruneScheduled(db: D1Database, before: number): Promise<number> {
+  return pruneInBatches(
+    db
+      .prepare(
+        `DELETE FROM scheduled WHERE id IN (
+           SELECT id FROM scheduled
+           WHERE status IN ('sent', 'failed', 'canceled') AND COALESCE(sent_at, scheduled_at) < ?
+           LIMIT ${PRUNE_BATCH})`
+      )
+      .bind(before)
+  );
+}
+
 // ---------------------------------------------------------------- device inbox
 
 // A device's inbox is the archived, unexpired messages it was actually sent and has not hidden.
@@ -685,7 +735,7 @@ export async function listPushLogs(
     )
     .bind(...bindings, limit + 1)
     .all<PushLogWithMessage>();
-  return toPage(results ?? [], limit);
+  return toPage(results ?? [], limit, (row) => row.created_at);
 }
 
 /** Delivery counts per status since `since`. */
@@ -711,12 +761,38 @@ export async function insertScheduled(
     .run();
 }
 
-export async function listScheduled(db: D1Database, limit = 100): Promise<ScheduledRow[]> {
+export const SCHEDULED_STATUSES = ['pending', 'sending', 'sent', 'failed', 'canceled'] as const;
+export type ScheduledStatus = (typeof SCHEDULED_STATUSES)[number];
+
+export interface ScheduledListOptions {
+  limit?: number;
+  cursor?: Cursor | null;
+  status?: ScheduledStatus;
+}
+
+/** Latest `scheduled_at` first; with `status`, served by idx_scheduled_pending. */
+export async function listScheduled(
+  db: D1Database,
+  options: ScheduledListOptions = {}
+): Promise<Page<ScheduledRow>> {
+  const limit = pageSize(options.limit);
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+  if (options.status) {
+    conditions.push('s.status = ?');
+    bindings.push(options.status);
+  }
+  if (options.cursor) {
+    const after = afterCursor(options.cursor, 's', 'scheduled_at');
+    conditions.push(after.sql);
+    bindings.push(...after.bindings);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db
-    .prepare('SELECT * FROM scheduled ORDER BY scheduled_at DESC LIMIT ?')
-    .bind(Math.min(Math.max(limit, 1), 500))
+    .prepare(`SELECT s.* FROM scheduled s ${where} ORDER BY s.scheduled_at DESC, s.id DESC LIMIT ?`)
+    .bind(...bindings, limit + 1)
     .all<ScheduledRow>();
-  return results ?? [];
+  return toPage(results ?? [], limit, (row) => row.scheduled_at);
 }
 
 export async function cancelScheduled(db: D1Database, id: string): Promise<number> {

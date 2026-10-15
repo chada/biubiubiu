@@ -62,6 +62,8 @@ import {
   PUSH_LOG_STATUSES,
   type PushLogStatus,
   listScheduled,
+  SCHEDULED_STATUSES,
+  type ScheduledStatus,
   markAllDeviceMessagesRead,
   markAllMessagesRead,
   markDeviceMessageRead,
@@ -515,11 +517,24 @@ api.post('/api/send', requireScope('send'), (c) => handleSendRequest(c, false));
 
 api.post('/api/schedule', requireScope('send'), (c) => handleSendRequest(c, true));
 
+/** Latest first; `?cursor=` (from `nextCursor`) pages back, `?status=` filters. */
 api.get('/api/scheduled', requireScope('read'), async (c) => {
-  const rows = await listScheduled(c.env.DB, toInt(c.req.query('limit')) ?? 100);
+  const rawCursor = c.req.query('cursor');
+  const cursor = decodeCursor(rawCursor);
+  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
+  const status = c.req.query('status') || undefined;
+  if (status && !(SCHEDULED_STATUSES as readonly string[]).includes(status)) {
+    return errorResponse(400, `status must be one of: ${SCHEDULED_STATUSES.join(', ')}`);
+  }
+  const page = await listScheduled(c.env.DB, {
+    limit: toInt(c.req.query('limit')),
+    cursor,
+    status: status as ScheduledStatus | undefined,
+  });
   return c.json({
     success: true,
-    scheduled: rows.map((r) => ({
+    nextCursor: page.nextCursor,
+    scheduled: page.items.map((r) => ({
       id: r.id,
       scheduledAt: r.scheduled_at,
       status: r.status,
