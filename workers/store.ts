@@ -390,11 +390,21 @@ export function getMessage(db: D1Database, id: string): Promise<MessageRow | nul
 export interface MessageListOptions {
   group?: string;
   limit?: number;
+  /** Older than this `created_at` (ms). Kept for older clients; `cursor` does not skip timestamp ties. */
   before?: number;
+  cursor?: Cursor | null;
+  /** Case-insensitive substring of the title, subtitle or body. */
+  q?: string;
+  /** Inclusive lower bound on `created_at` (ms). */
+  since?: number;
+  /** Exclusive upper bound on `created_at` (ms). */
+  until?: number;
 }
 
 export interface MessageListResult {
   messages: MessageRow[];
+  /** Pass back as `cursor` (with the same filters) for the next, older page; null on the last page. */
+  nextCursor?: string | null;
   groups: string[];
   unread: number;
 }
@@ -404,23 +414,46 @@ export async function listMessages(
   options: MessageListOptions = {}
 ): Promise<MessageListResult> {
   const now = Date.now();
-  const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
-  const conditions = ["is_archive = 1", '(expires_at IS NULL OR expires_at > ?)'];
+  const limit = pageSize(options.limit);
+  const conditions = ['m.is_archive = 1', '(m.expires_at IS NULL OR m.expires_at > ?)'];
   const bindings: unknown[] = [now];
   if (options.group) {
-    conditions.push('group_name = ?');
+    conditions.push('m.group_name = ?');
     bindings.push(options.group);
   }
   if (options.before) {
-    conditions.push('created_at < ?');
+    conditions.push('m.created_at < ?');
     bindings.push(options.before);
+  }
+  if (options.since !== undefined) {
+    conditions.push('m.created_at >= ?');
+    bindings.push(options.since);
+  }
+  if (options.until !== undefined) {
+    conditions.push('m.created_at < ?');
+    bindings.push(options.until);
+  }
+  const q = options.q?.trim();
+  if (q) {
+    const pattern = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    conditions.push(
+      "(m.title LIKE ? ESCAPE '\\' OR m.subtitle LIKE ? ESCAPE '\\' OR m.body LIKE ? ESCAPE '\\')"
+    );
+    bindings.push(pattern, pattern, pattern);
+  }
+  if (options.cursor) {
+    const after = afterCursor(options.cursor, 'm');
+    conditions.push(after.sql);
+    bindings.push(...after.bindings);
   }
   const { results } = await db
     .prepare(
-      `SELECT * FROM messages WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC LIMIT ?`
+      `SELECT m.* FROM messages m WHERE ${conditions.join(' AND ')}
+       ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
     )
-    .bind(...bindings, limit)
+    .bind(...bindings, limit + 1)
     .all<MessageRow>();
+  const page = toPage(results ?? [], limit);
 
   const { results: groupRows } = await db
     .prepare(
@@ -437,7 +470,8 @@ export async function listMessages(
     .first<{ count: number }>();
 
   return {
-    messages: results ?? [],
+    messages: page.items,
+    nextCursor: page.nextCursor,
     groups: (groupRows ?? []).map((r) => r.group_name),
     unread: unreadRow?.count ?? 0,
   };

@@ -161,7 +161,7 @@ curl -X POST https://push.example.com/api/send \
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
 | `POST /api/devices/bulk` | `admin` | One change to up to 500 devices: `{ids, action}` with `action` one of `approve`, `disable`, `delete`, `addToGroup` (plus `group`) or `setOwner` (plus `ownerId`, accounts mode); returns `{changed, missing}` |
 | `GET /api/groups` · `POST /api/groups` · `PATCH /api/groups/:id` · `DELETE /api/groups/:id` | `admin` | Device groups: list with `deviceCount`, create, rename, delete |
-| `GET /api/messages` (`?group=&limit=&before=`) · `GET /api/messages/:id` | `read` | Message center list + unread count, message detail |
+| `GET /api/messages` (`?group=&q=&since=&until=&limit=&cursor=`) · `GET /api/messages/:id` | `read` | Message center list (newest first, with `nextCursor` for the next page; `q` searches title, subtitle and body) + unread count, message detail |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
 | `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |

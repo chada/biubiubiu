@@ -1411,3 +1411,64 @@ describe("delivery logs", () => {
     expect(badCursor.status).toBe(400);
   });
 });
+
+describe("message list paging", () => {
+  interface ListBody {
+    messages: { id: string; title: string; created_at: number }[];
+    nextCursor: string | null;
+  }
+
+  /** Inserts archived messages; every pair shares a timestamp so pages must break ties by id. */
+  async function seedMessages(titles: string[]): Promise<void> {
+    const base = Date.now() - 3600_000;
+    for (const [i, title] of titles.entries()) {
+      await env.DB.prepare("INSERT INTO messages (id, title, body, created_at) VALUES (?, ?, ?, ?)")
+        .bind(`m${String(i).padStart(3, "0")}`, title, `body ${i}`, base + Math.floor(i / 2) * 1000)
+        .run();
+    }
+  }
+
+  async function allPages(query: string, limit: number): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const params = new URLSearchParams(query);
+      params.set("limit", String(limit));
+      if (cursor) params.set("cursor", cursor);
+      const { status, body } = await jsonCall<ListBody>(`/api/messages?${params}`, { headers: authHeaders() });
+      expect(status).toBe(200);
+      ids.push(...body.messages.map((m) => m.id));
+      cursor = body.nextCursor;
+    } while (cursor);
+    return ids;
+  }
+
+  it("pages newest first without gaps or repeats", async () => {
+    await seedMessages(Array.from({ length: 9 }, (_, i) => `t${i}`));
+    const all = await env.DB.prepare("SELECT id FROM messages ORDER BY created_at DESC, id DESC").all<{ id: string }>();
+    expect(await allPages("", 4)).toEqual(all.results?.map((r) => r.id));
+  });
+
+  it("searches title, subtitle and body, treating % and _ literally", async () => {
+    await seedMessages(["Deploy finished", "deploy failed", "Disk 100% full", "Backup_ok", "Other"]);
+    await env.DB.prepare("UPDATE messages SET subtitle = 'nightly deploy' WHERE title = 'Other'").run();
+    expect((await allPages("q=DEPLOY", 2)).sort()).toEqual(["m000", "m001", "m004"]);
+    expect(await allPages("q=100%25", 2)).toEqual(["m002"]);
+    expect(await allPages("q=dep_oy", 2)).toEqual([]);
+    expect(await allPages("q=body%203", 2)).toEqual(["m003"]);
+  });
+
+  it("filters by time range", async () => {
+    await seedMessages(Array.from({ length: 8 }, (_, i) => `t${i}`));
+    const rows = (await env.DB.prepare("SELECT id, created_at FROM messages").all<{ id: string; created_at: number }>())
+      .results!;
+    const since = rows.find((r) => r.id === "m002")!.created_at;
+    const until = rows.find((r) => r.id === "m006")!.created_at;
+    expect((await allPages(`since=${since}&until=${until}`, 3)).sort()).toEqual(["m002", "m003", "m004", "m005"]);
+  });
+
+  it("rejects a malformed cursor", async () => {
+    const { status } = await jsonCall("/api/messages?cursor=nope", { headers: authHeaders() });
+    expect(status).toBe(400);
+  });
+});

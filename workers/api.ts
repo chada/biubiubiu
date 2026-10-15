@@ -737,11 +737,19 @@ api.delete('/api/groups/:id', requireScope('admin'), async (c) => {
   return c.json({ success: true });
 });
 
+/** Newest first; `?cursor=` (from `nextCursor`) pages back, the other params filter. */
 api.get('/api/messages', requireScope('read'), async (c) => {
+  const rawCursor = c.req.query('cursor');
+  const cursor = decodeCursor(rawCursor);
+  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
   const result = await listMessages(c.env.DB, {
     group: c.req.query('group') || undefined,
     limit: toInt(c.req.query('limit')),
     before: toInt(c.req.query('before')),
+    cursor,
+    q: c.req.query('q') || undefined,
+    since: toInt(c.req.query('since')),
+    until: toInt(c.req.query('until')),
   });
   return c.json({ success: true, ...result });
 });
