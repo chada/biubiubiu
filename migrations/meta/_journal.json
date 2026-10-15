@@ -50,6 +50,13 @@
       "when": 1792037341596,
       "tag": "0006_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1792076752479,
+      "tag": "0007_device_groups",
+      "breakpoints": true
     }
   ]
 }

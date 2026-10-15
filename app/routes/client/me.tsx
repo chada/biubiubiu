@@ -139,8 +139,17 @@ function DeviceCard({ device, report }: { device: ApiMe; report: Report }) {
         </label>
 
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm text-muted-foreground">{t("devices.group")}</span>
-          <Badge variant="outline">{device.group}</Badge>
+          <span className="text-sm text-muted-foreground">{t("groups.label")}</span>
+          <span className="flex flex-wrap justify-end gap-1">
+            {(device.groups ?? [device.group]).filter(Boolean).map((g) => (
+              <Badge key={g} variant="outline">
+                {g}
+              </Badge>
+            ))}
+            {(device.groups ?? [device.group]).filter(Boolean).length === 0 && (
+              <span className="text-sm text-muted-foreground">{t("groups.none")}</span>
+            )}
+          </span>
         </div>
 
         <div className="space-y-1.5">

@@ -146,7 +146,7 @@ curl -X POST https://push.example.com/api/send \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
 
-# Group / device targeting, badge, id-replace, TTL, schedule, encryption
+# Device group / device targeting, badge, id-replace, TTL, schedule, encryption
 -d '{"body":"job done","toGroup":"vip","badge":1,"id":"deploy-status","ttl":3600}'
 -d '{"body":"later","scheduledAt":"2026-10-11T09:00:00Z"}'
 -d '{"ciphertext":"…","iv":"1234567890123456"}'
@@ -157,8 +157,9 @@ curl -X POST https://push.example.com/api/send \
 | `POST /api/send` | `send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
 | `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
 | `GET /api/scheduled` · `DELETE /api/scheduled/:id` | `read` · `admin` | List / cancel scheduled pushes |
-| `GET /api/devices` | `read` | List devices |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `group`, `mutedGroups`, `tags`, `disabled`) |
+| `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them) |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
+| `GET /api/groups` · `POST /api/groups` · `PATCH /api/groups/:id` · `DELETE /api/groups/:id` | `admin` | Device groups: list with `deviceCount`, create, rename, delete |
 | `GET /api/messages` (`?group=&limit=&before=`) · `GET /api/messages/:id` | `read` | Message center list + unread count, message detail |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
 | `GET /api/logs` | `read` | Recent delivery logs (message × device) |
@@ -173,7 +174,7 @@ device secret is not accepted anywhere else.
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
+| `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
 | `GET /api/me/messages` (`?group=&limit=&before=`) | Messages delivered to this device (sent, not hidden, unexpired), with this device's `unread` count |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
@@ -203,6 +204,33 @@ A pending (not yet approved) device gets an empty inbox.
   `Retry-After` is 2 seconds or less. Devices whose subscription is gone
   (404/410) are removed.
 
+### Device groups
+
+`toGroup` sends to the devices in a device group. Only an admin decides who is
+in which group; a device can be in several. A group is not the same as a
+message's `group` param, which is the message's category: receivers filter and
+mute by category, and it does not choose who receives the message.
+
+- **New devices** join `default`. A device that registers again keeps its
+  groups. `group` and `tags` sent to `POST /api/subscribe` are ignored, so a
+  device cannot put itself into a group like `vip`.
+- **`GET /api/groups`** lists every group, `default` first, with
+  `{id, name, isDefault, deviceCount, createdAt}`. Empty groups are included.
+- **`POST /api/groups`** `{"name": "vip"}` creates one. Names are trimmed,
+  1–64 characters, unique (case-sensitive); a taken name is `409`.
+- **`PATCH /api/groups/:id`** `{"name": "gold"}` renames it; its devices move
+  with it, so `toGroup` must use the new name from then on.
+- **`DELETE /api/groups/:id`** removes the group and its memberships; the
+  devices stay. `default` can be renamed but not deleted (`400`), and new
+  devices keep joining it under its new name.
+- **`PATCH /api/devices/:id`** `{"groups": ["default", "vip"]}` replaces a
+  device's groups. Every name must be an existing group (`400` lists unknown
+  ones); `[]` takes the device out of every group. The older
+  `{"group": "vip"}` still works and sets exactly that one group. `tags` is
+  rejected: tags were merged into device groups.
+- Device responses carry `groups` (sorted by name) and, for older clients,
+  `group`: the first of `groups`, or `""` when the device is in none.
+
 ### Device registration
 
 `POST /api/subscribe` is public; the web app calls it when you enable
@@ -212,7 +240,7 @@ notifications.
 {
   "endpoint": "https://…",
   "keys": { "p256dh": "…", "auth": "…" },
-  "userId": "…", "group": "default", "tags": ["default"], "name": "iPhone", "platform": "…",
+  "userId": "…", "name": "iPhone", "platform": "…",
   "deviceSecret": "…"
 }
 ```
@@ -221,6 +249,8 @@ The server finds an existing device by the exact `endpoint`, or, when the
 browser's endpoint has changed, by `deviceSecret`. `deviceKey` and `userId`
 are never used to match a device (`userId` is stored as metadata only), so
 knowing them is not enough to redirect another device's pushes.
+
+A `group` or `tags` field is accepted but ignored: see [Device groups](#device-groups).
 
 Response:
 

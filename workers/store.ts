@@ -1,6 +1,6 @@
-import type { ApiTokenRow, DeviceRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
+import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
-const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, group_name, tags, muted_groups,
+const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
   user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id`;
 
 // ---------------------------------------------------------------- devices
@@ -47,15 +47,13 @@ export async function deviceStats(db: D1Database): Promise<{ total: number; disa
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          device_key = excluded.device_key,
          name = excluded.name,
          endpoint = excluded.endpoint,
          p256dh = excluded.p256dh,
          auth = excluded.auth,
-         group_name = excluded.group_name,
-         tags = excluded.tags,
          muted_groups = excluded.muted_groups,
          user_id = excluded.user_id,
          platform = excluded.platform,
@@ -71,8 +69,6 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
       row.endpoint,
       row.p256dh,
       row.auth,
-      row.group_name,
-      row.tags,
       row.muted_groups,
       row.user_id,
       row.platform,
@@ -134,9 +130,10 @@ export async function listDevicesForTarget(db: D1Database, target: SendTarget): 
     where.push('user_id = ?');
     params.push(target.userId);
   } else if (target.toGroup) {
-    const like = `%"${target.toGroup.replace(/[%_\\]/g, (m) => `\\${m}`)}"%`;
-    where.push(`(group_name = ? OR tags LIKE ? ESCAPE '\\')`);
-    params.push(target.toGroup, like);
+    where.push(
+      'id IN (SELECT dg.device_id FROM device_groups dg JOIN groups g ON g.id = dg.group_id WHERE g.name = ?)'
+    );
+    params.push(target.toGroup);
   }
   const { results } = await db
     .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE ${where.join(' AND ')}`)
@@ -148,7 +145,7 @@ export async function listDevicesForTarget(db: D1Database, target: SendTarget): 
 export async function updateDeviceFields(
   db: D1Database,
   id: string,
-  fields: Partial<Pick<DeviceRow, 'name' | 'group_name' | 'muted_groups' | 'tags' | 'disabled'>>
+  fields: Partial<Pick<DeviceRow, 'name' | 'muted_groups' | 'disabled'>>
 ): Promise<void> {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -180,6 +177,99 @@ export function deleteDeviceStatement(db: D1Database, id: string): D1PreparedSta
 
 export function touchDeviceStatement(db: D1Database, id: string, at: number): D1PreparedStatement {
   return db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').bind(at, id);
+}
+
+// ---------------------------------------------------------------- device groups
+
+/** The `default` group: always id 1 (see 0007_device_groups.sql). New devices join it; it can't be deleted. */
+export const DEFAULT_GROUP_ID = 1;
+
+export interface GroupWithCount extends GroupRow {
+  device_count: number;
+}
+
+/** All groups with their member counts, `default` first, then by name. */
+export async function listGroups(db: D1Database): Promise<GroupWithCount[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.id, g.name, g.created_at, COUNT(dg.device_id) AS device_count
+       FROM groups g LEFT JOIN device_groups dg ON dg.group_id = g.id
+       GROUP BY g.id ORDER BY g.id = ${DEFAULT_GROUP_ID} DESC, g.name ASC`
+    )
+    .all<GroupWithCount>();
+  return results ?? [];
+}
+
+export function getGroupById(db: D1Database, id: number): Promise<GroupRow | null> {
+  return db.prepare('SELECT id, name, created_at FROM groups WHERE id = ?').bind(id).first<GroupRow>();
+}
+
+export function getGroupByName(db: D1Database, name: string): Promise<GroupRow | null> {
+  return db.prepare('SELECT id, name, created_at FROM groups WHERE name = ?').bind(name).first<GroupRow>();
+}
+
+/** Creates a group; null when the name is taken. */
+export function createGroup(db: D1Database, name: string): Promise<GroupRow | null> {
+  return db
+    .prepare('INSERT INTO groups (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING RETURNING id, name, created_at')
+    .bind(name, Date.now())
+    .first<GroupRow>();
+}
+
+/** Renames a group; false when another group already has the name. */
+export async function renameGroup(db: D1Database, id: number, name: string): Promise<boolean> {
+  const res = await db
+    .prepare('UPDATE groups SET name = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM groups WHERE name = ? AND id != ?)')
+    .bind(name, id, name, id)
+    .run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+/** Deletes a group and its memberships (by cascade); devices are never deleted. */
+export async function deleteGroup(db: D1Database, id: number): Promise<number> {
+  const res = await db.prepare('DELETE FROM groups WHERE id = ?').bind(id).run();
+  return res.meta.changes ?? 0;
+}
+
+/** Group names per device id, sorted by name. Without `deviceId`, for every device. */
+export async function deviceGroupNames(db: D1Database, deviceId?: string): Promise<Map<string, string[]>> {
+  const { results } = await db
+    .prepare(
+      `SELECT dg.device_id, g.name FROM device_groups dg JOIN groups g ON g.id = dg.group_id
+       ${deviceId ? 'WHERE dg.device_id = ?' : ''} ORDER BY g.name ASC`
+    )
+    .bind(...(deviceId ? [deviceId] : []))
+    .all<{ device_id: string; name: string }>();
+  const byDevice = new Map<string, string[]>();
+  for (const row of results ?? []) {
+    const names = byDevice.get(row.device_id);
+    if (names) names.push(row.name);
+    else byDevice.set(row.device_id, [row.name]);
+  }
+  return byDevice;
+}
+
+/** One device's group names, sorted by name. */
+export async function groupsOfDevice(db: D1Database, deviceId: string): Promise<string[]> {
+  return (await deviceGroupNames(db, deviceId)).get(deviceId) ?? [];
+}
+
+/** Puts a device in the `default` group. A no-op if it's already there. */
+export async function joinDefaultGroup(db: D1Database, deviceId: string): Promise<void> {
+  await db
+    .prepare('INSERT OR IGNORE INTO device_groups (device_id, group_id) SELECT ?, id FROM groups WHERE id = ?')
+    .bind(deviceId, DEFAULT_GROUP_ID)
+    .run();
+}
+
+/** Replaces a device's memberships with exactly these groups. */
+export async function setDeviceGroups(db: D1Database, deviceId: string, groupIds: number[]): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM device_groups WHERE device_id = ?').bind(deviceId),
+    ...[...new Set(groupIds)].map((groupId) =>
+      db.prepare('INSERT INTO device_groups (device_id, group_id) VALUES (?, ?)').bind(deviceId, groupId)
+    ),
+  ]);
 }
 
 // ---------------------------------------------------------------- messages

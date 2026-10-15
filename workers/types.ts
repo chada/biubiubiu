@@ -50,8 +50,6 @@ export interface DeviceRow {
   endpoint: string;
   p256dh: string;
   auth: string;
-  group_name: string;
-  tags: string;
   muted_groups: string;
   user_id: string | null;
   platform: string;
@@ -63,6 +61,13 @@ export interface DeviceRow {
   secret_hash: string | null;
   /** The account that owns this device (accounts mode). Changed only by an explicit claim or an admin. */
   owner_id: string | null;
+}
+
+/** An admin-managed device group (the target of `toGroup`). */
+export interface GroupRow {
+  id: number;
+  name: string;
+  created_at: number;
 }
 
 export interface MessageRow {
@@ -147,7 +152,7 @@ export interface MessageInput {
 export interface SendTarget {
   /** Specific device keys. */
   deviceKeys?: string[];
-  /** Devices in this subscription group. */
+  /** Devices in this device group (by name). */
   toGroup?: string;
   /** Devices owned by this client-generated user id. */
   userId?: string;

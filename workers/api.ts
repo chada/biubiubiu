@@ -25,7 +25,18 @@ import { getUserById, listUsersWithDeviceCounts } from './account-store';
 import { isAccountsMode } from './accounts';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import {
+  DEFAULT_GROUP_ID,
   cancelScheduled,
+  createGroup,
+  deleteGroup,
+  deviceGroupNames,
+  getGroupById,
+  getGroupByName,
+  groupsOfDevice,
+  joinDefaultGroup,
+  listGroups,
+  renameGroup,
+  setDeviceGroups,
   countDeviceUnread,
   countUnread,
   deleteDevice,
@@ -62,6 +73,7 @@ import type { ApiTokenRow, DeviceRow, Scope } from './types';
 import {
   credentialsEqual,
   endpointHashId,
+  groupFields,
   parseJsonArray,
   parseTime,
   randomDeviceKey,
@@ -85,13 +97,12 @@ api.notFound(() => errorResponse(404, 'Not Found'));
 
 // ---------------------------------------------------------------- helpers
 
-function publicDevice(device: DeviceRow) {
+function publicDevice(device: DeviceRow, groups: string[]) {
   return {
     id: device.id,
     name: device.name,
     deviceKey: device.device_key,
-    group: device.group_name,
-    tags: parseJsonArray(device.tags),
+    ...groupFields(groups),
     mutedGroups: parseJsonArray(device.muted_groups),
     userId: device.user_id,
     ownerId: device.owner_id,
@@ -175,12 +186,11 @@ api.post('/api/subscribe', async (c) => {
     endpoint?: string;
     keys?: { p256dh?: string; auth?: string };
     userId?: string;
-    group?: string;
-    tags?: string[];
     name?: string;
     platform?: string;
     deviceSecret?: string;
   }>();
+  // A client-supplied `group` or `tags` is ignored: only an admin puts devices in groups.
   if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
     return errorResponse(400, 'Missing endpoint or keys');
   }
@@ -231,13 +241,6 @@ api.post('/api/subscribe', async (c) => {
   }
 
   const now = Date.now();
-  const group = (body.group || existing?.group_name || 'default').trim() || 'default';
-  const tags =
-    body.tags && body.tags.length > 0
-      ? body.tags
-      : existing && parseJsonArray(existing.tags).length > 0
-        ? parseJsonArray(existing.tags)
-        : [group];
 
   const row: DeviceRow = {
     id: existing?.id ?? (await endpointHashId(body.endpoint)),
@@ -246,8 +249,6 @@ api.post('/api/subscribe', async (c) => {
     endpoint: body.endpoint,
     p256dh: body.keys.p256dh,
     auth: body.keys.auth,
-    group_name: group,
-    tags: JSON.stringify(tags),
     muted_groups: existing?.muted_groups ?? '[]',
     user_id: body.userId ?? existing?.user_id ?? null,
     platform: body.platform ?? existing?.platform ?? '',
@@ -261,12 +262,14 @@ api.post('/api/subscribe', async (c) => {
   await upsertDevice(c.env.DB, row);
   // upsertDevice never changes the owner of an existing row.
   if (existing && !existing.owner_id && ownerId) await setDeviceOwner(c.env.DB, row.id, ownerId, { approve: true });
+  // New devices join `default`; a re-registered device keeps the groups it has.
+  if (!existing) await joinDefaultGroup(c.env.DB, row.id);
 
   return c.json({
     success: true,
     id: row.id,
     deviceKey: row.device_key,
-    group: row.group_name,
+    group: (await groupsOfDevice(c.env.DB, row.id))[0] ?? '',
     userId: row.user_id,
     pending: Boolean(row.disabled),
     ...(isAccountsMode(c.env) ? { owned: Boolean(user) && !ownedByOther, ownedByOther } : {}),
@@ -396,13 +399,13 @@ api.delete('/api/admin/tokens/:id', requireScope('admin'), async (c) => {
 
 // ---------------------------------------------------------------- device API
 
-/** What a device may see about itself: no endpoint, keys, tags or secret hash. */
-function selfDevice(device: DeviceRow) {
+/** What a device may see about itself: no endpoint, keys or secret hash. */
+function selfDevice(device: DeviceRow, groups: string[]) {
   return {
     id: device.id,
     name: device.name,
     deviceKey: device.device_key,
-    group: device.group_name,
+    ...groupFields(groups),
     mutedGroups: parseJsonArray(device.muted_groups),
     pending: Boolean(device.disabled),
     platform: device.platform,
@@ -422,14 +425,15 @@ async function deviceAccount(c: Context<AppEnv>, device: DeviceRow) {
 api.get('/api/me', async (c) => {
   const device = c.get('device');
   const account = await deviceAccount(c, device);
-  return c.json({ success: true, device: { ...selfDevice(device), ...(account ? { account } : {}) } });
+  const groups = await groupsOfDevice(c.env.DB, device.id);
+  return c.json({ success: true, device: { ...selfDevice(device, groups), ...(account ? { account } : {}) } });
 });
 
 api.patch('/api/me', async (c) => {
   const device = c.get('device');
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
-  // Group, tags and approval are the admin's call.
+  // Groups and approval are the admin's call.
   const forbidden = Object.keys(body).filter((key) => key !== 'name' && key !== 'mutedGroups');
   if (forbidden.length > 0) return errorResponse(400, `Cannot change ${forbidden.join(', ')}`);
 
@@ -443,7 +447,7 @@ api.patch('/api/me', async (c) => {
   await updateDeviceFields(c.env.DB, device.id, fields);
 
   const updated = await getDeviceById(c.env.DB, device.id);
-  return c.json({ success: true, device: selfDevice(updated ?? device) });
+  return c.json({ success: true, device: selfDevice(updated ?? device, await groupsOfDevice(c.env.DB, device.id)) });
 });
 
 // A pending (disabled) device receives nothing, so its inbox is empty.
@@ -526,7 +530,7 @@ api.delete('/api/scheduled/:id', requireScope('admin'), async (c) => {
 });
 
 api.get('/api/devices', requireScope('read'), async (c) => {
-  const devices = await listDevices(c.env.DB);
+  const [devices, groups] = await Promise.all([listDevices(c.env.DB), deviceGroupNames(c.env.DB)]);
   // Accounts mode: name each device's owner, for the dashboard and for reassigning.
   const owners = isAccountsMode(c.env)
     ? new Map((await listUsersWithDeviceCounts(c.env.DB)).map((u) => [u.id, { id: u.id, email: u.email, name: u.name }]))
@@ -535,7 +539,7 @@ api.get('/api/devices', requireScope('read'), async (c) => {
     success: true,
     count: devices.length,
     devices: devices.map((d) => ({
-      ...publicDevice(d),
+      ...publicDevice(d, groups.get(d.id) ?? []),
       ...(owners ? { owner: (d.owner_id && owners.get(d.owner_id)) || null } : {}),
     })),
   });
@@ -544,14 +548,33 @@ api.get('/api/devices', requireScope('read'), async (c) => {
 api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
   const body = await c.req.json<{
     name?: string;
-    group?: string;
+    groups?: unknown;
+    group?: unknown;
     mutedGroups?: string[];
-    tags?: string[];
+    tags?: unknown;
     disabled?: boolean;
     ownerId?: string | null;
   }>();
   const device = await getDeviceById(c.env.DB, c.req.param('id'));
   if (!device) return errorResponse(404, 'Device not found');
+  if (body.tags !== undefined) return errorResponse(400, 'tags were merged into device groups: use groups');
+
+  // `groups` replaces the device's memberships; the older `group` sets exactly one. Existing groups only.
+  let groupNames: string[] | undefined;
+  if (body.groups !== undefined) {
+    if (!Array.isArray(body.groups)) return errorResponse(400, 'groups must be an array of group names');
+    groupNames = body.groups.map((g) => String(g).trim());
+  } else if (body.group !== undefined) {
+    groupNames = [String(body.group).trim()];
+  }
+  let groupIds: number[] | undefined;
+  if (groupNames) {
+    const found = await Promise.all(groupNames.map((name) => getGroupByName(c.env.DB, name)));
+    const unknown = groupNames.filter((_, i) => !found[i]);
+    if (unknown.length > 0) return errorResponse(400, `Unknown group: ${unknown.join(', ')}`);
+    groupIds = found.map((g) => g!.id);
+  }
+
   if (body.ownerId !== undefined) {
     if (!isAccountsMode(c.env)) return errorResponse(400, 'ownerId needs AUTH_MODE=accounts');
     if (body.ownerId !== null && !(await getUserById(c.env.DB, String(body.ownerId)))) {
@@ -562,14 +585,16 @@ api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
 
   const fields: Parameters<typeof updateDeviceFields>[2] = {};
   if (body.name !== undefined) fields.name = String(body.name).slice(0, 100);
-  if (body.group !== undefined) fields.group_name = String(body.group).trim() || 'default';
   if (body.mutedGroups !== undefined) fields.muted_groups = JSON.stringify(body.mutedGroups.map(String));
-  if (body.tags !== undefined) fields.tags = JSON.stringify(body.tags.map(String));
   if (body.disabled !== undefined) fields.disabled = body.disabled ? 1 : 0;
   await updateDeviceFields(c.env.DB, device.id, fields);
+  if (groupIds) await setDeviceGroups(c.env.DB, device.id, groupIds);
 
   const updated = await getDeviceById(c.env.DB, device.id);
-  return c.json({ success: true, device: updated ? publicDevice(updated) : null });
+  return c.json({
+    success: true,
+    device: updated ? publicDevice(updated, await groupsOfDevice(c.env.DB, device.id)) : null,
+  });
 });
 
 api.delete('/api/devices/:id', requireScope('admin'), async (c) => {
@@ -585,6 +610,72 @@ api.post('/api/devices/:id/rotate-key', requireScope('admin'), async (c) => {
   const deviceKey = randomDeviceKey();
   await rotateDeviceKey(c.env.DB, device.id, deviceKey);
   return c.json({ success: true, deviceKey });
+});
+
+// ---------------------------------------------------------------- device groups
+
+const GROUP_NAME_MAX = 64;
+
+/** A trimmed group name, or an error message. */
+function parseGroupName(value: unknown): string | { error: string } {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name) return { error: 'name is required' };
+  if (name.length > GROUP_NAME_MAX) return { error: `name must be at most ${GROUP_NAME_MAX} characters` };
+  return name;
+}
+
+function publicGroup(row: { id: number; name: string; created_at: number; device_count?: number }) {
+  return {
+    id: row.id,
+    name: row.name,
+    isDefault: row.id === DEFAULT_GROUP_ID,
+    deviceCount: row.device_count ?? 0,
+    createdAt: row.created_at,
+  };
+}
+
+function groupIdParam(c: Context<AppEnv>): number | null {
+  const id = Number(c.req.param('id'));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+api.get('/api/groups', requireScope('admin'), async (c) => {
+  const groups = await listGroups(c.env.DB);
+  return c.json({ success: true, groups: groups.map(publicGroup) });
+});
+
+api.post('/api/groups', requireScope('admin'), async (c) => {
+  const body = await c.req.json<{ name?: unknown }>().catch(() => null);
+  if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
+  const name = parseGroupName(body.name);
+  if (typeof name !== 'string') return errorResponse(400, name.error);
+  const row = await createGroup(c.env.DB, name);
+  if (!row) return errorResponse(409, `A group named "${name}" already exists`);
+  return c.json({ success: true, group: publicGroup(row) });
+});
+
+api.patch('/api/groups/:id', requireScope('admin'), async (c) => {
+  const id = groupIdParam(c);
+  const group = id ? await getGroupById(c.env.DB, id) : null;
+  if (!group) return errorResponse(404, 'Group not found');
+  const body = await c.req.json<{ name?: unknown }>().catch(() => null);
+  if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
+  const name = parseGroupName(body.name);
+  if (typeof name !== 'string') return errorResponse(400, name.error);
+  if (name !== group.name && !(await renameGroup(c.env.DB, group.id, name))) {
+    return errorResponse(409, `A group named "${name}" already exists`);
+  }
+  const updated = (await listGroups(c.env.DB)).find((g) => g.id === group.id);
+  return c.json({ success: true, group: publicGroup(updated ?? { ...group, name }) });
+});
+
+/** Removes the group and its memberships; the devices themselves stay. */
+api.delete('/api/groups/:id', requireScope('admin'), async (c) => {
+  const id = groupIdParam(c);
+  if (id === DEFAULT_GROUP_ID) return errorResponse(400, 'The default group cannot be deleted');
+  const changed = id ? await deleteGroup(c.env.DB, id) : 0;
+  if (changed === 0) return errorResponse(404, 'Group not found');
+  return c.json({ success: true });
 });
 
 api.get('/api/messages', requireScope('read'), async (c) => {

@@ -8,6 +8,7 @@ import { parseBarkPath } from "../workers/bark";
 import { b64url, b64urlDecode, utf8Length } from "../workers/util";
 import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
+import { putInGroups, resetGroups } from "./group-helpers";
 
 const ORIGIN = "https://pwa.test";
 const PUSH_HOST = "https://push.example.com";
@@ -99,6 +100,7 @@ async function resetDb(): Promise<void> {
   for (const table of ["devices", "messages", "push_logs", "scheduled", "api_tokens"]) {
     await env.DB.prepare(`DELETE FROM ${table}`).run();
   }
+  await resetGroups();
   pushStatus.clear();
 }
 
@@ -116,9 +118,9 @@ beforeEach(async () => {
 
 describe("subscription", () => {
   it("registers a device and returns a stable device key", async () => {
-    const first = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1", group: "vip" });
+    const first = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1" });
     expect(first.deviceKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(first.group).toBe("vip");
+    expect(first.group).toBe("default");
     expect(first.deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     // Re-subscribing the same endpoint keeps the device key and does not reissue the secret.
@@ -392,8 +394,8 @@ describe("authentication", () => {
 
 describe("targeting", () => {
   it("sends to all devices with the master key", async () => {
-    await subscribe(`${PUSH_HOST}/one`, { userId: "one", group: "vip" });
-    await subscribe(`${PUSH_HOST}/two`, { userId: "two", group: "beta" });
+    await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
+    await subscribe(`${PUSH_HOST}/two`, { userId: "two" });
 
     const { body } = await jsonCall<{ sent: number; total: number; failed: number }>("/api/send", {
       method: "POST",
@@ -405,9 +407,11 @@ describe("targeting", () => {
     expect(body.total).toBe(2);
   });
 
-  it("targets a subscription group", async () => {
-    await subscribe(`${PUSH_HOST}/vip`, { userId: "vip", group: "vip" });
-    await subscribe(`${PUSH_HOST}/beta`, { userId: "beta", group: "beta" });
+  it("targets a device group", async () => {
+    const vip = await subscribe(`${PUSH_HOST}/vip`, { userId: "vip" });
+    const beta = await subscribe(`${PUSH_HOST}/beta`, { userId: "beta" });
+    await putInGroups(vip.id, ["vip"]);
+    await putInGroups(beta.id, ["beta"]);
 
     const { body } = await jsonCall<{ sent: number; total: number }>("/api/send", {
       method: "POST",
@@ -525,7 +529,7 @@ describe("message center", () => {
 
 describe("reliability", () => {
   it("skips muted groups", async () => {
-    const device = await subscribe(`${PUSH_HOST}/muted`, { userId: "muted", group: "beta" });
+    const device = await subscribe(`${PUSH_HOST}/muted`, { userId: "muted" });
     await jsonCall(`/api/devices/${device.id}`, {
       method: "PATCH",
       headers: authHeaders(),
@@ -1108,7 +1112,8 @@ describe("device API", () => {
   });
 
   it("returns and updates only the device's own safe fields", async () => {
-    const device = await subscribe(`${PUSH_HOST}/me`, { group: "vip", name: "Phone" });
+    const device = await subscribe(`${PUSH_HOST}/me`, { name: "Phone" });
+    await putInGroups(device.id, ["vip"]);
     const headers = deviceHeaders(device.deviceSecret);
 
     const res = await call("/api/me", { headers });
@@ -1120,6 +1125,7 @@ describe("device API", () => {
       name: "Phone",
       deviceKey: device.deviceKey,
       group: "vip",
+      groups: ["vip"],
       mutedGroups: [],
       pending: false,
     });
@@ -1133,14 +1139,22 @@ describe("device API", () => {
     expect(patched.body.device.name).toHaveLength(100);
     expect(patched.body.device.mutedGroups).toEqual(["noisy", "beta"]);
 
-    for (const attempt of [{ group: "admin" }, { disabled: true }, { tags: ["x"] }, { name: "ok", group: "x" }]) {
+    for (const attempt of [
+      { group: "admin" },
+      { groups: ["admin"] },
+      { disabled: true },
+      { tags: ["x"] },
+      { name: "ok", group: "x" },
+    ]) {
       const denied = await call("/api/me", { method: "PATCH", headers, body: JSON.stringify(attempt) });
       expect(denied.status).toBe(400);
     }
-    const row = await env.DB.prepare("SELECT group_name, disabled, tags, name FROM devices WHERE id = ?")
+    const row = await env.DB.prepare("SELECT disabled, name FROM devices WHERE id = ?")
       .bind(device.id)
-      .first<{ group_name: string; disabled: number; tags: string; name: string }>();
-    expect(row).toMatchObject({ group_name: "vip", disabled: 0, tags: '["vip"]', name: "x".repeat(100) });
+      .first<{ disabled: number; name: string }>();
+    expect(row).toMatchObject({ disabled: 0, name: "x".repeat(100) });
+    const after = await jsonCall<{ device: { groups: string[] } }>("/api/me", { headers });
+    expect(after.body.device.groups).toEqual(["vip"]);
   });
 
   it("does not let a pending device approve itself", async () => {
@@ -1156,8 +1170,8 @@ describe("device API", () => {
   });
 
   it("scopes the inbox to messages actually sent to this device", async () => {
-    const a = await subscribe(`${PUSH_HOST}/a`, { group: "a" });
-    const b = await subscribe(`${PUSH_HOST}/b`, { group: "b" });
+    const a = await subscribe(`${PUSH_HOST}/a`);
+    const b = await subscribe(`${PUSH_HOST}/b`);
 
     await send({ body: "only b", deviceKeys: [b.deviceKey] });
 

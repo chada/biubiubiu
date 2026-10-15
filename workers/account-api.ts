@@ -46,7 +46,9 @@ import {
 } from './auth';
 import {
   deleteDevice,
+  deviceGroupNames,
   getDeviceById,
+  groupsOfDevice,
   insertApiToken,
   listApiTokensByOwner,
   listDevicesByOwner,
@@ -57,7 +59,7 @@ import {
 import { deliverMessage } from './deliver';
 import { emailEnabled, linkEmail, sendAccountEmail } from './mailer';
 import type { ApiTokenRow, DeviceRow, Env, MessageInput } from './types';
-import { b64url, credentialsEqual, parseJsonArray, sha256Hex } from './util';
+import { b64url, credentialsEqual, groupFields, parseJsonArray, sha256Hex } from './util';
 
 /**
  * User accounts (AUTH_MODE=accounts): Better Auth's own routes under /api/auth, plus
@@ -598,11 +600,11 @@ accountApi.use('/api/account/tokens', requireUser);
 accountApi.use('/api/account/tokens/*', requireUser);
 
 /** What an owner sees about their devices: no endpoint, keys or secret hash. */
-function ownDevice(device: DeviceRow) {
+function ownDevice(device: DeviceRow, groups: string[]) {
   return {
     id: device.id,
     name: device.name,
-    group: device.group_name,
+    ...groupFields(groups),
     mutedGroups: parseJsonArray(device.muted_groups),
     pending: Boolean(device.disabled),
     platform: device.platform,
@@ -612,8 +614,11 @@ function ownDevice(device: DeviceRow) {
 }
 
 accountApi.get('/api/account/devices', async (c) => {
-  const devices = await listDevicesByOwner(c.env.DB, c.get('user').userId);
-  return c.json({ success: true, devices: devices.map(ownDevice) });
+  const [devices, groups] = await Promise.all([
+    listDevicesByOwner(c.env.DB, c.get('user').userId),
+    deviceGroupNames(c.env.DB),
+  ]);
+  return c.json({ success: true, devices: devices.map((d) => ownDevice(d, groups.get(d.id) ?? [])) });
 });
 
 /**
@@ -626,13 +631,16 @@ accountApi.post('/api/account/devices/claim', async (c) => {
   if (device instanceof Response) return device;
   const user = c.get('user');
   const body = await jsonBody(c);
-  if (device.owner_id === user.userId) return c.json({ success: true, claimed: false, device: ownDevice(device) });
+  if (device.owner_id === user.userId) {
+    return c.json({ success: true, claimed: false, device: ownDevice(device, await groupsOfDevice(c.env.DB, device.id)) });
+  }
   if (device.owner_id && body.transfer !== true) {
     return gateResponse(409, 'owned_by_other', 'This device belongs to another account.');
   }
   await setDeviceOwner(c.env.DB, device.id, user.userId, { approve: !device.owner_id });
   const updated = await getDeviceById(c.env.DB, device.id);
-  return c.json({ success: true, claimed: true, device: ownDevice(updated ?? device) });
+  const groups = await groupsOfDevice(c.env.DB, device.id);
+  return c.json({ success: true, claimed: true, device: ownDevice(updated ?? device, groups) });
 });
 
 /** The signed-in user's device by id, or a 404 Response (also for other users' devices). */
@@ -646,7 +654,7 @@ accountApi.patch('/api/account/devices/:id', async (c) => {
   const device = await ownedDevice(c);
   if (device instanceof Response) return device;
   const body = await jsonBody(c);
-  // Group, tags and approval stay the admin's call.
+  // Groups and approval stay the admin's call.
   const forbidden = Object.keys(body).filter((key) => key !== 'name' && key !== 'mutedGroups');
   if (forbidden.length > 0) return errorResponse(400, `Cannot change ${forbidden.join(', ')}`);
   const fields: Parameters<typeof updateDeviceFields>[2] = {};
@@ -658,7 +666,7 @@ accountApi.patch('/api/account/devices/:id', async (c) => {
   }
   await updateDeviceFields(c.env.DB, device.id, fields);
   const updated = await getDeviceById(c.env.DB, device.id);
-  return c.json({ success: true, device: ownDevice(updated ?? device) });
+  return c.json({ success: true, device: ownDevice(updated ?? device, await groupsOfDevice(c.env.DB, device.id)) });
 });
 
 /** Removes the device from the server; it stops receiving until it subscribes again. */

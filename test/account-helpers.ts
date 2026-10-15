@@ -4,6 +4,7 @@ import { expect } from "vitest";
 import worker from "../workers/app";
 import type { Env } from "../workers/types";
 import { MASTER_KEY } from "./fixtures";
+import { resetGroups } from "./group-helpers";
 
 export const ORIGIN = "https://pwa.test";
 export const PASSWORD = "correct horse battery";
@@ -72,4 +73,5 @@ export async function resetAccounts(): Promise<void> {
   for (const table of ["sessions", "accounts", "invites", "verifications", "devices", "push_logs", "messages", "api_tokens", "users"]) {
     await env.DB.prepare(`DELETE FROM ${table}`).run();
   }
+  await resetGroups();
 }

@@ -160,3 +160,8 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
   const date = Date.parse(str);
   return Number.isFinite(date) ? Math.max(date - now, 0) : null;
 }
+
+/** `group` (the first of `groups`) is kept for clients written before devices could be in several groups. */
+export function groupFields(groups: string[]): { group: string; groups: string[] } {
+  return { group: groups[0] ?? '', groups };
+}

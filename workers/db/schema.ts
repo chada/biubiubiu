@@ -6,7 +6,7 @@
  * The Better Auth tables follow `npx @better-auth/cli generate --config auth.cli.ts`.
  */
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 const nowMs = sql`(cast(unixepoch('subsecond') * 1000 as integer))`;
 
@@ -127,8 +127,6 @@ export const devices = sqliteTable(
     endpoint: text('endpoint').notNull(),
     p256dh: text('p256dh').notNull(),
     auth: text('auth').notNull(),
-    groupName: text('group_name').notNull().default('default'),
-    tags: text('tags').notNull().default('[]'),
     mutedGroups: text('muted_groups').notNull().default('[]'),
     /** Free-form label set by the client for `userId` targeting. Not ownership: see ownerId. */
     userId: text('user_id'),
@@ -143,10 +141,35 @@ export const devices = sqliteTable(
   },
   (table) => [
     index('idx_devices_user').on(table.userId),
-    index('idx_devices_group').on(table.groupName),
     index('idx_devices_secret').on(table.secretHash),
     index('idx_devices_endpoint').on(table.endpoint),
     index('idx_devices_owner').on(table.ownerId),
+  ]
+);
+
+// ---------------------------------------------------------------- device groups (0007)
+
+/** Admin-managed device groups, the targets of `toGroup`. `default` always exists. */
+export const deviceGroups = sqliteTable('groups', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+});
+
+/** Which groups a device is in; a device can be in several. */
+export const deviceGroupMembers = sqliteTable(
+  'device_groups',
+  {
+    deviceId: text('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    groupId: integer('group_id')
+      .notNull()
+      .references(() => deviceGroups.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.deviceId, table.groupId] }),
+    index('idx_device_groups_group').on(table.groupId),
   ]
 );
 

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { runDueScheduled } from "../workers/scheduled";
 import type { Env } from "../workers/types";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
+import { putInGroups } from "./group-helpers";
 import { bootstrap, call, get, member, post, resetAccounts, userId } from "./account-helpers";
 
 const realFetch = globalThis.fetch;
@@ -31,11 +32,13 @@ beforeEach(async () => {
 async function device(name: string, cookie: string, group = "default"): Promise<{ id: string; deviceKey: string }> {
   const res = await post(
     "/api/subscribe",
-    { endpoint: `https://push.test/${name}`, keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth }, group },
+    { endpoint: `https://push.test/${name}`, keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth } },
     cookie
   );
   expect(res.status).toBe(200);
-  return (await res.json()) as { id: string; deviceKey: string };
+  const registered = (await res.json()) as { id: string; deviceKey: string };
+  await putInGroups(registered.id, [group]);
+  return registered;
 }
 
 async function personalToken(cookie: string, name = "script"): Promise<{ token: string; id: string }> {

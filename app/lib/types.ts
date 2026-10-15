@@ -23,8 +23,10 @@ export interface ApiDevice {
   id: string;
   name: string;
   deviceKey: string;
+  /** The first of `groups`, kept for older clients. */
   group: string;
-  tags: string[];
+  /** Device groups (admin-managed), sorted by name. */
+  groups: string[];
   mutedGroups: string[];
   userId: string | null;
   ownerId?: string | null;
@@ -35,6 +37,16 @@ export interface ApiDevice {
   createdAt: number;
   updatedAt: number;
   lastSeenAt: number | null;
+}
+
+/** An admin-managed device group, the target of `toGroup`. */
+export interface ApiGroup {
+  id: number;
+  name: string;
+  /** The group new devices join; it can be renamed but not deleted. */
+  isDefault: boolean;
+  deviceCount: number;
+  createdAt: number;
 }
 
 export interface ApiLog {
@@ -66,6 +78,7 @@ export interface ApiMe {
   name: string;
   deviceKey: string;
   group: string;
+  groups: string[];
   mutedGroups: string[];
   pending: boolean;
   platform: string;

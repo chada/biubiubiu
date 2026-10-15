@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import type { AccountUser, ApiDevice } from "@/lib/types";
+import type { AccountUser, ApiDevice, ApiGroup } from "@/lib/types";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/devices";
 
@@ -21,12 +21,27 @@ const NO_OWNER = "__none";
 
 interface Draft {
   name: string;
-  group: string;
+  groups: string[];
+  /** Whether the admin changed `groups`; untouched drafts follow the server after a reload. */
+  groupsTouched?: boolean;
   muted: string;
+}
+
+const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+function sameGroups(a: string[], b: string[]): boolean {
+  const sortedB = [...b].sort(byName);
+  return a.length === b.length && [...a].sort(byName).every((g, i) => g === sortedB[i]);
+}
+
+/** `default` first, then by name, like GET /api/groups. */
+function sortGroups(groups: ApiGroup[]): ApiGroup[] {
+  return [...groups].sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName(a.name, b.name));
 }
 
 export default function Devices() {
   const [devices, setDevices] = useState<ApiDevice[]>([]);
+  const [groups, setGroups] = useState<ApiGroup[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -40,14 +55,26 @@ export default function Devices() {
   const load = useCallback(async () => {
     setError("");
     try {
-      const data = await apiJson<{ devices: ApiDevice[] }>("/api/devices");
+      const [data, groupData] = await Promise.all([
+        apiJson<{ devices: ApiDevice[] }>("/api/devices"),
+        apiJson<{ groups: ApiGroup[] }>("/api/groups"),
+      ]);
       setDevices(data.devices);
+      setGroups(groupData.groups);
+      const names = new Set(groupData.groups.map((g) => g.name));
       setDrafts((prev) => {
         const next: Record<string, Draft> = {};
         for (const device of data.devices) {
-          next[device.id] = prev[device.id] ?? {
+          const draft = prev[device.id];
+          // A group may have been renamed or deleted since: keep edits only to groups that still exist.
+          next[device.id] = draft
+            ? {
+                ...draft,
+                groups: draft.groupsTouched ? draft.groups.filter((g) => names.has(g)) : device.groups,
+              }
+            : {
             name: device.name,
-            group: device.group,
+            groups: device.groups,
             muted: device.mutedGroups.join(", "),
           };
         }
@@ -110,6 +137,32 @@ export default function Devices() {
     setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   };
 
+  /** Creates a group from a device row and puts that device's draft in it. */
+  const createGroupFor = useCallback(
+    async (device: ApiDevice, name: string): Promise<boolean> => {
+      setError("");
+      setNotice("");
+      try {
+        const data = await apiJson<{ group: ApiGroup }>("/api/groups", {
+          method: "POST",
+          body: JSON.stringify({ name }),
+        });
+        setGroups((prev) => sortGroups([...prev, data.group]));
+        setDrafts((prev) => {
+          const draft = prev[device.id];
+          if (!draft) return prev;
+          const groups = [...draft.groups, data.group.name].sort(byName);
+          return { ...prev, [device.id]: { ...draft, groups, groupsTouched: true } };
+        });
+        return true;
+      } catch (err) {
+        setError(t.error(err, "common.saveFailed"));
+        return false;
+      }
+    },
+    [t]
+  );
+
   const save = useCallback(
     async (device: ApiDevice) => {
       const draft = drafts[device.id];
@@ -121,13 +174,14 @@ export default function Devices() {
           method: "PATCH",
           body: JSON.stringify({
             name: draft.name,
-            group: draft.group,
+            ...(sameGroups(draft.groups, device.groups) ? {} : { groups: draft.groups }),
             mutedGroups: draft.muted
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean),
           }),
         });
+        setDrafts((prev) => ({ ...prev, [device.id]: { ...draft, groupsTouched: false } }));
         setNotice(t("devices.saved"));
         load();
       } catch (err) {
@@ -210,6 +264,8 @@ export default function Devices() {
         </div>
       )}
 
+      <GroupsCard groups={groups} onChanged={load} onError={setError} onNotice={setNotice} />
+
       {accounts && (
         <Select value={ownerFilter} onValueChange={(value) => value && setOwnerFilter(value)}>
           <SelectTrigger className="w-full sm:w-72" aria-label={t("devices.owner")}>
@@ -235,7 +291,7 @@ export default function Devices() {
         </Card>
       ) : (
         shown.map((device) => {
-          const draft = drafts[device.id] ?? { name: "", group: "", muted: "" };
+          const draft = drafts[device.id] ?? { name: "", groups: [], muted: "" };
           return (
             <Card key={device.id}>
               <CardHeader className="pb-2">
@@ -243,8 +299,12 @@ export default function Devices() {
                   <CardTitle className="text-base truncate">
                     {device.name || device.platform || t("devices.unnamed")}
                   </CardTitle>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">{device.group}</Badge>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {device.groups.map((g) => (
+                      <Badge key={g} variant="outline">
+                        {g}
+                      </Badge>
+                    ))}
                     {device.disabled && <Badge variant="destructive">{t("devices.disabled")}</Badge>}
                     <Button
                       size="sm"
@@ -275,20 +335,13 @@ export default function Devices() {
                     {t("devices.rotate")}
                   </Button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label className="text-xs text-muted-foreground">{t("devices.name")}</label>
                     <Input
                       value={draft.name}
                       onChange={(e) => updateDraft(device.id, { name: e.target.value })}
                       placeholder={t("devices.namePlaceholder")}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">{t("devices.group")}</label>
-                    <Input
-                      value={draft.group}
-                      onChange={(e) => updateDraft(device.id, { group: e.target.value })}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -300,6 +353,12 @@ export default function Devices() {
                     />
                   </div>
                 </div>
+                <GroupPicker
+                  groups={groups}
+                  value={draft.groups}
+                  onChange={(next) => updateDraft(device.id, { groups: next, groupsTouched: true })}
+                  onCreate={(name) => createGroupFor(device, name)}
+                />
                 {accounts && (
                   <div className="space-y-1.5">
                     <span className="text-xs text-muted-foreground">{t("devices.owner")}</span>
@@ -338,6 +397,231 @@ export default function Devices() {
           );
         })
       )}
+    </div>
+  );
+}
+
+/** The device groups list at the top of the page: counts, create, rename, delete. */
+function GroupsCard({
+  groups,
+  onChanged,
+  onError,
+  onNotice,
+}: {
+  groups: ApiGroup[];
+  onChanged: () => Promise<void>;
+  onError: (message: string) => void;
+  onNotice: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const [newName, setNewName] = useState("");
+  const [editing, setEditing] = useState<{ id: number; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action: () => Promise<string>) => {
+    onError("");
+    onNotice("");
+    setBusy(true);
+    try {
+      const notice = await action();
+      await onChanged();
+      onNotice(notice);
+    } catch (err) {
+      onError(t.error(err, "common.saveFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const create = () => {
+    const name = newName.trim();
+    if (!name) return;
+    run(async () => {
+      await apiJson("/api/groups", { method: "POST", body: JSON.stringify({ name }) });
+      setNewName("");
+      return t("groups.created", { name });
+    });
+  };
+
+  const rename = () => {
+    if (!editing) return;
+    const name = editing.name.trim();
+    const current = groups.find((g) => g.id === editing.id);
+    if (!name || name === current?.name) {
+      setEditing(null);
+      return;
+    }
+    run(async () => {
+      await apiJson(`/api/groups/${editing.id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+      setEditing(null);
+      return t("groups.renamed", { name });
+    });
+  };
+
+  const remove = (group: ApiGroup) => {
+    if (!confirm(t("groups.confirmDelete", { name: group.name }))) return;
+    run(async () => {
+      await apiJson(`/api/groups/${group.id}`, { method: "DELETE" });
+      return t("groups.deleted", { name: group.name });
+    });
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{t("groups.title")}</CardTitle>
+        <CardDescription>{t("groups.description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <ul className="divide-y rounded-lg border">
+          {groups.map((group) => (
+            <li key={group.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              {editing?.id === group.id ? (
+                <form
+                  className="flex min-w-0 flex-1 items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    rename();
+                  }}
+                >
+                  <Input
+                    autoFocus
+                    onFocus={(e) => e.target.select()}
+                    value={editing.name}
+                    maxLength={64}
+                    aria-label={t("groups.rename")}
+                    onChange={(e) => setEditing({ id: group.id, name: e.target.value })}
+                    onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                  />
+                  <Button type="submit" size="sm" disabled={busy || !editing.name.trim()}>
+                    {t("common.save")}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                    {t("groups.cancel")}
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="truncate text-sm font-medium" title={group.isDefault ? t("groups.defaultHint") : undefined}>
+                      {group.name}
+                    </span>
+                    {group.isDefault && <Badge variant="secondary">{t("groups.default")}</Badge>}
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {group.deviceCount === 1 ? t("groups.countOne") : t("groups.count", { count: group.deviceCount })}
+                    </span>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing({ id: group.id, name: group.name })}>
+                    {t("groups.rename")}
+                  </Button>
+                  {!group.isDefault && (
+                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => remove(group)}>
+                      {t("groups.delete")}
+                    </Button>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            create();
+          }}
+        >
+          <Input
+            value={newName}
+            maxLength={64}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder={t("groups.newPlaceholder")}
+            aria-label={t("groups.newPlaceholder")}
+          />
+          <Button type="submit" size="sm" disabled={busy || !newName.trim()}>
+            {t("groups.create")}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Multi-select of a device's groups, with an inline "new group" field. */
+function GroupPicker({
+  groups,
+  value,
+  onChange,
+  onCreate,
+}: {
+  groups: ApiGroup[];
+  value: string[];
+  onChange: (groups: string[]) => void;
+  onCreate: (name: string) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+
+  const submit = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (await onCreate(trimmed)) {
+      setName("");
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <span className="text-xs text-muted-foreground">{t("groups.label")}</span>
+      <div className="flex items-center gap-2">
+        <Select<string, true> multiple value={value} onValueChange={(next) => onChange([...next].sort(byName))}>
+          <SelectTrigger className="min-w-0 flex-1" aria-label={t("groups.label")}>
+            <SelectValue>
+              {(selected: string[]) => (selected.length > 0 ? selected.join(", ") : t("groups.none"))}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            {groups.map((group) => (
+              <SelectItem key={group.id} value={group.name}>
+                {group.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {!creating && (
+          <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+            + {t("groups.newInline")}
+          </Button>
+        )}
+      </div>
+      {creating && (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <Input
+            autoFocus
+            value={name}
+            maxLength={64}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setCreating(false)}
+            placeholder={t("groups.newPlaceholder")}
+            aria-label={t("groups.newPlaceholder")}
+          />
+          <Button type="submit" size="sm" disabled={!name.trim()}>
+            {t("groups.create")}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(false)}>
+            {t("groups.cancel")}
+          </Button>
+        </form>
+      )}
+      {value.length === 0 && <p className="text-xs text-muted-foreground">{t("groups.noneHint")}</p>}
     </div>
   );
 }

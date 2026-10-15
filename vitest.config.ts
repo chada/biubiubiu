@@ -15,6 +15,8 @@ export default defineConfig({
             VAPID_PUBLIC_KEY: FIXTURES.vapidPublicKey,
             VAPID_PRIVATE_KEY: FIXTURES.vapidPrivateKey,
           },
+          // An empty database for testing migrations against data written by older schemas.
+          d1Databases: ["MIGRATION_DB"],
           // The real limiters (from wrangler.jsonc) with limits no suite reaches; the 429
           // paths are tested with an injected fake limiter.
           ratelimits: {

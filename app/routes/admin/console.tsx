@@ -14,8 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
-import { formatRelative } from "@/lib/format";
-import type { ApiDevice } from "@/lib/types";
+import { formatDateTime, formatRelative } from "@/lib/format";
+import type { ApiDevice, ApiGroup } from "@/lib/types";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Route } from "./+types/console";
@@ -126,18 +126,25 @@ export default function Console() {
   const [toGroup, setToGroup] = useState("");
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [devices, setDevices] = useState<ApiDevice[] | null>(null);
+  const [groupList, setGroupList] = useState<ApiGroup[]>([]);
+  // A failed load shows as empty lists, so these say whether the counts can be trusted.
+  const [loadFailed, setLoadFailed] = useState({ devices: false, groups: false });
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState("");
 
   const loadDevices = useCallback(async () => {
-    try {
-      const data = await apiJson<{ devices: ApiDevice[] }>("/api/devices");
-      setDevices(data.devices);
-    } catch {
-      /* without the list the page still sends; only the counts and pickers go */
-      setDevices([]);
-    }
+    // Both lists land together, so the group picker starts on `default` rather than on
+    // whichever group the first device happens to be in.
+    const [deviceData, groupData] = await Promise.allSettled([
+      apiJson<{ devices: ApiDevice[] }>("/api/devices"),
+      apiJson<{ groups: ApiGroup[] }>("/api/groups"),
+    ]);
+    // Without the device list the page still sends; only the counts and pickers go. Without
+    // the group list the picker lists only groups that have devices.
+    setGroupList(groupData.status === "fulfilled" ? groupData.value.groups : []);
+    setDevices(deviceData.status === "fulfilled" ? deviceData.value.devices : []);
+    setLoadFailed({ devices: deviceData.status === "rejected", groups: groupData.status === "rejected" });
   }, []);
 
   useEffect(() => {
@@ -146,14 +153,17 @@ export default function Console() {
 
   // Disabled devices never receive pushes, so they are not offered as recipients.
   const active = useMemo(() => (devices ?? []).filter((d) => !d.disabled), [devices]);
+  // Every device group the admin made, empty ones too (default first, as the endpoint sorts
+  // them), with the number of active devices in it.
   const groups = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const d of active) counts.set(d.group, (counts.get(d.group) ?? 0) + 1);
-    return [...counts].sort(([a], [b]) => a.localeCompare(b));
-  }, [active]);
+    const counts = new Map<string, number>(groupList.map((g) => [g.name, 0]));
+    for (const d of active) for (const g of d.groups) counts.set(g, (counts.get(g) ?? 0) + 1);
+    return [...counts];
+  }, [groupList, active]);
 
+  // The default group can be renamed or another group deleted: fall back to the first one.
   useEffect(() => {
-    if (!toGroup && groups.length > 0) setToGroup(groups[0][0]);
+    if (groups.length > 0 && !groups.some(([g]) => g === toGroup)) setToGroup(groups[0][0]);
   }, [groups, toGroup]);
 
   const recipientCount =
@@ -167,6 +177,11 @@ export default function Console() {
     setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   };
 
+  // Only a count from lists that actually loaded can block a send: while loading, or after a
+  // failed load, the server decides who receives it.
+  const countKnown =
+    devices !== null && !loadFailed.devices && (targetMode !== "group" || !loadFailed.groups);
+
   const scheduleTime = later && scheduleAt ? new Date(scheduleAt) : null;
   const blocker: MessageKey | null = !title.trim() && !body.trim()
     ? "send.needContent"
@@ -174,11 +189,13 @@ export default function Console() {
       ? "send.target.noneSelected"
       : targetMode === "group" && !toGroup
         ? "send.noDevices"
-        : later && !scheduleTime
-          ? "send.when.pick"
-          : scheduleTime && scheduleTime.getTime() <= Date.now()
-            ? "send.when.past"
-            : null;
+        : countKnown && recipientCount === 0
+          ? "send.noRecipients"
+          : later && !scheduleTime
+            ? "send.when.pick"
+            : scheduleTime && scheduleTime.getTime() <= Date.now()
+              ? "send.when.past"
+              : null;
 
   const handleSend = useCallback(async () => {
     setSending(true);
@@ -209,7 +226,7 @@ export default function Console() {
 
       setOutcome(
         data.scheduled
-          ? { kind: "scheduled", time: new Date(data.scheduledAt ?? scheduleAt).toLocaleString() }
+          ? { kind: "scheduled", time: formatDateTime(data.scheduledAt ?? new Date(scheduleAt).getTime()) }
           : {
               kind: "sent",
               sent: data.sent ?? 0,
@@ -330,7 +347,11 @@ export default function Console() {
                             </span>
                           )}
                         </span>
-                        <Badge variant="outline">{device.group}</Badge>
+                        {device.groups.map((g) => (
+                          <Badge key={g} variant="outline">
+                            {g}
+                          </Badge>
+                        ))}
                       </label>
                     ))}
                   </div>

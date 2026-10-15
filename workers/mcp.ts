@@ -13,9 +13,9 @@ import {
 } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import { normalizeMessage, normalizeTarget } from './message';
-import { insertScheduled, listDevices, listMessages, listScheduled } from './store';
+import { deviceGroupNames, insertScheduled, listDevices, listMessages, listScheduled } from './store';
 import type { Env, MessageInput, Scope, SendTarget } from './types';
-import { parseTime } from './util';
+import { groupFields, parseTime } from './util';
 
 const levelSchema = z.enum(['active', 'timeSensitive', 'passive', 'critical']);
 
@@ -66,7 +66,7 @@ function createServer(env: Env, principal: Principal): McpServer {
         level: levelSchema.optional().describe('Notification level (best effort on Web Push)'),
         ttl: z.number().optional().describe('History retention in seconds'),
         device_keys: z.array(z.string()).optional().describe('Specific device keys to target'),
-        to_group: z.string().optional().describe('Send to devices in this subscription group'),
+        to_group: z.string().optional().describe('Send to devices in this device group'),
       },
     },
     async (args) => {
@@ -94,7 +94,7 @@ function createServer(env: Env, principal: Principal): McpServer {
         group: z.string().optional(),
         at: z.string().describe('When to send: ISO 8601 time or unix seconds/milliseconds'),
         device_keys: z.array(z.string()).optional(),
-        to_group: z.string().optional(),
+        to_group: z.string().optional().describe('Send to devices in this device group'),
       },
     },
     async (args) => {
@@ -145,13 +145,13 @@ function createServer(env: Env, principal: Principal): McpServer {
     async () => {
       const blocked = denied('read');
       if (blocked) return blocked;
-      const devices = await listDevices(env.DB);
+      const [devices, groups] = await Promise.all([listDevices(env.DB), deviceGroupNames(env.DB)]);
       return textResult(
         devices.map((d) => ({
           id: d.id,
           name: d.name,
           device_key: d.device_key,
-          group: d.group_name,
+          ...groupFields(groups.get(d.id) ?? []),
           platform: d.platform,
           disabled: Boolean(d.disabled),
           created_at: d.created_at,

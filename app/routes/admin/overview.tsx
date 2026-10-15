@@ -113,7 +113,7 @@ export default function Overview() {
                     {device.name || device.platform || t("devices.unnamed")}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {device.group} · {t("devices.created", { date: formatDateTime(device.createdAt) })}
+                    {device.groups.join(", ") || t("groups.none")} · {t("devices.created", { date: formatDateTime(device.createdAt) })}
                   </p>
                 </div>
                 <Button size="sm" onClick={() => approve(device)}>
