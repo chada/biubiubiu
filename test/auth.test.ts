@@ -131,6 +131,7 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "PATCH /api/devices/:id": "admin",
   "DELETE /api/devices/:id": "admin",
   "POST /api/devices/:id/rotate-key": "admin",
+  "POST /api/devices/bulk": "admin",
   "GET /api/groups": "admin",
   "POST /api/groups": "admin",
   "PATCH /api/groups/:id": "admin",

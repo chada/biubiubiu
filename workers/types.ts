@@ -53,6 +53,7 @@ export interface DeviceRow {
   muted_groups: string;
   user_id: string | null;
   platform: string;
+  /** 0 = active, DEVICE_PENDING = waiting for approval, DEVICE_DISABLED = disabled by an admin. */
   disabled: number;
   created_at: number;
   updated_at: number;

@@ -157,8 +157,9 @@ curl -X POST https://push.example.com/api/send \
 | `POST /api/send` | `send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
 | `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
 | `GET /api/scheduled` · `DELETE /api/scheduled/:id` | `read` · `admin` | List / cancel scheduled pushes |
-| `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them) |
+| `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them); `pending` tells a device waiting for approval apart from one an admin disabled |
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
+| `POST /api/devices/bulk` | `admin` | One change to up to 500 devices: `{ids, action}` with `action` one of `approve`, `disable`, `delete`, `addToGroup` (plus `group`) or `setOwner` (plus `ownerId`, accounts mode); returns `{changed, missing}` |
 | `GET /api/groups` · `POST /api/groups` · `PATCH /api/groups/:id` · `DELETE /api/groups/:id` | `admin` | Device groups: list with `deviceCount`, create, rename, delete |
 | `GET /api/messages` (`?group=&limit=&before=`) · `GET /api/messages/:id` | `read` | Message center list + unread count, message detail |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |

@@ -6,6 +6,10 @@ const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_grou
 
 // ---------------------------------------------------------------- devices
 
+/** `devices.disabled` values. Anything non-zero receives nothing; the two differ only in why. */
+export const DEVICE_PENDING = 1;
+export const DEVICE_DISABLED = 2;
+
 export function getDeviceById(db: D1Database, id: string): Promise<DeviceRow | null> {
   return db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE id = ?`).bind(id).first<DeviceRow>();
 }
@@ -39,7 +43,7 @@ export async function countDevices(db: D1Database): Promise<number> {
 /** Device totals for the admin overview; `disabled` covers both pending and disabled devices. */
 export async function deviceStats(db: D1Database): Promise<{ total: number; disabled: number }> {
   const row = await db
-    .prepare('SELECT COUNT(*) AS total, COALESCE(SUM(disabled), 0) AS disabled FROM devices')
+    .prepare('SELECT COUNT(*) AS total, COALESCE(SUM(disabled != 0), 0) AS disabled FROM devices')
     .first<{ total: number; disabled: number }>();
   return { total: row?.total ?? 0, disabled: row?.disabled ?? 0 };
 }
@@ -174,6 +178,53 @@ export async function deleteDevice(db: D1Database, id: string): Promise<void> {
 
 export function deleteDeviceStatement(db: D1Database, id: string): D1PreparedStatement {
   return db.prepare('DELETE FROM devices WHERE id = ?').bind(id);
+}
+
+export type BulkDeviceChange =
+  | { kind: 'disabled'; disabled: boolean }
+  | { kind: 'delete' }
+  | { kind: 'addToGroup'; groupId: number }
+  | { kind: 'owner'; ownerId: string | null };
+
+/**
+ * Applies one change to many devices in a single batch (one statement per device, so no
+ * statement nears D1's bound-parameter limit). Returns the ids that matched a device.
+ */
+export async function bulkChangeDevices(db: D1Database, ids: string[], change: BulkDeviceChange): Promise<string[]> {
+  const now = Date.now();
+  const statement = (id: string): D1PreparedStatement => {
+    switch (change.kind) {
+      case 'disabled':
+        return db
+          .prepare('UPDATE devices SET disabled = ?, updated_at = ? WHERE id = ? RETURNING id')
+          .bind(change.disabled ? DEVICE_DISABLED : 0, now, id);
+      case 'delete':
+        return db.prepare('DELETE FROM devices WHERE id = ? RETURNING id').bind(id);
+      case 'addToGroup':
+        // Only the existence check: the insert below skips devices that are already members.
+        return db.prepare('SELECT id FROM devices WHERE id = ?').bind(id);
+      case 'owner':
+        return db
+          .prepare('UPDATE devices SET owner_id = ?, updated_at = ? WHERE id = ? RETURNING id')
+          .bind(change.ownerId, now, id);
+    }
+  };
+  const unique = [...new Set(ids)];
+  const statements = unique.map(statement);
+  if (change.kind === 'addToGroup') {
+    statements.push(
+      ...unique.map((id) =>
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO device_groups (device_id, group_id)
+             SELECT id, ? FROM devices WHERE id = ?`
+          )
+          .bind(change.groupId, id)
+      )
+    );
+  }
+  const results = await db.batch<{ id: string }>(statements);
+  return results.slice(0, unique.length).flatMap((r) => r.results.map((row) => row.id));
 }
 
 export function touchDeviceStatement(db: D1Database, id: string, at: number): D1PreparedStatement {

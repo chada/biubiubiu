@@ -34,6 +34,8 @@ export interface ApiDevice {
   owner?: { id: string; email: string; name: string } | null;
   platform: string;
   disabled: boolean;
+  /** Disabled because it still waits for approval, not by an admin. */
+  pending: boolean;
   createdAt: number;
   updatedAt: number;
   lastSeenAt: number | null;

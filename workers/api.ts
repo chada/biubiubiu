@@ -26,6 +26,9 @@ import { isAccountsMode } from './accounts';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import {
   DEFAULT_GROUP_ID,
+  DEVICE_DISABLED,
+  DEVICE_PENDING,
+  bulkChangeDevices,
   cancelScheduled,
   createGroup,
   deleteGroup,
@@ -111,6 +114,8 @@ function publicDevice(device: DeviceRow, groups: string[]) {
     ownerId: device.owner_id,
     platform: device.platform,
     disabled: Boolean(device.disabled),
+    /** Disabled because it still waits for approval, not by an admin. */
+    pending: device.disabled === DEVICE_PENDING,
     createdAt: device.created_at,
     updatedAt: device.updated_at,
     lastSeenAt: device.last_seen_at,
@@ -219,7 +224,7 @@ api.post('/api/subscribe', async (c) => {
       c.env.OPEN_REGISTRATION === 'true' ||
       (auth.status === 'ok' && hasScope(auth.principal, 'admin')) ||
       (await countDevices(c.env.DB)) === 0;
-    disabled = approved ? 0 : 1;
+    disabled = approved ? 0 : DEVICE_PENDING;
   }
 
   // Accounts mode: a signed-in user's device is claimed by them and approved. A device that
@@ -548,6 +553,57 @@ api.get('/api/devices', requireScope('read'), async (c) => {
   });
 });
 
+const BULK_ACTIONS = ['approve', 'disable', 'delete', 'addToGroup', 'setOwner'] as const;
+const BULK_MAX_DEVICES = 500;
+
+/**
+ * One change to many devices, for the dashboard's selection: approve, disable, delete, add to a
+ * group (`group`) or reassign (`ownerId`, accounts mode). Ids that match no device are returned
+ * in `missing` rather than failing the request, since another admin may have deleted them.
+ */
+api.post('/api/devices/bulk', requireScope('admin'), async (c) => {
+  const body = await c.req
+    .json<{ ids?: unknown; action?: unknown; group?: unknown; ownerId?: unknown }>()
+    .catch(() => null);
+  if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
+  const action = BULK_ACTIONS.find((a) => a === body.action);
+  if (!action) return errorResponse(400, `action must be one of ${BULK_ACTIONS.join(', ')}`);
+  if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.some((id) => typeof id !== 'string')) {
+    return errorResponse(400, 'ids must be a non-empty array of device ids');
+  }
+  const ids = [...new Set(body.ids as string[])];
+  if (ids.length > BULK_MAX_DEVICES) return errorResponse(400, `At most ${BULK_MAX_DEVICES} devices per request`);
+
+  let change: Parameters<typeof bulkChangeDevices>[2];
+  switch (action) {
+    case 'approve':
+    case 'disable':
+      change = { kind: 'disabled', disabled: action === 'disable' };
+      break;
+    case 'delete':
+      change = { kind: 'delete' };
+      break;
+    case 'addToGroup': {
+      const group = typeof body.group === 'string' ? await getGroupByName(c.env.DB, body.group.trim()) : null;
+      if (!group) return errorResponse(400, 'group must name an existing group');
+      change = { kind: 'addToGroup', groupId: group.id };
+      break;
+    }
+    case 'setOwner': {
+      if (!isAccountsMode(c.env)) return errorResponse(400, 'ownerId needs AUTH_MODE=accounts');
+      if (body.ownerId === undefined) return errorResponse(400, 'ownerId is required (null for no owner)');
+      if (body.ownerId !== null && !(await getUserById(c.env.DB, String(body.ownerId)))) {
+        return errorResponse(400, 'ownerId is not an existing user');
+      }
+      change = { kind: 'owner', ownerId: body.ownerId === null ? null : String(body.ownerId) };
+      break;
+    }
+  }
+
+  const changed = new Set(await bulkChangeDevices(c.env.DB, ids, change));
+  return c.json({ success: true, action, changed: changed.size, missing: ids.filter((id) => !changed.has(id)) });
+});
+
 api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
   const body = await c.req.json<{
     name?: string;
@@ -589,7 +645,7 @@ api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
   const fields: Parameters<typeof updateDeviceFields>[2] = {};
   if (body.name !== undefined) fields.name = String(body.name).slice(0, 100);
   if (body.mutedGroups !== undefined) fields.muted_groups = JSON.stringify(body.mutedGroups.map(String));
-  if (body.disabled !== undefined) fields.disabled = body.disabled ? 1 : 0;
+  if (body.disabled !== undefined) fields.disabled = body.disabled ? DEVICE_DISABLED : 0;
   await updateDeviceFields(c.env.DB, device.id, fields);
   if (groupIds) await setDeviceGroups(c.env.DB, device.id, groupIds);
 

@@ -2,6 +2,7 @@ import { and, count, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { devices, invites, sessions, users } from './db/schema';
 import * as schema from './db/schema';
+import { DEVICE_PENDING } from './store';
 
 export type InviteRow = typeof invites.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
@@ -64,7 +65,7 @@ export async function setUserBanned(d1: D1Database, userId: string, banned: bool
  */
 export async function deleteUser(d1: D1Database, userId: string): Promise<void> {
   await d1.batch([
-    d1.prepare('UPDATE devices SET disabled = 1, owner_id = NULL WHERE owner_id = ?').bind(userId),
+    d1.prepare('UPDATE devices SET disabled = ?, owner_id = NULL WHERE owner_id = ?').bind(DEVICE_PENDING, userId),
     d1.prepare('DELETE FROM users WHERE id = ?').bind(userId),
   ]);
 }
