@@ -1,3 +1,4 @@
+import { afterCursor, pageSize, toPage, type Cursor, type Page } from './pagination';
 import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
 const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
@@ -548,16 +549,58 @@ export interface PushLogWithMessage extends PushLogRow {
   message_group: string | null;
 }
 
-export async function listPushLogs(db: D1Database, limit = 100): Promise<PushLogWithMessage[]> {
+export const PUSH_LOG_STATUSES = ['sent', 'failed', 'skipped'] as const;
+export type PushLogStatus = (typeof PUSH_LOG_STATUSES)[number];
+
+export interface PushLogListOptions {
+  limit?: number;
+  cursor?: Cursor | null;
+  status?: PushLogStatus;
+  deviceId?: string;
+  /** Inclusive lower bound on `created_at` (ms). */
+  since?: number;
+  /** Exclusive upper bound on `created_at` (ms). */
+  until?: number;
+}
+
+export async function listPushLogs(
+  db: D1Database,
+  options: PushLogListOptions = {}
+): Promise<Page<PushLogWithMessage>> {
+  const limit = pageSize(options.limit);
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+  if (options.status) {
+    conditions.push('l.status = ?');
+    bindings.push(options.status);
+  }
+  if (options.deviceId) {
+    conditions.push('l.device_id = ?');
+    bindings.push(options.deviceId);
+  }
+  if (options.since !== undefined) {
+    conditions.push('l.created_at >= ?');
+    bindings.push(options.since);
+  }
+  if (options.until !== undefined) {
+    conditions.push('l.created_at < ?');
+    bindings.push(options.until);
+  }
+  if (options.cursor) {
+    const after = afterCursor(options.cursor, 'l');
+    conditions.push(after.sql);
+    bindings.push(...after.bindings);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db
     .prepare(
       `SELECT l.*, m.title AS message_title, m.group_name AS message_group
        FROM push_logs l LEFT JOIN messages m ON m.id = l.message_id
-       ORDER BY l.created_at DESC LIMIT ?`
+       ${where} ORDER BY l.created_at DESC, l.id DESC LIMIT ?`
     )
-    .bind(Math.min(Math.max(limit, 1), 500))
+    .bind(...bindings, limit + 1)
     .all<PushLogWithMessage>();
-  return results ?? [];
+  return toPage(results ?? [], limit);
 }
 
 /** Delivery counts per status since `since`. */

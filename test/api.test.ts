@@ -1334,3 +1334,80 @@ describe("admin stats", () => {
     expect(body.last24h).toEqual({ sent: 1, failed: 0, skipped: 1 });
   });
 });
+
+describe("delivery logs", () => {
+  interface LogsBody {
+    logs: { id: number; device_id: string; status: string; created_at: number }[];
+    nextCursor: string | null;
+  }
+
+  /** Inserts `count` logs; every pair shares a timestamp so pages must break ties by id. */
+  async function seedLogs(count: number, row: (i: number) => { device: string; status: string }): Promise<void> {
+    const base = Date.now() - 3600_000;
+    for (let i = 0; i < count; i++) {
+      const { device, status } = row(i);
+      await env.DB.prepare("INSERT INTO push_logs (device_id, status, created_at) VALUES (?, ?, ?)")
+        .bind(device, status, base + Math.floor(i / 2) * 1000)
+        .run();
+    }
+  }
+
+  async function allPages(query: string, limit: number): Promise<{ ids: number[]; pages: number }> {
+    const ids: number[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const params = new URLSearchParams(query);
+      params.set("limit", String(limit));
+      if (cursor) params.set("cursor", cursor);
+      const { status, body } = await jsonCall<LogsBody>(`/api/logs?${params}`, { headers: authHeaders() });
+      expect(status).toBe(200);
+      ids.push(...body.logs.map((l) => l.id));
+      cursor = body.nextCursor;
+      pages++;
+    } while (cursor);
+    return { ids, pages };
+  }
+
+  it("pages newest first without gaps or repeats, breaking timestamp ties by id", async () => {
+    await seedLogs(7, () => ({ device: "d", status: "sent" }));
+    const all = await env.DB.prepare("SELECT id FROM push_logs ORDER BY created_at DESC, id DESC").all<{ id: number }>();
+    const { ids, pages } = await allPages("", 3);
+    expect(ids).toEqual(all.results?.map((r) => r.id));
+    expect(pages).toBe(3);
+  });
+
+  it("returns no cursor when the last page is exactly full", async () => {
+    await seedLogs(4, () => ({ device: "d", status: "sent" }));
+    const { body } = await jsonCall<LogsBody>("/api/logs?limit=4", { headers: authHeaders() });
+    expect(body.logs).toHaveLength(4);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("filters by status, device and time range, and keeps the filter across pages", async () => {
+    await seedLogs(12, (i) => ({ device: i % 3 === 0 ? "a" : "b", status: i % 2 === 0 ? "failed" : "sent" }));
+    const rows = (await env.DB.prepare("SELECT * FROM push_logs").all<LogsBody["logs"][number]>()).results ?? [];
+
+    const failed = await allPages("status=failed", 2);
+    expect(failed.ids.sort()).toEqual(rows.filter((r) => r.status === "failed").map((r) => r.id).sort());
+
+    const deviceA = await allPages("device=a&status=failed", 1);
+    expect(deviceA.ids.sort()).toEqual(
+      rows.filter((r) => r.device_id === "a" && r.status === "failed").map((r) => r.id).sort()
+    );
+
+    const since = rows[4]!.created_at;
+    const until = rows[10]!.created_at;
+    const ranged = await allPages(`since=${since}&until=${until}`, 5);
+    expect(ranged.ids.sort()).toEqual(
+      rows.filter((r) => r.created_at >= since && r.created_at < until).map((r) => r.id).sort()
+    );
+  });
+
+  it("rejects an unknown status or a malformed cursor", async () => {
+    const badStatus = await jsonCall("/api/logs?status=nope", { headers: authHeaders() });
+    expect(badStatus.status).toBe(400);
+    const badCursor = await jsonCall("/api/logs?cursor=not-a-cursor", { headers: authHeaders() });
+    expect(badCursor.status).toBe(400);
+  });
+});

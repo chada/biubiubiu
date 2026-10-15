@@ -56,6 +56,8 @@ import {
   listDevices,
   listMessages,
   listPushLogs,
+  PUSH_LOG_STATUSES,
+  type PushLogStatus,
   listScheduled,
   markAllDeviceMessagesRead,
   markAllMessagesRead,
@@ -69,6 +71,7 @@ import {
   upsertDevice,
 } from './store';
 import { normalizeMessage, normalizeTarget } from './message';
+import { decodeCursor } from './pagination';
 import type { ApiTokenRow, DeviceRow, Scope } from './types';
 import {
   credentialsEqual,
@@ -711,7 +714,22 @@ api.delete('/api/messages/:id', requireScope('admin'), async (c) => {
   return c.json({ success: true, unread: await countUnread(c.env.DB) });
 });
 
+/** Newest first; `?cursor=` (from `nextCursor`) pages back, the other params filter. */
 api.get('/api/logs', requireScope('read'), async (c) => {
-  const logs = await listPushLogs(c.env.DB, toInt(c.req.query('limit')) ?? 100);
-  return c.json({ success: true, logs });
+  const rawCursor = c.req.query('cursor');
+  const cursor = decodeCursor(rawCursor);
+  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
+  const status = c.req.query('status') || undefined;
+  if (status && !(PUSH_LOG_STATUSES as readonly string[]).includes(status)) {
+    return errorResponse(400, `status must be one of: ${PUSH_LOG_STATUSES.join(', ')}`);
+  }
+  const page = await listPushLogs(c.env.DB, {
+    limit: toInt(c.req.query('limit')),
+    cursor,
+    status: status as PushLogStatus | undefined,
+    deviceId: c.req.query('device') || undefined,
+    since: toInt(c.req.query('since')),
+    until: toInt(c.req.query('until')),
+  });
+  return c.json({ success: true, logs: page.items, nextCursor: page.nextCursor });
 });

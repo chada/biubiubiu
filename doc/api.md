@@ -162,7 +162,7 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/groups` · `POST /api/groups` · `PATCH /api/groups/:id` · `DELETE /api/groups/:id` | `admin` | Device groups: list with `deviceCount`, create, rename, delete |
 | `GET /api/messages` (`?group=&limit=&before=`) · `GET /api/messages/:id` | `read` | Message center list + unread count, message detail |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
-| `GET /api/logs` | `read` | Recent delivery logs (message × device) |
+| `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
 | `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
 | `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
 
@@ -198,7 +198,11 @@ A pending (not yet approved) device gets an empty inbox.
   matched no devices is `failed` with `no matching devices`. A push that stays
   `sending` for more than 10 minutes (an interrupted run) is marked `failed`
   rather than retried, to avoid sending it twice.
-- **Delivery logs** (`GET /api/logs`) record one row per device. A 403 from the
+- **Delivery logs** (`GET /api/logs`) record one row per device. Filter with
+  `status` (`sent`, `failed` or `skipped`), `device` (a device id) and
+  `since`/`until` (ms timestamps; `since` inclusive, `until` exclusive). Results
+  come `limit` at a time (default 100, at most 500); while `nextCursor` is not
+  null, pass it back as `cursor` with the same filters for the next, older page. A 403 from the
   push service is logged as `VAPID rejected (check VAPID keys): …`. 5xx and
   network errors are retried once; a 429 is retried once only when its
   `Retry-After` is 2 seconds or less. Devices whose subscription is gone

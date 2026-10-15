@@ -1,0 +1,1 @@
+CREATE INDEX `idx_push_logs_status` ON `push_logs` (`status`,"created_at" DESC);

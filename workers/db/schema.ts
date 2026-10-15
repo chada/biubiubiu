@@ -224,6 +224,7 @@ export const pushLogs = sqliteTable(
   (table) => [
     index('idx_push_logs_created').on(sql`${table.createdAt} DESC`),
     index('idx_push_logs_device').on(table.deviceId, sql`${table.createdAt} DESC`),
+    index('idx_push_logs_status').on(table.status, sql`${table.createdAt} DESC`),
   ]
 );
 
