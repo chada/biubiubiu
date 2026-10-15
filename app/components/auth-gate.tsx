@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router";
+import { MIN_PASSWORD_LENGTH, PasswordHint } from "@/components/password-hint";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -223,7 +224,7 @@ function BootstrapForm({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
     onSignedIn,
     "gate.bootstrapFailed"
   );
-  const ready = masterKey.trim() && name.trim() && email.trim() && password.length >= 10;
+  const ready = masterKey.trim() && name.trim() && email.trim() && password.length >= MIN_PASSWORD_LENGTH;
 
   return (
     <Card>
@@ -246,11 +247,11 @@ function BootstrapForm({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             label={t("account.newPassword")}
             type="password"
             autoComplete="new-password"
-            minLength={10}
+            minLength={MIN_PASSWORD_LENGTH}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <p className="text-xs text-muted-foreground">{t("account.passwordHint")}</p>
+          <PasswordHint password={password} />
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" className="w-full" disabled={!ready || busy}>
             {t("gate.bootstrapSubmit")}

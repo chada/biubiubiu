@@ -264,6 +264,7 @@ export const es = {
   "account.password": "Contraseña",
   "account.newPassword": "Contraseña nueva",
   "account.passwordHint": "Al menos 10 caracteres.",
+  "account.passwordTooShort": "Al menos 10 caracteres ({count} más)",
   "settings.session.accountDescription": "Sesión iniciada como {email}. La sesión del panel caduca 12 horas después de iniciarla. Cambiar MASTER_KEY cierra la sesión de todas las cuentas.",
   "admin.nav.users": "Usuarios",
   "users.description": "Cuentas que pueden iniciar sesión. Los miembros solo ven sus propios dispositivos; los administradores pueden usar este panel.",

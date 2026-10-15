@@ -250,6 +250,7 @@ export const ja = {
   "account.password": "パスワード",
   "account.newPassword": "新しいパスワード",
   "account.passwordHint": "10 文字以上。",
+  "account.passwordTooShort": "10 文字以上（あと {count} 文字）",
   "settings.session.accountDescription": "{email} としてサインイン中です。ダッシュボードのセッションはサインインから 12 時間で切れます。MASTER_KEY を変更するとすべてのアカウントがサインアウトされます。",
   "admin.nav.users": "ユーザー",
   "users.description": "サインインできるアカウントです。メンバーは自分のデバイスだけを見られます。管理者はこのダッシュボードを使えます。",

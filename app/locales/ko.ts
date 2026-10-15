@@ -249,6 +249,7 @@ export const ko = {
   "account.password": "비밀번호",
   "account.newPassword": "새 비밀번호",
   "account.passwordHint": "10자 이상.",
+  "account.passwordTooShort": "10자 이상 ({count}자 더 필요)",
   "settings.session.accountDescription": "{email}(으)로 로그인했습니다. 대시보드 세션은 로그인 후 12시간이 지나면 만료됩니다. MASTER_KEY를 바꾸면 모든 계정이 로그아웃됩니다.",
   "admin.nav.users": "사용자",
   "users.description": "로그인할 수 있는 계정입니다. 멤버는 자신의 기기만 볼 수 있고, 관리자는 이 대시보드를 사용할 수 있습니다.",

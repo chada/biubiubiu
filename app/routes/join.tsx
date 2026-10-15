@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { BrandGlyph } from "@/components/brand";
+import { MIN_PASSWORD_LENGTH, PasswordHint } from "@/components/password-hint";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -126,7 +127,7 @@ export default function Join() {
                 <Input
                   type="password"
                   autoComplete="new-password"
-                  minLength={10}
+                  minLength={MIN_PASSWORD_LENGTH}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -140,9 +141,9 @@ export default function Join() {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                 />
               </label>
-              <p className="text-xs text-muted-foreground">{t("account.passwordHint")}</p>
+              <PasswordHint password={password} />
               {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button type="submit" className="w-full" disabled={busy || !name.trim() || password.length < 10}>
+              <Button type="submit" className="w-full" disabled={busy || !name.trim() || password.length < MIN_PASSWORD_LENGTH}>
                 {t("join.submit")}
               </Button>
             </form>

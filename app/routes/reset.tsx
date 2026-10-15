@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { BrandGlyph } from "@/components/brand";
+import { MIN_PASSWORD_LENGTH, PasswordHint } from "@/components/password-hint";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -190,7 +191,7 @@ export default function Reset() {
               className="h-11"
               type="password"
               autoComplete="new-password"
-              minLength={10}
+              minLength={MIN_PASSWORD_LENGTH}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t("account.newPassword")}
@@ -205,9 +206,9 @@ export default function Reset() {
               placeholder={t("join.confirmPassword")}
               aria-label={t("join.confirmPassword")}
             />
-            <p className="text-xs text-muted-foreground">{t("account.passwordHint")}</p>
+            <PasswordHint password={password} />
             {errorBox}
-            <Button type="submit" className="h-11 w-full" disabled={busy || password.length < 10}>
+            <Button type="submit" className="h-11 w-full" disabled={busy || password.length < MIN_PASSWORD_LENGTH}>
               {t("reset.save")}
             </Button>
           </form>

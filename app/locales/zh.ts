@@ -245,6 +245,7 @@ export const zh = {
   "account.password": "密码",
   "account.newPassword": "新密码",
   "account.passwordHint": "至少 10 个字符。",
+  "account.passwordTooShort": "至少 10 个字符（还差 {count} 个）",
   "settings.session.accountDescription": "已登录为 {email}。控制台会话在登录 12 小时后过期。更换 MASTER_KEY 会让所有账号退出登录。",
   "admin.nav.users": "用户",
   "users.description": "可以登录的账号。成员只能看到自己的设备；管理员可以使用本控制台。",

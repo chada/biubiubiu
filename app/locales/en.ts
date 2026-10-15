@@ -256,6 +256,7 @@ export const en = {
   "account.password": "Password",
   "account.newPassword": "New password",
   "account.passwordHint": "At least 10 characters.",
+  "account.passwordTooShort": "At least 10 characters ({count} more)",
   "settings.session.accountDescription": "Signed in as {email}. The dashboard session expires 12 hours after sign-in. Rotating MASTER_KEY signs out every account.",
   "admin.nav.users": "Users",
   "users.description": "Accounts that can sign in. Members see only their own devices; admins can use this dashboard.",

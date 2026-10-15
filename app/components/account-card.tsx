@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { MIN_PASSWORD_LENGTH, PasswordHint } from "@/components/password-hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -315,14 +316,14 @@ function ChangePassword({ report }: { report: Report }) {
             className="h-11"
             type="password"
             autoComplete="new-password"
-            minLength={10}
+            minLength={MIN_PASSWORD_LENGTH}
             value={next}
             onChange={(e) => setNext(e.target.value)}
             placeholder={t("account.newPassword")}
             aria-label={t("account.newPassword")}
           />
-          <p className="text-xs text-muted-foreground">{t("account.passwordHint")}</p>
-          <Button type="submit" className="h-11 w-full" disabled={busy || !current || next.length < 10}>
+          <PasswordHint password={next} />
+          <Button type="submit" className="h-11 w-full" disabled={busy || !current || next.length < MIN_PASSWORD_LENGTH}>
             {t("me.account.changePassword")}
           </Button>
         </form>
