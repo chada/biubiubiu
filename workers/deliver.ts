@@ -263,7 +263,7 @@ export async function deliverMessage(
   if (input.delete && input.notifId) {
     const devices = await listDevicesForTarget(env.DB, target);
     const result: DeliveryResult = { messageId: null, sent: 0, failed: 0, skipped: 0, total: devices.length };
-    await deleteMessagesByNotifId(env.DB, input.notifId);
+    await deleteMessagesByNotifId(env.DB, input.notifId, target.ownerScope);
     const deletePayload: PushPayload = { type: 'delete', id: input.notifId, title: '', body: '' };
     const deleteInput: MessageInput = { ...input, title: '', body: '', isArchive: false };
     const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
@@ -285,7 +285,7 @@ export async function deliverMessage(
 
   const now = Date.now();
   if (messageId) {
-    if (input.notifId) await deleteMessagesByNotifId(env.DB, input.notifId);
+    if (input.notifId) await deleteMessagesByNotifId(env.DB, input.notifId, target.ownerScope);
     // Encrypted messages must not leak plaintext into the server-side archive;
     // the client decrypts the ciphertext for display.
     const encrypted = Boolean(input.ciphertext);

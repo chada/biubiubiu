@@ -7,7 +7,7 @@ import { accountJson, changePassword, signOutClient, signOutEverywhere } from "@
 import { useClient } from "@/lib/client";
 import { formatRelative } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { ApiMeAccount, OwnDevice } from "@/lib/types";
+import type { ApiMeAccount, OwnDevice, PersonalToken } from "@/lib/types";
 
 type Report = (message: string, failed?: boolean) => void;
 
@@ -38,6 +38,7 @@ export function AccountCard({ account, report }: { account: ApiMeAccount; report
         </CardContent>
       </Card>
       <MyDevices report={report} />
+      <SendTokens report={report} />
       <ChangePassword report={report} />
     </>
   );
@@ -143,6 +144,129 @@ function MyDevices({ report }: { report: Report }) {
             })}
           </ul>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Personal tokens: send-only, and their pushes reach only this account's devices. */
+function SendTokens({ report }: { report: Report }) {
+  const [tokens, setTokens] = useState<PersonalToken[]>([]);
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState("");
+  const { t, locale } = useI18n();
+
+  const load = useCallback(async () => {
+    try {
+      setTokens((await accountJson<{ tokens: PersonalToken[] }>("/tokens")).tokens);
+    } catch (err) {
+      report(t.error(err, "common.loadFailed"), true);
+    }
+  }, [report, t]);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    load();
+  }, [load]);
+
+  const create = useCallback(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      try {
+        const data = await accountJson<{ token: string }>("/tokens", {
+          method: "POST",
+          body: JSON.stringify({ name: name.trim() }),
+        });
+        setCreated(data.token);
+        setCopied(false);
+        setName("");
+        load();
+      } catch (err) {
+        report(t.error(err, "tokens.createFailed"), true);
+      }
+    },
+    [name, load, report, t]
+  );
+
+  const revoke = useCallback(
+    async (token: PersonalToken) => {
+      if (!confirm(t("tokens.confirmRevoke", { name: token.name }))) return;
+      try {
+        await accountJson(`/tokens/${encodeURIComponent(token.id)}`, { method: "DELETE" });
+        load();
+      } catch (err) {
+        report(t.error(err, "common.actionFailed"), true);
+      }
+    },
+    [load, report, t]
+  );
+
+  const curl = `curl -X POST ${origin}/api/send -H "Authorization: Bearer ${created ?? "<TOKEN>"}" -H "Content-Type: application/json" -d '{"title":"Hi","body":"Hello"}'`;
+
+  const copy = useCallback(async (text: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }, []);
+
+  const active = tokens.filter((token) => !token.revokedAt);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{t("me.tokens.title")}</CardTitle>
+        <CardDescription>{t("me.tokens.description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {created && (
+          <div className="space-y-2 rounded-lg border border-green-500/50 bg-green-500/10 p-3">
+            <p className="text-sm font-medium">{t("tokens.onceWarning")}</p>
+            <code className="block rounded bg-muted p-2 font-mono text-xs break-all">{created}</code>
+            <code className="block rounded bg-muted p-2 font-mono text-xs break-all">{curl}</code>
+            <div className="flex gap-2">
+              <Button variant="outline" className="h-11 flex-1" onClick={() => copy(created)}>
+                {copied ? t("common.copied") : t("common.copy")}
+              </Button>
+              <Button variant="ghost" className="h-11" onClick={() => setCreated(null)}>
+                {t("tokens.done")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {active.length > 0 && (
+          <ul className="divide-y">
+            {active.map((token) => (
+              <li key={token.id} className="flex min-h-14 items-center justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium">{token.name}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {token.lastUsedAt
+                      ? t("tokens.lastUsed", { time: formatRelative(token.lastUsedAt, locale) })
+                      : t("tokens.neverUsed")}
+                  </div>
+                </div>
+                <Button variant="outline" className="h-11 shrink-0 px-4" onClick={() => revoke(token)}>
+                  {t("tokens.revoke")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form className="flex gap-2" onSubmit={create}>
+          <Input
+            className="h-11"
+            value={name}
+            maxLength={100}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t("tokens.namePlaceholder")}
+            aria-label={t("tokens.name")}
+          />
+          <Button type="submit" className="h-11 px-4" disabled={!name.trim()}>
+            {t("me.tokens.create")}
+          </Button>
+        </form>
       </CardContent>
     </Card>
   );

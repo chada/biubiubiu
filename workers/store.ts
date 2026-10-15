@@ -116,37 +116,31 @@ export async function listDevices(db: D1Database): Promise<DeviceRow[]> {
   return results ?? [];
 }
 
+/**
+ * Approved devices matched by `target`. With `target.ownerScope` (a personal token), every
+ * kind of target is narrowed to that account's devices: this is the one place sends are scoped.
+ */
 export async function listDevicesForTarget(db: D1Database, target: SendTarget): Promise<DeviceRow[]> {
+  const where = ['disabled = 0'];
+  const params: unknown[] = [];
+  if (target.ownerScope) {
+    where.push('owner_id = ?');
+    params.push(target.ownerScope);
+  }
   if (target.deviceKeys && target.deviceKeys.length > 0) {
-    const placeholders = target.deviceKeys.map(() => '?').join(',');
-    const { results } = await db
-      .prepare(
-        `SELECT ${DEVICE_COLUMNS} FROM devices WHERE disabled = 0 AND device_key IN (${placeholders})`
-      )
-      .bind(...target.deviceKeys)
-      .all<DeviceRow>();
-    return results ?? [];
-  }
-  if (target.userId) {
-    const { results } = await db
-      .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE disabled = 0 AND user_id = ?`)
-      .bind(target.userId)
-      .all<DeviceRow>();
-    return results ?? [];
-  }
-  if (target.toGroup) {
+    where.push(`device_key IN (${target.deviceKeys.map(() => '?').join(',')})`);
+    params.push(...target.deviceKeys);
+  } else if (target.userId) {
+    where.push('user_id = ?');
+    params.push(target.userId);
+  } else if (target.toGroup) {
     const like = `%"${target.toGroup.replace(/[%_\\]/g, (m) => `\\${m}`)}"%`;
-    const { results } = await db
-      .prepare(
-        `SELECT ${DEVICE_COLUMNS} FROM devices
-         WHERE disabled = 0 AND (group_name = ? OR tags LIKE ? ESCAPE '\\')`
-      )
-      .bind(target.toGroup, like)
-      .all<DeviceRow>();
-    return results ?? [];
+    where.push(`(group_name = ? OR tags LIKE ? ESCAPE '\\')`);
+    params.push(target.toGroup, like);
   }
   const { results } = await db
-    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE disabled = 0`)
+    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE ${where.join(' AND ')}`)
+    .bind(...params)
     .all<DeviceRow>();
   return results ?? [];
 }
@@ -225,8 +219,25 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
     .run();
 }
 
-export async function deleteMessagesByNotifId(db: D1Database, notifId: string): Promise<number> {
-  const res = await db.prepare('DELETE FROM messages WHERE notif_id = ?').bind(notifId).run();
+/**
+ * Deletes archived messages with this notification id. With `ownerScope`, only messages that
+ * went to that account's devices and no one else's, so a personal token can't erase others' history.
+ */
+export async function deleteMessagesByNotifId(db: D1Database, notifId: string, ownerScope?: string): Promise<number> {
+  if (!ownerScope) {
+    const res = await db.prepare('DELETE FROM messages WHERE notif_id = ?').bind(notifId).run();
+    return res.meta.changes ?? 0;
+  }
+  const res = await db
+    .prepare(
+      `DELETE FROM messages WHERE notif_id = ?
+         AND EXISTS (SELECT 1 FROM push_logs l JOIN devices d ON d.id = l.device_id
+                     WHERE l.message_id = messages.id AND d.owner_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM push_logs l LEFT JOIN devices d ON d.id = l.device_id
+                         WHERE l.message_id = messages.id AND (d.owner_id IS NULL OR d.owner_id != ?))`
+    )
+    .bind(notifId, ownerScope, ownerScope)
+    .run();
   return res.meta.changes ?? 0;
 }
 
@@ -548,12 +559,12 @@ export async function completeScheduled(
 
 // ---------------------------------------------------------------- api tokens
 
-const TOKEN_COLUMNS = 'id, name, token_hash, scopes, created_at, last_used_at, revoked_at';
+const TOKEN_COLUMNS = 'id, name, token_hash, scopes, created_at, last_used_at, revoked_at, owner_id';
 
 export async function insertApiToken(db: D1Database, row: ApiTokenRow): Promise<void> {
   await db
-    .prepare(`INSERT INTO api_tokens (${TOKEN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .bind(row.id, row.name, row.token_hash, row.scopes, row.created_at, row.last_used_at, row.revoked_at)
+    .prepare(`INSERT INTO api_tokens (${TOKEN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(row.id, row.name, row.token_hash, row.scopes, row.created_at, row.last_used_at, row.revoked_at, row.owner_id)
     .run();
 }
 
@@ -572,11 +583,25 @@ export function getActiveApiTokenByHash(db: D1Database, tokenHash: string): Prom
     .first<ApiTokenRow>();
 }
 
-/** Revokes an active token; returns 0 when it does not exist or is already revoked. */
-export async function revokeApiToken(db: D1Database, id: string): Promise<number> {
+/** One account's personal tokens, newest first. */
+export async function listApiTokensByOwner(db: D1Database, ownerId: string): Promise<ApiTokenRow[]> {
   const res = await db
-    .prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
-    .bind(Date.now(), id)
+    .prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens WHERE owner_id = ? ORDER BY created_at DESC`)
+    .bind(ownerId)
+    .all<ApiTokenRow>();
+  return res.results ?? [];
+}
+
+/**
+ * Revokes an active token; returns 0 when it does not exist or is already revoked. With
+ * `ownerId`, only that account's own token.
+ */
+export async function revokeApiToken(db: D1Database, id: string, ownerId?: string): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL${ownerId ? ' AND owner_id = ?' : ''}`
+    )
+    .bind(Date.now(), id, ...(ownerId ? [ownerId] : []))
     .run();
   return res.meta.changes ?? 0;
 }

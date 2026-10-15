@@ -329,4 +329,8 @@ export const ko = {
   "devices.noOwner": "소유자 없음",
   "devices.ownerSaved": "소유자를 변경했습니다",
   "devices.noneForOwner": "이 소유자의 기기가 없습니다.",
+  "me.tokens.title": "전송 토큰",
+  "me.tokens.description": "스크립트와 AI 에이전트용 토큰입니다. 전송만 할 수 있으며 내 기기로만 보냅니다.",
+  "me.tokens.create": "만들기",
+  "tokens.personal": "개인 · {email}",
 } satisfies Record<MessageKey, string>;

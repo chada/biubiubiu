@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import { ADMIN_SESSION_TTL_MS, getUserSession, hasUserSessionCookie, isAccountsMode, type UserSession } from './accounts';
-import type { DeviceRow, Env, Scope } from './types';
+import type { DeviceRow, Env, Scope, SendTarget } from './types';
 import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken } from './store';
 import { b64url, b64urlDecode, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
@@ -23,6 +23,8 @@ export interface Principal {
   scopes: readonly Scope[];
   tokenId?: string;
   userId?: string;
+  /** A personal token's account: its sends reach only that account's devices. */
+  ownerScope?: string;
   /** sha256 of the credential: the SEND_LIMITER key, never the credential itself. */
   rateKey: string;
 }
@@ -65,11 +67,28 @@ export async function authenticateBearer(credential: string, env: Env): Promise<
   const hash = await sha256Hex(credential);
   const row = await getActiveApiTokenByHash(env.DB, hash);
   if (!row) return null;
+  // A personal token works only while its account does (deleting the account deletes it).
+  if (row.owner_id && !(await isActiveUser(env, row.owner_id))) return null;
   const now = Date.now();
   if (row.last_used_at === null || row.last_used_at < now - TOKEN_TOUCH_INTERVAL_MS) {
     await touchApiToken(env.DB, row.id, now, TOKEN_TOUCH_INTERVAL_MS);
   }
+  if (row.owner_id) {
+    // Personal tokens can only send, whatever the row says.
+    return { kind: 'token', scopes: ['send'], tokenId: row.id, ownerScope: row.owner_id, rateKey: hash };
+  }
   return { kind: 'token', scopes: parseJsonArray(row.scopes).filter(isScope), tokenId: row.id, rateKey: hash };
+}
+
+/** True while the account exists and is not disabled. */
+export async function isActiveUser(env: Env, userId: string): Promise<boolean> {
+  const row = await env.DB.prepare('SELECT banned FROM users WHERE id = ?').bind(userId).first<{ banned: number | null }>();
+  return row !== null && !row.banned;
+}
+
+/** The send target a principal may use: a personal token's is narrowed to its account's devices. */
+export function scopedTarget(target: SendTarget, principal: Principal): SendTarget {
+  return principal.ownerScope ? { ...target, ownerScope: principal.ownerScope } : target;
 }
 
 export type AuthResult =

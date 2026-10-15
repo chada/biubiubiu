@@ -1,5 +1,6 @@
 import { isAccountsMode } from './accounts';
 import { cleanupAccounts } from './account-store';
+import { isActiveUser } from './auth';
 import { deliverMessage, type DeliverOptions } from './deliver';
 import {
   claimScheduled,
@@ -38,6 +39,12 @@ export async function runDueScheduled(
     if (raw === null) continue;
     try {
       const payload = JSON.parse(raw) as ScheduledPayload;
+      // A personal token's push goes out only while its account is still active.
+      if (payload.target.ownerScope && !(await isActiveUser(env, payload.target.ownerScope))) {
+        failed++;
+        await completeScheduled(env.DB, row.id, 'failed', 'account no longer active');
+        continue;
+      }
       const result = await deliverMessage(env, payload.input, payload.target, options);
       if (result.total === 0) {
         failed++;

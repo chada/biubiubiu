@@ -33,6 +33,8 @@ export interface ApiTokenRow {
   created_at: number;
   last_used_at: number | null;
   revoked_at: number | null;
+  /** Null for an instance token; the owning account for a personal (send-only) token. */
+  owner_id: string | null;
 }
 
 export interface DeviceRow {
@@ -143,6 +145,11 @@ export interface SendTarget {
   toGroup?: string;
   /** Devices owned by this client-generated user id. */
   userId?: string;
+  /**
+   * Narrows any target to this account's devices (a personal token's sends). Set only from
+   * the authenticated principal, never from request parameters.
+   */
+  ownerScope?: string;
 }
 
 /** Payload pushed to the service worker. */

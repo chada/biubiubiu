@@ -8,6 +8,7 @@ import {
   getCredential,
   hasScope,
   overSendLimit,
+  scopedTarget,
   type Principal,
 } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
@@ -72,7 +73,7 @@ function createServer(env: Env, principal: Principal): McpServer {
       const blocked = await checkSend();
       if (blocked) return blocked;
       try {
-        const result = await deliverMessage(env, buildInput(args), buildTarget(args));
+        const result = await deliverMessage(env, buildInput(args), scopedTarget(buildTarget(args), principal));
         return textResult(result);
       } catch (err) {
         if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
@@ -111,7 +112,7 @@ function createServer(env: Env, principal: Principal): McpServer {
       }
       await insertScheduled(env.DB, {
         id,
-        payload: JSON.stringify({ input, target: buildTarget(args) }),
+        payload: JSON.stringify({ input, target: scopedTarget(buildTarget(args), principal) }),
         scheduled_at: scheduledAt,
         created_at: Date.now(),
       });

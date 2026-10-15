@@ -99,6 +99,9 @@ export interface ApiToken {
   id: string;
   name: string;
   scopes: ApiTokenScope[];
+  /** A personal token's account (accounts mode); null for an instance token. */
+  ownerId?: string | null;
+  owner?: { email: string; name: string } | null;
   createdAt: number;
   lastUsedAt: number | null;
   revokedAt: number | null;
@@ -134,4 +137,13 @@ export interface OwnDevice {
   platform: string;
   createdAt: number;
   lastSeenAt: number | null;
+}
+
+/** A personal send token, as its owner sees it. */
+export interface PersonalToken {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
 }

@@ -14,6 +14,7 @@ import {
   recordAuthFailure,
   requireDevice,
   requireScope,
+  scopedTarget,
   sendLimitResponse,
   sessionCookie,
   tooManyAuthFailures,
@@ -102,11 +103,12 @@ function publicDevice(device: DeviceRow) {
   };
 }
 
-function publicToken(row: ApiTokenRow) {
+export function publicToken(row: ApiTokenRow) {
   return {
     id: row.id,
     name: row.name,
-    scopes: parseJsonArray(row.scopes),
+    scopes: row.owner_id ? ['send'] : parseJsonArray(row.scopes),
+    ownerId: row.owner_id,
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     revokedAt: row.revoked_at,
@@ -119,7 +121,7 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
 
   const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   const input = normalizeMessage(body);
-  const target = normalizeTarget(body);
+  const target = scopedTarget(normalizeTarget(body), c.get('principal'));
   const scheduledAt = parseTime(body.scheduledAt);
 
   if (requireSchedule && !scheduledAt) return errorResponse(400, 'scheduledAt is required');
@@ -347,7 +349,17 @@ api.delete('/api/admin/session', async (c) => {
 
 api.get('/api/admin/tokens', requireScope('admin'), async (c) => {
   const tokens = await listApiTokens(c.env.DB);
-  return c.json({ success: true, tokens: tokens.map(publicToken) });
+  // Personal tokens (accounts mode) name their owner, so an admin can tell them apart and revoke them.
+  const owners = tokens.some((t) => t.owner_id)
+    ? new Map((await listUsersWithDeviceCounts(c.env.DB)).map((u) => [u.id, { email: u.email, name: u.name }]))
+    : null;
+  return c.json({
+    success: true,
+    tokens: tokens.map((t) => ({
+      ...publicToken(t),
+      ...(t.owner_id ? { owner: owners?.get(t.owner_id) ?? null } : {}),
+    })),
+  });
 });
 
 /** Creates a token; the plain value is returned here once and never again. */
@@ -370,6 +382,7 @@ api.post('/api/admin/tokens', requireScope('admin'), async (c) => {
     created_at: Date.now(),
     last_used_at: null,
     revoked_at: null,
+    owner_id: null,
   };
   await insertApiToken(c.env.DB, row);
   return c.json({ success: true, token, apiToken: publicToken(row) });

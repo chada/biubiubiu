@@ -181,6 +181,11 @@ export default function Tokens() {
                         {scope}
                       </Badge>
                     ))}
+                    {token.ownerId && (
+                      <Badge variant="secondary" className="max-w-48 truncate text-xs">
+                        {t("tokens.personal", { email: token.owner?.email ?? "?" })}
+                      </Badge>
+                    )}
                     {token.revokedAt && (
                       <Badge variant="secondary" className="text-xs">
                         {t("tokens.revoked")}

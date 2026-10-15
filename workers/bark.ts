@@ -1,4 +1,4 @@
-import { authenticateBearer, getCredential, hasScope, overSendLimit, recordAuthFailure } from './auth';
+import { authenticateBearer, getCredential, hasScope, overSendLimit, recordAuthFailure, scopedTarget } from './auth';
 import { deliverMessage } from './deliver';
 import { normalizeMessage } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
@@ -158,7 +158,7 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
         return barkEnvelope(403, 'device_keys requires an API token with the send scope', undefined, 403);
       }
       rateKey = principal.rateKey;
-      target = { deviceKeys };
+      target = scopedTarget({ deviceKeys }, principal);
     } else if (singleKey) {
       const device = await getDeviceByKey(env.DB, singleKey);
       if (!device || device.disabled) return deviceNotFound(env, request);

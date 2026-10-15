@@ -330,4 +330,8 @@ export const ja = {
   "devices.noOwner": "所有者なし",
   "devices.ownerSaved": "所有者を更新しました",
   "devices.noneForOwner": "この所有者のデバイスはありません。",
+  "me.tokens.title": "送信トークン",
+  "me.tokens.description": "スクリプトや AI エージェント用のトークンです。送信のみ可能で、送信先は自分のデバイスだけです。",
+  "me.tokens.create": "作成",
+  "tokens.personal": "個人 · {email}",
 } satisfies Record<MessageKey, string>;

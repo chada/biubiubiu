@@ -325,4 +325,8 @@ export const zh = {
   "devices.noOwner": "无所有者",
   "devices.ownerSaved": "所有者已更新",
   "devices.noneForOwner": "该所有者没有设备。",
+  "me.tokens.title": "发送令牌",
+  "me.tokens.description": "供脚本和 AI 代理使用的令牌。它们只能发送，且只会发到你自己的设备。",
+  "me.tokens.create": "创建",
+  "tokens.personal": "个人 · {email}",
 } satisfies Record<MessageKey, string>;

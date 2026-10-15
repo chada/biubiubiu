@@ -344,4 +344,8 @@ export const es = {
   "devices.noOwner": "Sin dueño",
   "devices.ownerSaved": "Dueño actualizado",
   "devices.noneForOwner": "No hay dispositivos de este dueño.",
+  "me.tokens.title": "Tokens de envío",
+  "me.tokens.description": "Tokens para tus scripts y agentes de IA. Solo pueden enviar, y solo a tus propios dispositivos.",
+  "me.tokens.create": "Crear",
+  "tokens.personal": "Personal · {email}",
 } satisfies Record<MessageKey, string>;

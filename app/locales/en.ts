@@ -336,6 +336,10 @@ export const en = {
   "devices.noOwner": "No owner",
   "devices.ownerSaved": "Owner updated",
   "devices.noneForOwner": "No devices for this owner.",
+  "me.tokens.title": "Send tokens",
+  "me.tokens.description": "Tokens for your scripts and AI agents. They can only send, and only to your own devices.",
+  "me.tokens.create": "Create",
+  "tokens.personal": "Personal · {email}",
 } as const;
 
 export type MessageKey = keyof typeof en;

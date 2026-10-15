@@ -36,13 +36,23 @@ import {
   errorResponse,
   isSafeMethod,
   isSameOrigin,
+  newApiToken,
   overAccountLimit,
   requireDevice,
   requireScope,
   type AppEnv,
 } from './auth';
-import { deleteDevice, getDeviceById, listDevicesByOwner, setDeviceOwner, updateDeviceFields } from './store';
-import type { DeviceRow } from './types';
+import {
+  deleteDevice,
+  getDeviceById,
+  insertApiToken,
+  listApiTokensByOwner,
+  listDevicesByOwner,
+  revokeApiToken,
+  setDeviceOwner,
+  updateDeviceFields,
+} from './store';
+import type { ApiTokenRow, DeviceRow } from './types';
 import { b64url, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
 /**
@@ -428,6 +438,8 @@ async function requireUser(c: Context<AppEnv>, next: () => Promise<void>) {
 
 accountApi.use('/api/account/devices', requireUser);
 accountApi.use('/api/account/devices/*', requireUser);
+accountApi.use('/api/account/tokens', requireUser);
+accountApi.use('/api/account/tokens/*', requireUser);
 
 /** What an owner sees about their devices: no endpoint, keys or secret hash. */
 function ownDevice(device: DeviceRow) {
@@ -498,6 +510,52 @@ accountApi.delete('/api/account/devices/:id', async (c) => {
   const device = await ownedDevice(c);
   if (device instanceof Response) return device;
   await deleteDevice(c.env.DB, device.id);
+  return c.json({ success: true });
+});
+
+// ---------------------------------------------------------------- personal send tokens
+
+function personalToken(row: ApiTokenRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+    revokedAt: row.revoked_at,
+  };
+}
+
+accountApi.get('/api/account/tokens', async (c) => {
+  const tokens = await listApiTokensByOwner(c.env.DB, c.get('user').userId);
+  return c.json({ success: true, tokens: tokens.map(personalToken) });
+});
+
+/**
+ * Creates a personal token: send scope only, and every send reaches only this account's
+ * devices. The plain value is returned here once and never again.
+ */
+accountApi.post('/api/account/tokens', async (c) => {
+  const body = await jsonBody(c);
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
+  if (!name) return errorResponse(400, 'name is required');
+  const token = newApiToken();
+  const row: ApiTokenRow = {
+    id: crypto.randomUUID(),
+    name,
+    token_hash: await sha256Hex(token),
+    scopes: JSON.stringify(['send']),
+    created_at: Date.now(),
+    last_used_at: null,
+    revoked_at: null,
+    owner_id: c.get('user').userId,
+  };
+  await insertApiToken(c.env.DB, row);
+  return c.json({ success: true, token, apiToken: personalToken(row) });
+});
+
+accountApi.delete('/api/account/tokens/:id', async (c) => {
+  const changed = await revokeApiToken(c.env.DB, c.req.param('id'), c.get('user').userId);
+  if (changed === 0) return errorResponse(404, 'Token not found or already revoked');
   return c.json({ success: true });
 });
 
