@@ -404,7 +404,7 @@ export interface MessageListOptions {
 export interface MessageListResult {
   messages: MessageRow[];
   /** Pass back as `cursor` (with the same filters) for the next, older page; null on the last page. */
-  nextCursor?: string | null;
+  nextCursor: string | null;
   groups: string[];
   unread: number;
 }
@@ -575,7 +575,7 @@ export async function listDeviceMessages(
   options: MessageListOptions = {}
 ): Promise<MessageListResult> {
   const now = Date.now();
-  const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+  const limit = pageSize(options.limit);
   const conditions: string[] = [];
   const bindings: unknown[] = [deviceId, now];
   if (options.group) {
@@ -586,14 +586,20 @@ export async function listDeviceMessages(
     conditions.push('m.created_at < ?');
     bindings.push(options.before);
   }
+  if (options.cursor) {
+    const after = afterCursor(options.cursor, 'm');
+    conditions.push(after.sql);
+    bindings.push(...after.bindings);
+  }
   const extra = conditions.map((c) => ` AND ${c}`).join('');
   const { results } = await db
     .prepare(
       `SELECT ${MESSAGE_FIELDS}, CASE WHEN l.read_at IS NULL THEN 0 ELSE 1 END AS read
-       ${INBOX_FROM}${extra} ORDER BY m.created_at DESC, l.id DESC LIMIT ?`
+       ${INBOX_FROM}${extra} ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
     )
-    .bind(...bindings, limit)
+    .bind(...bindings, limit + 1)
     .all<MessageRow>();
+  const page = toPage(results ?? [], limit);
 
   const { results: groupRows } = await db
     .prepare(`SELECT DISTINCT m.group_name ${INBOX_FROM} ORDER BY m.group_name`)
@@ -601,7 +607,8 @@ export async function listDeviceMessages(
     .all<{ group_name: string }>();
 
   return {
-    messages: results ?? [],
+    messages: page.items,
+    nextCursor: page.nextCursor,
     groups: (groupRows ?? []).map((r) => r.group_name),
     unread: await countDeviceUnread(db, deviceId),
   };

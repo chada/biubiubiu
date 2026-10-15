@@ -90,6 +90,8 @@ export interface ApiMe {
 
 export interface ApiMessageList {
   messages: ApiMessage[];
+  /** Pass back as `cursor` for the next, older page; null on the last page. */
+  nextCursor: string | null;
   groups: string[];
   unread: number;
 }

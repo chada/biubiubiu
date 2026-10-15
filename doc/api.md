@@ -176,7 +176,7 @@ device secret is not accepted anywhere else.
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
-| `GET /api/me/messages` (`?group=&limit=&before=`) | Messages delivered to this device (sent, not hidden, unexpired), with this device's `unread` count |
+| `GET /api/me/messages` (`?group=&limit=&cursor=`) | Messages delivered to this device (sent, not hidden, unexpired), newest first, with this device's `unread` count and `nextCursor` for the next page (`before=` still works) |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
 

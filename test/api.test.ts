@@ -1569,3 +1569,42 @@ describe("retention cleanup", () => {
     expect(await remaining()).toEqual({ logs: [1], scheduled: ["old-pending"] });
   });
 });
+
+describe("device inbox paging", () => {
+  const device = (secret: string | undefined) => ({ Authorization: `Device ${secret}` });
+
+  it("pages with a cursor without skipping messages that share a timestamp", async () => {
+    const me = await subscribe(`${PUSH_HOST}/inbox-paging`);
+    const at = Date.now() - 3600_000;
+    // Seven messages in three timestamp clusters: `before=` alone would skip the rest of a cluster.
+    for (let i = 0; i < 7; i++) {
+      const id = `inbox${i}`;
+      await env.DB.prepare("INSERT INTO messages (id, title, created_at) VALUES (?, ?, ?)")
+        .bind(id, id, at + Math.floor(i / 3) * 1000)
+        .run();
+      await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at) VALUES (?, ?, 'sent', ?)")
+        .bind(id, me.id, at)
+        .run();
+    }
+
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const query: string = `?limit=2${cursor ? `&cursor=${cursor}` : ""}`;
+      const res: { status: number; body: { messages: { id: string }[]; nextCursor: string | null } } =
+        await jsonCall(`/api/me/messages${query}`, { headers: device(me.deviceSecret) });
+      const { status, body } = res;
+      expect(status).toBe(200);
+      ids.push(...body.messages.map((m) => m.id));
+      cursor = body.nextCursor;
+      pages++;
+    } while (cursor);
+
+    expect(ids).toEqual(["inbox6", "inbox5", "inbox4", "inbox3", "inbox2", "inbox1", "inbox0"]);
+    expect(pages).toBe(4);
+
+    const bad = await call("/api/me/messages?cursor=nope", { headers: device(me.deviceSecret) });
+    expect(bad.status).toBe(400);
+  });
+});

@@ -141,23 +141,23 @@ function MessageList() {
   const [groups, setGroups] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState("");
   const { t, locale } = useI18n();
 
   const load = useCallback(
-    async (before?: number) => {
+    async (cursor?: string) => {
       setLoading(true);
       setError("");
       try {
         const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
         if (filter) params.set("group", filter);
-        if (before) params.set("before", String(before));
+        if (cursor) params.set("cursor", cursor);
         const data = await apiMe<ApiMessageList>(`/messages?${params}`);
-        setMessages((prev) => (before ? [...prev, ...data.messages] : data.messages));
+        setMessages((prev) => (cursor ? [...prev, ...data.messages] : data.messages));
         setGroups(data.groups);
         setUnread(data.unread);
-        setHasMore(data.messages.length === PAGE_SIZE);
+        setNextCursor(data.nextCursor);
       } catch (err) {
         // Signed out elsewhere, or the device moved to another account: the layout locks again.
         if (err instanceof ApiError && err.reason) {
@@ -271,13 +271,8 @@ function MessageList() {
         </ul>
       )}
 
-      {hasMore && (
-        <Button
-          variant="outline"
-          className="h-11 w-full"
-          disabled={loading}
-          onClick={() => load(messages[messages.length - 1]?.created_at)}
-        >
+      {nextCursor && (
+        <Button variant="outline" className="h-11 w-full" disabled={loading} onClick={() => load(nextCursor)}>
           {t("messages.loadMore")}
         </Button>
       )}

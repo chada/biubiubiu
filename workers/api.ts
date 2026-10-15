@@ -463,11 +463,15 @@ api.patch('/api/me', async (c) => {
 // A pending (disabled) device receives nothing, so its inbox is empty.
 api.get('/api/me/messages', async (c) => {
   const device = c.get('device');
-  if (device.disabled) return c.json({ success: true, messages: [], groups: [], unread: 0 });
+  if (device.disabled) return c.json({ success: true, messages: [], nextCursor: null, groups: [], unread: 0 });
+  const rawCursor = c.req.query('cursor');
+  const cursor = decodeCursor(rawCursor);
+  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
   const result = await listDeviceMessages(c.env.DB, device.id, {
     group: c.req.query('group') || undefined,
     limit: toInt(c.req.query('limit')),
     before: toInt(c.req.query('before')),
+    cursor,
   });
   return c.json({ success: true, ...result });
 });
