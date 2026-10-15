@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ChevronLeftIcon, PlusIcon, XIcon } from "lucide-react";
+import { AccountCard } from "@/components/account-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -50,6 +51,8 @@ export default function Me() {
           {error}
         </div>
       )}
+
+      {device?.account && <AccountCard account={device.account} report={report} />}
 
       {device ? (
         <>

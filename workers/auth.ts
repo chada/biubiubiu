@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
-import { ADMIN_SESSION_TTL_MS, getUserSession, hasUserSessionCookie, isAccountsMode } from './accounts';
+import { ADMIN_SESSION_TTL_MS, getUserSession, hasUserSessionCookie, isAccountsMode, type UserSession } from './accounts';
 import type { DeviceRow, Env, Scope } from './types';
 import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken } from './store';
 import { b64url, b64urlDecode, credentialsEqual, parseJsonArray, sha256Hex } from './util';
@@ -27,7 +27,10 @@ export interface Principal {
   rateKey: string;
 }
 
-export type AppEnv = { Bindings: Env; Variables: { device: DeviceRow; principal: Principal } };
+export type AppEnv = {
+  Bindings: Env;
+  Variables: { device: DeviceRow; principal: Principal; user: UserSession };
+};
 
 export function isScope(value: unknown): value is Scope {
   return typeof value === 'string' && (SCOPES as readonly string[]).includes(value);
@@ -203,12 +206,12 @@ function getCookie(request: Request, name: string): string {
   return '';
 }
 
-function isSafeMethod(method: string): boolean {
+export function isSafeMethod(method: string): boolean {
   return method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
 }
 
 /** `Origin` must equal the request origin; without it, `Sec-Fetch-Site: same-origin` will do. */
-function isSameOrigin(request: Request): boolean {
+export function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get('Origin');
   if (origin) return origin === new URL(request.url).origin;
   return request.headers.get('Sec-Fetch-Site') === 'same-origin';

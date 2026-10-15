@@ -1,5 +1,13 @@
 import { Hono, type Context } from 'hono';
-import { ADMIN_SESSION_TTL_MS, createAuth, hasUserSessionCookie, isAccountsMode, type Auth } from './accounts';
+import {
+  ADMIN_SESSION_TTL_MS,
+  createAuth,
+  getUserSession,
+  hasUserSessionCookie,
+  isAccountsMode,
+  type Auth,
+  type UserSession,
+} from './accounts';
 import {
   assignUnownedDevices,
   claimInvite,
@@ -26,11 +34,16 @@ import {
   accountLimitResponse,
   authFailure,
   errorResponse,
+  isSafeMethod,
+  isSameOrigin,
   overAccountLimit,
+  requireDevice,
   requireScope,
   type AppEnv,
 } from './auth';
-import { b64url, credentialsEqual, sha256Hex } from './util';
+import { deleteDevice, getDeviceById, listDevicesByOwner, setDeviceOwner, updateDeviceFields } from './store';
+import type { DeviceRow } from './types';
+import { b64url, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
 /**
  * User accounts (AUTH_MODE=accounts): Better Auth's own routes under /api/auth, plus
@@ -380,6 +393,111 @@ accountApi.post('/api/admin/invites', requireScope('admin'), async (c) => {
 accountApi.delete('/api/admin/invites/:id', requireScope('admin'), async (c) => {
   const changed = await deleteOpenInvite(c.env.DB, c.req.param('id'));
   if (changed === 0) return errorResponse(404, 'Invite not found or already used');
+  return c.json({ success: true });
+});
+
+// ---------------------------------------------------------------- the signed-in user's devices
+
+/**
+ * The request's account session of either kind (PWA or dashboard), or null. A session
+ * cookie on a cross-origin unsafe request is ignored, as if absent.
+ */
+export async function optionalUser(c: Context<AppEnv>): Promise<UserSession | null> {
+  if (!isAccountsMode(c.env) || !hasUserSessionCookie(c.req.raw)) return null;
+  if (!isSafeMethod(c.req.method) && !isSameOrigin(c.req.raw)) return null;
+  return getUserSession(c.env, c.req.raw);
+}
+
+/** A JSON error the client can branch on: `reason` says what the user should do. */
+export function gateResponse(status: 401 | 403 | 409, reason: string, message: string): Response {
+  return new Response(JSON.stringify({ success: false, error: message, code: status, reason }), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+async function requireUser(c: Context<AppEnv>, next: () => Promise<void>) {
+  if (hasUserSessionCookie(c.req.raw) && !isSafeMethod(c.req.method) && !isSameOrigin(c.req.raw)) {
+    return errorResponse(403, 'Cross-origin request rejected.');
+  }
+  const user = await optionalUser(c);
+  if (!user) return gateResponse(401, 'sign_in_required', 'Sign in first.');
+  c.set('user', user);
+  await next();
+}
+
+accountApi.use('/api/account/devices', requireUser);
+accountApi.use('/api/account/devices/*', requireUser);
+
+/** What an owner sees about their devices: no endpoint, keys or secret hash. */
+function ownDevice(device: DeviceRow) {
+  return {
+    id: device.id,
+    name: device.name,
+    group: device.group_name,
+    mutedGroups: parseJsonArray(device.muted_groups),
+    pending: Boolean(device.disabled),
+    platform: device.platform,
+    createdAt: device.created_at,
+    lastSeenAt: device.last_seen_at,
+  };
+}
+
+accountApi.get('/api/account/devices', async (c) => {
+  const devices = await listDevicesByOwner(c.env.DB, c.get('user').userId);
+  return c.json({ success: true, devices: devices.map(ownDevice) });
+});
+
+/**
+ * Claims the device whose secret is in `Authorization: Device <secret>` for the signed-in
+ * user. A device without an owner is also approved. Taking a device from another account
+ * needs `{ transfer: true }`: holding the device secret proves it is physically in hand.
+ */
+accountApi.post('/api/account/devices/claim', async (c) => {
+  const device = await requireDevice(c.req.raw, c.env);
+  if (device instanceof Response) return device;
+  const user = c.get('user');
+  const body = await jsonBody(c);
+  if (device.owner_id === user.userId) return c.json({ success: true, claimed: false, device: ownDevice(device) });
+  if (device.owner_id && body.transfer !== true) {
+    return gateResponse(409, 'owned_by_other', 'This device belongs to another account.');
+  }
+  await setDeviceOwner(c.env.DB, device.id, user.userId, { approve: !device.owner_id });
+  const updated = await getDeviceById(c.env.DB, device.id);
+  return c.json({ success: true, claimed: true, device: ownDevice(updated ?? device) });
+});
+
+/** The signed-in user's device by id, or a 404 Response (also for other users' devices). */
+async function ownedDevice(c: Context<AppEnv>): Promise<DeviceRow | Response> {
+  const device = await getDeviceById(c.env.DB, c.req.param('id') ?? '');
+  if (!device || device.owner_id !== c.get('user').userId) return errorResponse(404, 'Device not found');
+  return device;
+}
+
+accountApi.patch('/api/account/devices/:id', async (c) => {
+  const device = await ownedDevice(c);
+  if (device instanceof Response) return device;
+  const body = await jsonBody(c);
+  // Group, tags and approval stay the admin's call.
+  const forbidden = Object.keys(body).filter((key) => key !== 'name' && key !== 'mutedGroups');
+  if (forbidden.length > 0) return errorResponse(400, `Cannot change ${forbidden.join(', ')}`);
+  const fields: Parameters<typeof updateDeviceFields>[2] = {};
+  if (body.name !== undefined) fields.name = String(body.name).slice(0, 100);
+  if (body.mutedGroups !== undefined) {
+    if (!Array.isArray(body.mutedGroups)) return errorResponse(400, 'mutedGroups must be an array');
+    const groups = body.mutedGroups.map((g) => String(g).trim()).filter(Boolean);
+    fields.muted_groups = JSON.stringify([...new Set(groups)]);
+  }
+  await updateDeviceFields(c.env.DB, device.id, fields);
+  const updated = await getDeviceById(c.env.DB, device.id);
+  return c.json({ success: true, device: ownDevice(updated ?? device) });
+});
+
+/** Removes the device from the server; it stops receiving until it subscribes again. */
+accountApi.delete('/api/account/devices/:id', async (c) => {
+  const device = await ownedDevice(c);
+  if (device instanceof Response) return device;
+  await deleteDevice(c.env.DB, device.id);
   return c.json({ success: true });
 });
 

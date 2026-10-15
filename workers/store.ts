@@ -1,7 +1,7 @@
 import type { ApiTokenRow, DeviceRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
 const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, group_name, tags, muted_groups,
-  user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash`;
+  user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id`;
 
 // ---------------------------------------------------------------- devices
 
@@ -43,10 +43,11 @@ export async function deviceStats(db: D1Database): Promise<{ total: number; disa
   return { total: row?.total ?? 0, disabled: row?.disabled ?? 0 };
 }
 
+/** Inserts or updates a device. An existing row keeps its owner: only setDeviceOwner changes it. */
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          device_key = excluded.device_key,
          name = excluded.name,
@@ -79,9 +80,33 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
       row.created_at,
       row.updated_at,
       row.last_seen_at,
-      row.secret_hash
+      row.secret_hash,
+      row.owner_id
     )
     .run();
+}
+
+/** Assigns a device to an account (or none). `approve` also clears a pending state. */
+export async function setDeviceOwner(
+  db: D1Database,
+  id: string,
+  ownerId: string | null,
+  { approve = false }: { approve?: boolean } = {}
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`
+    )
+    .bind(ownerId, approve ? 1 : 0, Date.now(), id)
+    .run();
+}
+
+export async function listDevicesByOwner(db: D1Database, ownerId: string): Promise<DeviceRow[]> {
+  const { results } = await db
+    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE owner_id = ? ORDER BY created_at ASC`)
+    .bind(ownerId)
+    .all<DeviceRow>();
+  return results ?? [];
 }
 
 export async function listDevices(db: D1Database): Promise<DeviceRow[]> {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { BellIcon, CheckCheckIcon, SettingsIcon, ShareIcon } from "lucide-react";
+import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { apiMe } from "@/lib/api";
+import { ApiError, apiMe } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { formatRelative } from "@/lib/format";
 import { metaTranslator, useI18n } from "@/lib/i18n";
@@ -28,6 +29,7 @@ export default function Inbox() {
   // The layout shows the launch screen while loading.
   if (status === "loading") return null;
   if (status === "unsubscribed") return <Onboarding />;
+  if (status === "locked") return <AccountPrompt />;
   if (status === "pending") {
     return (
       <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
@@ -139,7 +141,7 @@ function Onboarding() {
 }
 
 function MessageList() {
-  const { device, unread, setUnread } = useClient();
+  const { device, unread, setUnread, refreshDevice } = useClient();
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
@@ -162,11 +164,16 @@ function MessageList() {
         setUnread(data.unread);
         setHasMore(data.messages.length === PAGE_SIZE);
       } catch (err) {
+        // Signed out elsewhere, or the device moved to another account: the layout locks again.
+        if (err instanceof ApiError && err.reason) {
+          refreshDevice();
+          return;
+        }
         setError(t.error(err, "common.loadFailed"));
       }
       setLoading(false);
     },
-    [filter, setUnread, t]
+    [filter, setUnread, refreshDevice, t]
   );
 
   useEffect(() => {

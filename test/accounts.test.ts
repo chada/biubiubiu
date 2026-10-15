@@ -1,74 +1,11 @@
-import { env, createExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeInviteCode, newInviteCode } from "../workers/account-api";
-import worker from "../workers/app";
 import { hashPassword, verifyPassword } from "../workers/password";
-import type { Env } from "../workers/types";
 import { MASTER_KEY } from "./fixtures";
+import { ORIGIN, PASSWORD, bootstrap, call, cookiesFrom, get, invite, member, post, resetAccounts, userId } from "./account-helpers";
 
-const ORIGIN = "https://pwa.test";
-const PASSWORD = "correct horse battery";
-const accountsEnv = { ...(env as unknown as Env), AUTH_MODE: "accounts" } as Env;
-
-function call(path: string, init: RequestInit = {}, envOverrides: Partial<Env> = {}): Promise<Response> {
-  const request = new Request(`${ORIGIN}${path}`, init);
-  const testEnv = { ...accountsEnv, ...envOverrides };
-  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], testEnv, createExecutionContext());
-}
-
-/** A same-origin JSON request, optionally carrying cookies. */
-function post(path: string, body: unknown, cookie = "", method = "POST"): Promise<Response> {
-  return call(path, {
-    method,
-    headers: { "Content-Type": "application/json", Origin: ORIGIN, ...(cookie ? { Cookie: cookie } : {}) },
-    body: JSON.stringify(body),
-  });
-}
-
-function get(path: string, cookie = ""): Promise<Response> {
-  return call(path, { headers: cookie ? { Cookie: cookie } : {} });
-}
-
-/** The `name=value` pairs from a response's Set-Cookie headers, ready for a Cookie header. */
-function cookiesFrom(res: Response): string {
-  return res.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0])
-    .filter((pair) => !pair.endsWith("="))
-    .join("; ");
-}
-
-async function bootstrap(email = "admin@example.com"): Promise<string> {
-  const res = await post("/api/account/bootstrap", { masterKey: MASTER_KEY, email, name: "Admin", password: PASSWORD });
-  expect(res.status).toBe(200);
-  return cookiesFrom(res);
-}
-
-async function invite(adminCookie: string, email: string, role = "user") {
-  const res = await post("/api/admin/invites", { email, role }, adminCookie);
-  expect(res.status).toBe(200);
-  const body = (await res.json()) as { url: string; code: string; invite: { id: string } };
-  return { ...body, token: body.url.split("#")[1] };
-}
-
-/** Invites and redeems a member; returns the member's PWA session cookie. */
-async function member(adminCookie: string, email: string): Promise<string> {
-  const { token } = await invite(adminCookie, email);
-  const res = await post("/api/account/invite/redeem", { token, name: email.split("@")[0], password: PASSWORD });
-  expect(res.status).toBe(200);
-  return cookiesFrom(res);
-}
-
-async function userId(email: string): Promise<string> {
-  const row = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first<{ id: string }>();
-  return row!.id;
-}
-
-beforeEach(async () => {
-  for (const table of ["sessions", "accounts", "invites", "verifications", "devices", "api_tokens", "users"]) {
-    await env.DB.prepare(`DELETE FROM ${table}`).run();
-  }
-});
+beforeEach(resetAccounts);
 
 describe("passwords", () => {
   it("hashes with PBKDF2 and records the iteration count", async () => {

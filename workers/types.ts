@@ -53,6 +53,8 @@ export interface DeviceRow {
   last_seen_at: number | null;
   /** sha256 hex of the device secret; never leaves the server. */
   secret_hash: string | null;
+  /** The account that owns this device (accounts mode). Changed only by an explicit claim or an admin. */
+  owner_id: string | null;
 }
 
 export interface MessageRow {

@@ -4,7 +4,7 @@ import { BrandGlyph } from "@/components/brand";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { lookupInvite, redeemInvite, type InviteInfo, type InviteRef } from "@/lib/api";
+import { claimThisDevice, getDeviceSecret, lookupInvite, redeemInvite, type InviteInfo, type InviteRef } from "@/lib/api";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/join";
 
@@ -70,6 +70,8 @@ export default function Join() {
     setError("");
     try {
       await redeemInvite(ref, name, password);
+      // Joining from the app itself: link this device to the new account right away.
+      if (getDeviceSecret()) await claimThisDevice(false).catch(() => {});
       setDone(true);
     } catch (err) {
       setError(t.error(err, "join.failed"));

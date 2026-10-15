@@ -30,6 +30,13 @@ export default function ClientLayout() {
     }
     try {
       const data = await apiMe<{ device: ApiMe }>("");
+      // Accounts mode: the inbox opens only for this device's signed-in owner.
+      if (data.device.account && data.device.account.owner !== "you") {
+        setDevice(data.device);
+        setStatus("locked");
+        setError("");
+        return;
+      }
       // Load the unread count before reporting "ready", so a page that marks a
       // message read right after cannot be overwritten by this older count.
       if (!data.device.pending) {

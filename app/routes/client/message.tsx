@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, Trash2Icon } from "lucide-react";
+import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader } from "@/components/brand";
 import { MessageView, copyText, messageUrl, useDecrypted } from "@/components/message-view";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -28,7 +29,8 @@ export default function Message() {
 
   useEffect(() => {
     // Wait for the layout: a device opened from a notification may still be re-registering.
-    if (!id || status === "loading") return;
+    // A locked inbox shows the sign-in prompt; the message loads once it opens.
+    if (!id || status === "loading" || status === "locked") return;
     if (status !== "ready") {
       setError(t("detail.unavailable"));
       return;
@@ -78,6 +80,9 @@ export default function Message() {
   }, [message, navigate, setUnread, t]);
 
   const url = message ? messageUrl(message, decrypted) : null;
+
+  // Opened from a notification while signed out: sign in here, then the message loads.
+  if (status === "locked") return <AccountPrompt />;
 
   return (
     <div className="space-y-4">

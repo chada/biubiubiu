@@ -4,9 +4,10 @@ import type { ApiMe } from "./types";
 /**
  * loading: checking the push subscription and device; unsubscribed: no subscription or
  * device secret; pending: registered, waiting for approval; ready: approved;
- * error: the device could not be loaded (e.g. offline).
+ * locked: accounts mode, and the inbox needs this device's owner signed in (see
+ * device.account); error: the device could not be loaded (e.g. offline).
  */
-export type ClientStatus = "loading" | "unsubscribed" | "pending" | "ready" | "error";
+export type ClientStatus = "loading" | "unsubscribed" | "pending" | "locked" | "ready" | "error";
 
 /** State the client layout shares with the Inbox, Me and message pages. */
 export interface ClientContext {

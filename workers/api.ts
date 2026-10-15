@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import {
@@ -19,7 +19,9 @@ import {
   tooManyAuthFailures,
   type AppEnv,
 } from './auth';
-import { accountApi, endUserSession, principalAccount } from './account-api';
+import { accountApi, endUserSession, gateResponse, optionalUser, principalAccount } from './account-api';
+import { getUserById, listUsersWithDeviceCounts } from './account-store';
+import { isAccountsMode } from './accounts';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import {
   cancelScheduled,
@@ -50,6 +52,7 @@ import {
   pushLogStats,
   revokeApiToken,
   rotateDeviceKey,
+  setDeviceOwner,
   updateDeviceFields,
   upsertDevice,
 } from './store';
@@ -90,6 +93,7 @@ function publicDevice(device: DeviceRow) {
     tags: parseJsonArray(device.tags),
     mutedGroups: parseJsonArray(device.muted_groups),
     userId: device.user_id,
+    ownerId: device.owner_id,
     platform: device.platform,
     disabled: Boolean(device.disabled),
     createdAt: device.created_at,
@@ -203,6 +207,20 @@ api.post('/api/subscribe', async (c) => {
     disabled = approved ? 0 : 1;
   }
 
+  // Accounts mode: a signed-in user's device is claimed by them and approved. A device that
+  // already has another owner keeps it; the user can take it over with an explicit claim.
+  let ownerId = existing?.owner_id ?? null;
+  let ownedByOther = false;
+  const user = await optionalUser(c);
+  if (user) {
+    if (!ownerId) {
+      ownerId = user.userId;
+      disabled = 0;
+    } else if (ownerId !== user.userId) {
+      ownedByOther = true;
+    }
+  }
+
   let deviceSecret: string | undefined;
   let secretHash = existing?.secret_hash ?? null;
   if (!secretHash) {
@@ -236,8 +254,11 @@ api.post('/api/subscribe', async (c) => {
     updated_at: now,
     last_seen_at: now,
     secret_hash: secretHash,
+    owner_id: ownerId,
   };
   await upsertDevice(c.env.DB, row);
+  // upsertDevice never changes the owner of an existing row.
+  if (existing && !existing.owner_id && ownerId) await setDeviceOwner(c.env.DB, row.id, ownerId, { approve: true });
 
   return c.json({
     success: true,
@@ -246,6 +267,7 @@ api.post('/api/subscribe', async (c) => {
     group: row.group_name,
     userId: row.user_id,
     pending: Boolean(row.disabled),
+    ...(isAccountsMode(c.env) ? { owned: Boolean(user) && !ownedByOther, ownedByOther } : {}),
     ...(deviceSecret ? { deviceSecret } : {}),
   });
 });
@@ -269,6 +291,20 @@ api.use('/api/*', async (c, next) => {
   c.set('device', device);
   return next();
 });
+
+// Accounts mode: the inbox also needs the signed-in owner. /api/me itself stays device-only,
+// so the app can always tell whether to ask for sign-in or for a claim.
+const inboxGate: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!isAccountsMode(c.env)) return next();
+  const user = await optionalUser(c);
+  if (!user) return gateResponse(401, 'sign_in_required', 'Sign in to see this inbox.');
+  if (c.get('device').owner_id !== user.userId) {
+    return gateResponse(403, 'claim_required', 'This device is not linked to your account.');
+  }
+  return next();
+};
+api.use('/api/me/messages', inboxGate);
+api.use('/api/me/messages/*', inboxGate);
 
 // Everything else declares its scope per route with requireScope(): a Bearer master key
 // or API token, or the admin session cookie. The session cookie never reaches /api/me.
@@ -362,7 +398,19 @@ function selfDevice(device: DeviceRow) {
   };
 }
 
-api.get('/api/me', (c) => c.json({ success: true, device: selfDevice(c.get('device')) }));
+/** Accounts mode: who is signed in on this browser and whether they own this device. */
+async function deviceAccount(c: Context<AppEnv>, device: DeviceRow) {
+  if (!isAccountsMode(c.env)) return undefined;
+  const user = await optionalUser(c);
+  const owner = !device.owner_id ? 'none' : device.owner_id === user?.userId ? 'you' : 'other';
+  return { signedIn: Boolean(user), owner, ...(user ? { email: user.email, name: user.name } : {}) };
+}
+
+api.get('/api/me', async (c) => {
+  const device = c.get('device');
+  const account = await deviceAccount(c, device);
+  return c.json({ success: true, device: { ...selfDevice(device), ...(account ? { account } : {}) } });
+});
 
 api.patch('/api/me', async (c) => {
   const device = c.get('device');
@@ -466,7 +514,18 @@ api.delete('/api/scheduled/:id', requireScope('admin'), async (c) => {
 
 api.get('/api/devices', requireScope('read'), async (c) => {
   const devices = await listDevices(c.env.DB);
-  return c.json({ success: true, count: devices.length, devices: devices.map(publicDevice) });
+  // Accounts mode: name each device's owner, for the dashboard and for reassigning.
+  const owners = isAccountsMode(c.env)
+    ? new Map((await listUsersWithDeviceCounts(c.env.DB)).map((u) => [u.id, { id: u.id, email: u.email, name: u.name }]))
+    : null;
+  return c.json({
+    success: true,
+    count: devices.length,
+    devices: devices.map((d) => ({
+      ...publicDevice(d),
+      ...(owners ? { owner: (d.owner_id && owners.get(d.owner_id)) || null } : {}),
+    })),
+  });
 });
 
 api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
@@ -476,9 +535,17 @@ api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
     mutedGroups?: string[];
     tags?: string[];
     disabled?: boolean;
+    ownerId?: string | null;
   }>();
   const device = await getDeviceById(c.env.DB, c.req.param('id'));
   if (!device) return errorResponse(404, 'Device not found');
+  if (body.ownerId !== undefined) {
+    if (!isAccountsMode(c.env)) return errorResponse(400, 'ownerId needs AUTH_MODE=accounts');
+    if (body.ownerId !== null && !(await getUserById(c.env.DB, String(body.ownerId)))) {
+      return errorResponse(400, 'ownerId is not an existing user');
+    }
+    await setDeviceOwner(c.env.DB, device.id, body.ownerId === null ? null : String(body.ownerId));
+  }
 
   const fields: Parameters<typeof updateDeviceFields>[2] = {};
   if (body.name !== undefined) fields.name = String(body.name).slice(0, 100);

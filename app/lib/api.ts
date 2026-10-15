@@ -9,7 +9,9 @@ const DEVICE_SECRET_STORAGE = () => storageKey("device-secret");
 export class ApiError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    /** Accounts mode: what the user should do, e.g. "sign_in_required" or "owned_by_other". */
+    readonly reason?: string
   ) {
     super(message);
     this.name = "ApiError";
@@ -37,10 +39,12 @@ function withHeaders(init: RequestInit, authorization: string): RequestInit {
 export const ADMIN_UNAUTHORIZED_EVENT = "biubiubiu:admin-unauthorized";
 
 async function readJson<T>(res: Response): Promise<T> {
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  // Our errors carry `error`; Better Auth's (/api/auth/*) carry `message`.
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string; reason?: string };
   if (!res.ok) {
-    throw data.error
-      ? new ApiError(data.error, res.status)
+    const message = data.error ?? data.message;
+    throw message
+      ? new ApiError(message, res.status, data.reason)
       : new I18nError("common.requestFailed", { status: res.status });
   }
   return data;
@@ -143,4 +147,40 @@ export async function migrateLegacyMasterKey(): Promise<void> {
 export async function apiMe<T>(path: string, init: RequestInit = {}): Promise<T> {
   const secret = getDeviceSecret();
   return readJson<T>(await fetch(`/api/me${path}`, withHeaders(init, secret ? `Device ${secret}` : "")));
+}
+
+// ---------------------------------------------------------------- accounts on this device (PWA)
+
+/** Signs this browser in with an account (a 90-day PWA session). */
+export function signInClient(email: string, password: string): Promise<unknown> {
+  return postJson("/api/auth/sign-in/email", { email: email.trim(), password, rememberMe: true });
+}
+
+export function signOutClient(): Promise<unknown> {
+  return postJson("/api/auth/sign-out", {});
+}
+
+/** Ends every session of this account, this one included. */
+export function signOutEverywhere(): Promise<unknown> {
+  return postJson("/api/auth/revoke-sessions", {});
+}
+
+/** Changes the password and signs out the account's other sessions. */
+export function changePassword(currentPassword: string, newPassword: string): Promise<unknown> {
+  return postJson("/api/auth/change-password", { currentPassword, newPassword, revokeOtherSessions: true });
+}
+
+/** Links this device (by its secret) to the signed-in account; `transfer` takes it from another account. */
+export async function claimThisDevice(transfer = false): Promise<{ claimed: boolean }> {
+  const secret = getDeviceSecret();
+  const res = await fetch("/api/account/devices/claim", {
+    ...withHeaders({ method: "POST", body: JSON.stringify({ transfer }) }, secret ? `Device ${secret}` : ""),
+    credentials: "same-origin",
+  });
+  return readJson(res);
+}
+
+/** The signed-in account's devices. */
+export async function accountJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return readJson<T>(await fetch(`/api/account${path}`, { ...withHeaders(init, ""), credentials: "same-origin" }));
 }

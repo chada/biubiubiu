@@ -1,17 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAdminAuth } from "@/components/auth-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import type { ApiDevice } from "@/lib/types";
+import type { AccountUser, ApiDevice } from "@/lib/types";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/devices";
 
 export function meta({ matches }: Route.MetaArgs) {
   return [{ title: `${metaTranslator(matches)("admin.nav.devices")} - biubiubiu` }];
 }
+
+/** Select values for the owner filter and picker; user ids never collide with these. */
+const ALL = "__all";
+const NO_OWNER = "__none";
 
 interface Draft {
   name: string;
@@ -25,6 +31,10 @@ export default function Devices() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState("");
+  const [users, setUsers] = useState<AccountUser[]>([]);
+  const [ownerFilter, setOwnerFilter] = useState(ALL);
+  const { mode } = useAdminAuth();
+  const accounts = mode === "accounts";
   const { t, locale } = useI18n();
 
   const load = useCallback(async () => {
@@ -51,6 +61,50 @@ export default function Devices() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Accounts mode: owners to filter by and to reassign devices to.
+  useEffect(() => {
+    if (!accounts) return;
+    apiJson<{ users: AccountUser[] }>("/api/admin/users")
+      .then((data) => setUsers(data.users))
+      .catch(() => {});
+  }, [accounts]);
+
+  const shown = useMemo(
+    () =>
+      ownerFilter === ALL
+        ? devices
+        : devices.filter((d) => (ownerFilter === NO_OWNER ? !d.owner : d.owner?.id === ownerFilter)),
+    [devices, ownerFilter]
+  );
+
+  const ownerLabel = useCallback(
+    (value: string) => {
+      if (value === ALL) return t("devices.ownerAll");
+      if (value === NO_OWNER) return t("devices.noOwner");
+      const user = users.find((u) => u.id === value);
+      return user ? `${user.name} (${user.email})` : value;
+    },
+    [users, t]
+  );
+
+  const reassign = useCallback(
+    async (device: ApiDevice, value: string) => {
+      setError("");
+      setNotice("");
+      try {
+        await apiJson(`/api/devices/${device.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ ownerId: value === NO_OWNER ? null : value }),
+        });
+        setNotice(t("devices.ownerSaved"));
+        load();
+      } catch (err) {
+        setError(t.error(err, "common.saveFailed"));
+      }
+    },
+    [load, t]
+  );
 
   const updateDraft = (id: string, patch: Partial<Draft>) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -156,14 +210,31 @@ export default function Devices() {
         </div>
       )}
 
-      {devices.length === 0 ? (
+      {accounts && (
+        <Select value={ownerFilter} onValueChange={(value) => value && setOwnerFilter(value)}>
+          <SelectTrigger className="w-full sm:w-72" aria-label={t("devices.owner")}>
+            <SelectValue>{(value: string) => ownerLabel(value)}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>{t("devices.ownerAll")}</SelectItem>
+            <SelectItem value={NO_OWNER}>{t("devices.noOwner")}</SelectItem>
+            {users.map((u) => (
+              <SelectItem key={u.id} value={u.id}>
+                {ownerLabel(u.id)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+
+      {shown.length === 0 ? (
         <Card>
           <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            {t("devices.empty")}
+            {devices.length > 0 ? t("devices.noneForOwner") : t("devices.empty")}
           </CardContent>
         </Card>
       ) : (
-        devices.map((device) => {
+        shown.map((device) => {
           const draft = drafts[device.id] ?? { name: "", group: "", muted: "" };
           return (
             <Card key={device.id}>
@@ -229,6 +300,31 @@ export default function Devices() {
                     />
                   </div>
                 </div>
+                {accounts && (
+                  <div className="space-y-1.5">
+                    <span className="text-xs text-muted-foreground">{t("devices.owner")}</span>
+                    <Select
+                      value={device.owner?.id ?? NO_OWNER}
+                      onValueChange={(value) => value && value !== (device.owner?.id ?? NO_OWNER) && reassign(device, value)}
+                    >
+                      <SelectTrigger className="w-full" aria-label={t("devices.owner")}>
+                        <SelectValue>
+                          {(value: string) =>
+                            value === device.owner?.id ? `${device.owner.name} (${device.owner.email})` : ownerLabel(value)
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_OWNER}>{t("devices.noOwner")}</SelectItem>
+                        {users.map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {ownerLabel(u.id)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <Button size="sm" onClick={() => save(device)}>
                     {t("common.save")}

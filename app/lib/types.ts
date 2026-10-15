@@ -27,6 +27,9 @@ export interface ApiDevice {
   tags: string[];
   mutedGroups: string[];
   userId: string | null;
+  ownerId?: string | null;
+  /** Accounts mode only. */
+  owner?: { id: string; email: string; name: string } | null;
   platform: string;
   disabled: boolean;
   createdAt: number;
@@ -47,8 +50,18 @@ export interface ApiLog {
   message_group: string | null;
 }
 
+/** Accounts mode: who is signed in on this browser, and whether they own this device. */
+export interface ApiMeAccount {
+  signedIn: boolean;
+  owner: "you" | "other" | "none";
+  email?: string;
+  name?: string;
+}
+
 /** This device as seen by itself (`GET /api/me`). */
 export interface ApiMe {
+  /** Only in accounts mode. */
+  account?: ApiMeAccount;
   id: string;
   name: string;
   deviceKey: string;
@@ -109,4 +122,16 @@ export interface AccountInvite {
   role: AccountRole;
   createdAt: number;
   expiresAt: number;
+}
+
+/** One of the signed-in account's devices. */
+export interface OwnDevice {
+  id: string;
+  name: string;
+  group: string;
+  mutedGroups: string[];
+  pending: boolean;
+  platform: string;
+  createdAt: number;
+  lastSeenAt: number | null;
 }
