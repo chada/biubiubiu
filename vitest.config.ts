@@ -20,6 +20,7 @@ export default defineConfig({
           ratelimits: {
             AUTH_LIMITER: { namespace_id: "4101", simple: { limit: 100_000, period: 60 } },
             SEND_LIMITER: { namespace_id: "4102", simple: { limit: 100_000, period: 60 } },
+            ACCOUNT_LIMITER: { namespace_id: "4103", simple: { limit: 100_000, period: 60 } },
           },
         },
       };
@@ -27,5 +28,11 @@ export default defineConfig({
   ],
   test: {
     setupFiles: ["./test/apply-migrations.ts"],
+    // The workers pool reports a rejected promise returned from an async function (promise
+    // adoption) as unhandled before its handler attaches. Better Auth's error paths do that,
+    // e.g. a wrong password; production logs no exception for them. Ignore only those.
+    onUnhandledError(error) {
+      return (error as { name?: string } | null)?.name === "APIError" ? false : undefined;
+    },
   },
 });

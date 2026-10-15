@@ -90,3 +90,23 @@ export interface ApiToken {
   lastUsedAt: number | null;
   revokedAt: number | null;
 }
+
+export type AccountRole = "admin" | "user";
+
+export interface AccountUser {
+  id: string;
+  email: string;
+  name: string;
+  role: AccountRole;
+  banned: boolean;
+  createdAt: number;
+  deviceCount: number;
+}
+
+export interface AccountInvite {
+  id: string;
+  email: string;
+  role: AccountRole;
+  createdAt: number;
+  expiresAt: number;
+}

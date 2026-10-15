@@ -19,6 +19,7 @@ import {
   tooManyAuthFailures,
   type AppEnv,
 } from './auth';
+import { accountApi, endUserSession, principalAccount } from './account-api';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
 import {
   cancelScheduled,
@@ -249,6 +250,10 @@ api.post('/api/subscribe', async (c) => {
   });
 });
 
+// ---------------------------------------------------------------- user accounts
+
+api.route('/', accountApi);
+
 // ---------------------------------------------------------------- authentication
 
 /** /api/me and /api/me/* use the device secret; note that /api/messages is not one of them. */
@@ -289,11 +294,16 @@ api.get('/api/admin/session', async (c) => {
     if (await recordAuthFailure(c.env, c.req.raw)) return tooManyAuthFailures();
   }
   const authenticated = result.status === 'ok' && hasScope(result.principal, 'admin');
-  return c.json({ success: true, authenticated });
+  // An account's admin session also says who is signed in; the master-key session does not.
+  const account =
+    result.status === 'ok' && result.principal.userId ? await principalAccount(c, result.principal.userId) : null;
+  return c.json({ success: true, authenticated, ...(account ? { account } : {}) });
 });
 
-api.delete('/api/admin/session', (c) => {
-  c.header('Set-Cookie', sessionCookie('', 0));
+/** Signs this browser out of the dashboard: the master-key cookie and, if any, the account session. */
+api.delete('/api/admin/session', async (c) => {
+  await endUserSession(c);
+  c.header('Set-Cookie', sessionCookie('', 0), { append: true });
   return c.json({ success: true, authenticated: false });
 });
 

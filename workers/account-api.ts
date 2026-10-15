@@ -1,0 +1,404 @@
+import { Hono, type Context } from 'hono';
+import { ADMIN_SESSION_TTL_MS, createAuth, hasUserSessionCookie, isAccountsMode, type Auth } from './accounts';
+import {
+  assignUnownedDevices,
+  claimInvite,
+  countActiveAdmins,
+  countUsers,
+  deleteOpenInvite,
+  deleteSessionByToken,
+  deleteUser,
+  findOpenInvite,
+  getUserByEmail,
+  getUserById,
+  insertInvite,
+  listOpenInvites,
+  listUsersWithDeviceCounts,
+  markEmailVerified,
+  releaseInvite,
+  setSessionKind,
+  setUserBanned,
+  setUserRole,
+  type InviteRow,
+  type UserRow,
+} from './account-store';
+import {
+  accountLimitResponse,
+  authFailure,
+  errorResponse,
+  overAccountLimit,
+  requireScope,
+  type AppEnv,
+} from './auth';
+import { b64url, credentialsEqual, sha256Hex } from './util';
+
+/**
+ * User accounts (AUTH_MODE=accounts): Better Auth's own routes under /api/auth, plus
+ * bootstrap, dashboard sign-in, invites and user management. Everything here except
+ * GET /api/account/mode answers 404 in master mode.
+ */
+export const accountApi = new Hono<AppEnv>();
+
+export const INVITE_TTL_MS = 48 * 3600_000;
+const ROLES = ['admin', 'user'] as const;
+type Role = (typeof ROLES)[number];
+
+/** Better Auth routes the app uses. Everything else, sign-up and /admin/* included, is 404. */
+const BETTER_AUTH_ROUTES = new Set([
+  'get-session',
+  'sign-in/email',
+  'sign-out',
+  'change-password',
+  'list-sessions',
+  'revoke-session',
+  'revoke-sessions',
+  'revoke-other-sessions',
+]);
+/** Routes that check a password, so each attempt costs a hash and counts against ACCOUNT_LIMITER. */
+const PASSWORD_ROUTES = new Set(['sign-in/email', 'change-password']);
+
+accountApi.get('/api/account/mode', async (c) => {
+  if (!isAccountsMode(c.env)) return c.json({ success: true, mode: 'master' });
+  return c.json({ success: true, mode: 'accounts', hasUsers: (await countUsers(c.env.DB)) > 0 });
+});
+
+accountApi.use('/api/auth/*', accountsOnly);
+accountApi.use('/api/account/*', accountsOnly);
+accountApi.use('/api/admin/users', accountsOnly);
+accountApi.use('/api/admin/users/*', accountsOnly);
+accountApi.use('/api/admin/invites', accountsOnly);
+accountApi.use('/api/admin/invites/*', accountsOnly);
+
+async function accountsOnly(c: Context<AppEnv>, next: () => Promise<void>) {
+  if (!isAccountsMode(c.env)) return errorResponse(404, 'Not Found');
+  await next();
+}
+
+// ---------------------------------------------------------------- Better Auth
+
+accountApi.all('/api/auth/*', async (c) => {
+  const route = c.req.path.slice('/api/auth/'.length);
+  if (!BETTER_AUTH_ROUTES.has(route)) return errorResponse(404, 'Not Found');
+  if (PASSWORD_ROUTES.has(route)) {
+    const body = await c.req.raw
+      .clone()
+      .json<{ email?: unknown }>()
+      .catch((): { email?: unknown } => ({}));
+    const email = typeof body.email === 'string' ? body.email : undefined;
+    if (await overAccountLimit(c.env, c.req.raw, email)) return accountLimitResponse();
+  }
+  const auth = await createAuth(c.env, c.req.raw);
+  return auth.handler(c.req.raw);
+});
+
+// ---------------------------------------------------------------- helpers
+
+interface Credentials {
+  email: string;
+  name: string;
+  password: string;
+}
+
+/** Validates email, name and password from a JSON body, or returns a 400 Response. */
+function readCredentials(body: Record<string, unknown>, { needName }: { needName: boolean }): Credentials | Response {
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return errorResponse(400, 'A valid email is required');
+  }
+  if (needName && !name) return errorResponse(400, 'name is required');
+  if (password.length < 10 || password.length > 256) {
+    return errorResponse(400, 'password must be 10 to 256 characters');
+  }
+  return { email, name, password };
+}
+
+async function jsonBody(c: Context<AppEnv>): Promise<Record<string, unknown>> {
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  return body && typeof body === 'object' ? body : {};
+}
+
+/** Better Auth's errors carry the HTTP status they would have answered with. */
+function apiErrorStatus(err: unknown): number | null {
+  if (err && typeof err === 'object' && 'statusCode' in err && typeof err.statusCode === 'number') {
+    return err.statusCode;
+  }
+  return null;
+}
+
+/**
+ * Signs in through Better Auth and copies its Set-Cookie headers onto `c`. An admin
+ * session is marked kind 'admin', which the admin API requires. Returns the user, or a
+ * Response for a failed sign-in.
+ */
+async function startSession(
+  c: Context<AppEnv>,
+  auth: Auth,
+  { email, password }: { email: string; password: string },
+  kind: 'client' | 'admin'
+): Promise<{ id: string; email: string; name: string; role: string } | Response> {
+  let result;
+  try {
+    result = await auth.api.signInEmail({
+      body: { email, password, rememberMe: true },
+      headers: c.req.raw.headers,
+      returnHeaders: true,
+    });
+  } catch (err) {
+    const status = apiErrorStatus(err);
+    if (status === 401) return authFailure(c.env, c.req.raw, 'Invalid email or password.');
+    if (status === 403) return errorResponse(403, 'This account is disabled.');
+    throw err;
+  }
+  const { headers, response } = result;
+  const user = response.user as { id: string; email: string; name: string; role?: string | null };
+  const role = user.role ?? 'user';
+  if (kind === 'admin') {
+    if (role !== 'admin') {
+      await deleteSessionByToken(c.env.DB, response.token);
+      return errorResponse(403, 'This account is not an administrator.');
+    }
+    await setSessionKind(c.env.DB, response.token, 'admin');
+  }
+  for (const cookie of headers.getSetCookie()) {
+    // Dashboard cookies live as long as the session: 12 h, not the 90-day default.
+    const value = kind === 'admin' ? cookie.replace(/Max-Age=\d+/i, `Max-Age=${ADMIN_SESSION_TTL_MS / 1000}`) : cookie;
+    c.header('Set-Cookie', value, { append: true });
+  }
+  return { id: user.id, email: user.email, name: user.name, role };
+}
+
+function publicUser(user: UserRow & { deviceCount?: number }) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role ?? 'user',
+    banned: Boolean(user.banned),
+    createdAt: new Date(user.createdAt).getTime(),
+    ...(user.deviceCount === undefined ? {} : { deviceCount: user.deviceCount }),
+  };
+}
+
+function publicInvite(invite: InviteRow) {
+  return {
+    id: invite.id,
+    email: invite.email,
+    role: invite.role,
+    createdAt: invite.createdAt,
+    expiresAt: invite.expiresAt,
+  };
+}
+
+/** Code alphabet without look-alikes (no 0/O, 1/I/L, U). */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+
+/** "XXXX-XXXX": eight characters, about 39 bits; guessing is bounded by ACCOUNT_LIMITER per IP. */
+export function newInviteCode(): string {
+  const chars: string[] = [];
+  while (chars.length < 8) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
+      // Rejection sampling keeps every character equally likely.
+      if (byte < 240 && chars.length < 8) chars.push(CODE_ALPHABET[byte % CODE_ALPHABET.length]);
+    }
+  }
+  return `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
+}
+
+/** Codes are typed by hand: case, spaces and dashes don't matter. */
+export function normalizeInviteCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/** The open invite named by `token` (from the link) or `code` (typed), or null. */
+async function findInvite(c: Context<AppEnv>, body: Record<string, unknown>): Promise<InviteRow | null> {
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  const code = typeof body.code === 'string' ? normalizeInviteCode(body.code) : '';
+  if (!token && code.length !== 8) return null;
+  return findOpenInvite(c.env.DB, await sha256Hex(token || code), 'invite', Date.now());
+}
+
+// ---------------------------------------------------------------- bootstrap and sign-in
+
+/** Creates the first admin account; needs the master key, and only works while there are no users. */
+accountApi.post('/api/account/bootstrap', async (c) => {
+  const body = await jsonBody(c);
+  const credentials = readCredentials(body, { needName: true });
+  if (credentials instanceof Response) return credentials;
+  if (await overAccountLimit(c.env, c.req.raw, credentials.email)) return accountLimitResponse();
+
+  const masterKey = typeof body.masterKey === 'string' ? body.masterKey.trim() : '';
+  if (!(await credentialsEqual(masterKey, c.env.MASTER_KEY))) {
+    return authFailure(c.env, c.req.raw, 'Invalid master key.');
+  }
+  if ((await countUsers(c.env.DB)) > 0) return errorResponse(409, 'An admin account already exists.');
+
+  const auth = await createAuth(c.env, c.req.raw);
+  const { user } = await auth.api.createUser({
+    body: { email: credentials.email, password: credentials.password, name: credentials.name, role: 'admin' },
+  });
+  await markEmailVerified(c.env.DB, user.id);
+  const devices = await assignUnownedDevices(c.env.DB, user.id);
+
+  const session = await startSession(c, auth, credentials, 'admin');
+  if (session instanceof Response) return session;
+  return c.json({ success: true, user: session, devicesAssigned: devices });
+});
+
+/** Dashboard sign-in: an admin's 12 h session, separate from any PWA session. */
+accountApi.post('/api/account/admin-session', async (c) => {
+  const body = await jsonBody(c);
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!email || !password) return errorResponse(400, 'email and password are required');
+  if (await overAccountLimit(c.env, c.req.raw, email)) return accountLimitResponse();
+
+  const auth = await createAuth(c.env, c.req.raw);
+  const session = await startSession(c, auth, { email, password }, 'admin');
+  if (session instanceof Response) return session;
+  return c.json({ success: true, user: session });
+});
+
+// ---------------------------------------------------------------- invites (public side)
+
+/** What an invite is for, so the join page can show the email before asking for a password. */
+accountApi.post('/api/account/invite/lookup', async (c) => {
+  if (await overAccountLimit(c.env, c.req.raw)) return accountLimitResponse();
+  const invite = await findInvite(c, await jsonBody(c));
+  if (!invite) return authFailure(c.env, c.req.raw, 'This invite is invalid or has expired.');
+  return c.json({ success: true, invite: { email: invite.email, role: invite.role, expiresAt: invite.expiresAt } });
+});
+
+/** Creates the invited account and signs it in on this browser (a PWA session). */
+accountApi.post('/api/account/invite/redeem', async (c) => {
+  if (await overAccountLimit(c.env, c.req.raw)) return accountLimitResponse();
+  const body = await jsonBody(c);
+  const invite = await findInvite(c, body);
+  if (!invite) return authFailure(c.env, c.req.raw, 'This invite is invalid or has expired.');
+
+  // The email comes from the invite, never from the request.
+  const credentials = readCredentials({ ...body, email: invite.email }, { needName: true });
+  if (credentials instanceof Response) return credentials;
+  if (await getUserByEmail(c.env.DB, invite.email)) return errorResponse(409, 'An account with this email already exists.');
+  if (!(await claimInvite(c.env.DB, invite.id, Date.now()))) return errorResponse(409, 'This invite was already used.');
+
+  const auth = await createAuth(c.env, c.req.raw);
+  let userId: string;
+  try {
+    const { user } = await auth.api.createUser({
+      body: {
+        email: invite.email,
+        password: credentials.password,
+        name: credentials.name,
+        role: invite.role === 'admin' ? 'admin' : 'user',
+      },
+    });
+    userId = user.id;
+  } catch (err) {
+    await releaseInvite(c.env.DB, invite.id);
+    throw err;
+  }
+  await markEmailVerified(c.env.DB, userId);
+
+  const session = await startSession(c, auth, credentials, 'client');
+  if (session instanceof Response) return session;
+  return c.json({ success: true, user: session });
+});
+
+// ---------------------------------------------------------------- users and invites (admin)
+
+accountApi.get('/api/admin/users', requireScope('admin'), async (c) => {
+  const [users, invites] = await Promise.all([
+    listUsersWithDeviceCounts(c.env.DB),
+    listOpenInvites(c.env.DB, Date.now()),
+  ]);
+  return c.json({ success: true, users: users.map(publicUser), invites: invites.map(publicInvite) });
+});
+
+accountApi.patch('/api/admin/users/:id', requireScope('admin'), async (c) => {
+  const user = await getUserById(c.env.DB, c.req.param('id'));
+  if (!user) return errorResponse(404, 'User not found');
+  const body = await jsonBody(c);
+  const role = body.role;
+  const banned = body.banned;
+  if (role !== undefined && !ROLES.includes(role as Role)) return errorResponse(400, 'role must be "admin" or "user"');
+  if (banned !== undefined && typeof banned !== 'boolean') return errorResponse(400, 'banned must be a boolean');
+
+  const losesAdmin = user.role === 'admin' && !user.banned && (role === 'user' || banned === true);
+  if (losesAdmin && (await countActiveAdmins(c.env.DB, user.id)) === 0) {
+    return errorResponse(409, 'At least one active admin is required.');
+  }
+  if (role !== undefined) await setUserRole(c.env.DB, user.id, role as Role);
+  if (banned !== undefined) await setUserBanned(c.env.DB, user.id, banned);
+  return c.json({ success: true, user: publicUser((await getUserById(c.env.DB, user.id))!) });
+});
+
+accountApi.delete('/api/admin/users/:id', requireScope('admin'), async (c) => {
+  const user = await getUserById(c.env.DB, c.req.param('id'));
+  if (!user) return errorResponse(404, 'User not found');
+  if (user.role === 'admin' && !user.banned && (await countActiveAdmins(c.env.DB, user.id)) === 0) {
+    return errorResponse(409, 'At least one active admin is required.');
+  }
+  await deleteUser(c.env.DB, user.id);
+  return c.json({ success: true });
+});
+
+/** Creates an invite; the link token and code are returned here once and never again. */
+accountApi.post('/api/admin/invites', requireScope('admin'), async (c) => {
+  const body = await jsonBody(c);
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const role = body.role ?? 'user';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return errorResponse(400, 'A valid email is required');
+  }
+  if (!ROLES.includes(role as Role)) return errorResponse(400, 'role must be "admin" or "user"');
+  if (await getUserByEmail(c.env.DB, email)) return errorResponse(409, 'An account with this email already exists.');
+
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const code = newInviteCode();
+  const now = Date.now();
+  const row: InviteRow = {
+    id: crypto.randomUUID(),
+    purpose: 'invite',
+    userId: null,
+    email,
+    role: role as Role,
+    tokenHash: await sha256Hex(token),
+    codeHash: await sha256Hex(normalizeInviteCode(code)),
+    createdBy: c.get('principal').userId ?? null,
+    createdAt: now,
+    expiresAt: now + INVITE_TTL_MS,
+    usedAt: null,
+  };
+  await insertInvite(c.env.DB, row);
+  // The token rides in the fragment, so it never reaches server or proxy logs.
+  const url = `${new URL(c.req.url).origin}/join#${token}`;
+  return c.json({ success: true, invite: publicInvite(row), url, code });
+});
+
+accountApi.delete('/api/admin/invites/:id', requireScope('admin'), async (c) => {
+  const changed = await deleteOpenInvite(c.env.DB, c.req.param('id'));
+  if (changed === 0) return errorResponse(404, 'Invite not found or already used');
+  return c.json({ success: true });
+});
+
+// ---------------------------------------------------------------- shared with /api/admin/session
+
+/** Ends this browser's Better Auth session, if any, and clears its cookie on `c`. */
+export async function endUserSession(c: Context<AppEnv>): Promise<void> {
+  if (!isAccountsMode(c.env) || !hasUserSessionCookie(c.req.raw)) return;
+  const auth = await createAuth(c.env, c.req.raw);
+  try {
+    const { headers } = await auth.api.signOut({ headers: c.req.raw.headers, returnHeaders: true });
+    for (const cookie of headers.getSetCookie()) c.header('Set-Cookie', cookie, { append: true });
+  } catch {
+    /* already signed out */
+  }
+}
+
+/** Email and name for the dashboard's "signed in as". */
+export async function principalAccount(c: Context<AppEnv>, userId: string) {
+  const user = await getUserById(c.env.DB, userId);
+  return user ? { email: user.email, name: user.name } : null;
+}

@@ -81,8 +81,21 @@ beforeEach(async () => {
 
 // ---------------------------------------------------------------- route walk
 
-/** Every /api route and who may call it. A new route must be added here, or the walk fails. */
-const ROUTE_ACCESS: Record<string, Scope | "public" | "device"> = {
+/**
+ * Every /api route and who may call it. A new route must be added here, or the walk fails.
+ * "accounts" routes answer 404 in master mode; accounts.test.ts walks them in accounts mode.
+ */
+const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
+  "GET /api/account/mode": "public",
+  "POST /api/account/bootstrap": "accounts",
+  "POST /api/account/admin-session": "accounts",
+  "POST /api/account/invite/lookup": "accounts",
+  "POST /api/account/invite/redeem": "accounts",
+  "GET /api/admin/users": "accounts",
+  "PATCH /api/admin/users/:id": "accounts",
+  "DELETE /api/admin/users/:id": "accounts",
+  "POST /api/admin/invites": "accounts",
+  "DELETE /api/admin/invites/:id": "accounts",
   "GET /api/vapid-key": "public",
   "POST /api/subscribe": "public",
   "POST /api/admin/session": "public",
@@ -127,9 +140,19 @@ describe("route access", () => {
     expect(routes.sort()).toEqual(Object.keys(ROUTE_ACCESS).sort());
   });
 
+  it("hides account routes in master mode", async () => {
+    for (const [route, access] of Object.entries(ROUTE_ACCESS)) {
+      if (access !== "accounts") continue;
+      const [method, path] = route.split(" ");
+      const res = await call(path.replace(/:id/g, "x"), { method, headers: bearer(MASTER_KEY), body: method === "GET" ? undefined : "{}" });
+      expect(res.status, route).toBe(404);
+    }
+    expect((await call("/api/auth/get-session")).status).toBe(404);
+  });
+
   it("rejects every non-public route without credentials", async () => {
     for (const route of routes) {
-      if (ROUTE_ACCESS[route] === "public") continue;
+      if (ROUTE_ACCESS[route] === "public" || ROUTE_ACCESS[route] === "accounts") continue;
       const [method, path] = route.split(" ");
       const res = await call(path.replace(/:id/g, "x"), { method, headers: { "Content-Type": "application/json" } });
       expect(res.status, route).toBe(401);
@@ -145,7 +168,7 @@ describe("route access", () => {
     };
 
     for (const [route, access] of Object.entries(ROUTE_ACCESS)) {
-      if (access === "public" || access === "device") continue;
+      if (access === "public" || access === "device" || access === "accounts") continue;
       const [method, rawPath] = route.split(" ");
       const path = rawPath.replace(/:id/g, "x");
       const body = method === "GET" || method === "DELETE" ? undefined : JSON.stringify({ body: "walk", scheduledAt: Date.now() + 3600_000 });

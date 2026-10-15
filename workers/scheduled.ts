@@ -1,3 +1,5 @@
+import { isAccountsMode } from './accounts';
+import { cleanupAccounts } from './account-store';
 import { deliverMessage, type DeliverOptions } from './deliver';
 import {
   claimScheduled,
@@ -55,8 +57,9 @@ export async function runDueScheduled(
   return { sent, failed };
 }
 
-/** Hourly maintenance: drop expired messages. */
+/** Hourly maintenance: drop expired messages and, in accounts mode, stale sessions and invites. */
 export async function runCleanup(env: Env): Promise<{ messages: number }> {
   const messages = await deleteExpiredMessages(env.DB);
+  if (isAccountsMode(env)) await cleanupAccounts(env.DB, Date.now());
   return { messages };
 }

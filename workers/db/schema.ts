@@ -1,0 +1,240 @@
+/**
+ * The whole D1 schema. Drizzle Kit diffs this file to write migrations/*.sql, which
+ * `wrangler d1 migrations apply` runs; never use drizzle-kit migrate or push.
+ *
+ * Tables up to 0005 are the hand-written baseline and must match those migrations exactly.
+ * The Better Auth tables follow `npx @better-auth/cli generate --config auth.cli.ts`.
+ */
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+const nowMs = sql`(cast(unixepoch('subsecond') * 1000 as integer))`;
+
+// ---------------------------------------------------------------- accounts (Better Auth)
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  emailVerified: integer('email_verified', { mode: 'boolean' }).default(false).notNull(),
+  image: text('image'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).default(nowMs).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .default(nowMs)
+    .$onUpdate(() => new Date())
+    .notNull(),
+  // admin plugin
+  role: text('role'),
+  banned: integer('banned', { mode: 'boolean' }).default(false),
+  banReason: text('ban_reason'),
+  banExpires: integer('ban_expires', { mode: 'timestamp_ms' }),
+});
+
+// The CLI names this table "session" when the admin plugin is on, ignoring modelName.
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    token: text('token').notNull().unique(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).default(nowMs).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .$onUpdate(() => new Date())
+      .notNull(),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // admin plugin
+    impersonatedBy: text('impersonated_by'),
+    /** 'client' (PWA, 90 days) or 'admin' (dashboard, 12 h from creation). */
+    kind: text('kind').notNull().default('client'),
+  },
+  (table) => [index('sessions_user_id_idx').on(table.userId)]
+);
+
+export const accounts = sqliteTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    idToken: text('id_token'),
+    accessTokenExpiresAt: integer('access_token_expires_at', { mode: 'timestamp_ms' }),
+    refreshTokenExpiresAt: integer('refresh_token_expires_at', { mode: 'timestamp_ms' }),
+    scope: text('scope'),
+    password: text('password'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).default(nowMs).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [index('accounts_user_id_idx').on(table.userId)]
+);
+
+export const verifications = sqliteTable(
+  'verifications',
+  {
+    id: text('id').primaryKey(),
+    identifier: text('identifier').notNull(),
+    value: text('value').notNull(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).default(nowMs).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .default(nowMs)
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [index('verifications_identifier_idx').on(table.identifier)]
+);
+
+/**
+ * One-time invitations and admin-issued password resets: a link token and a short code,
+ * both stored as sha256 hex. Emails are stored lowercased.
+ */
+export const invites = sqliteTable(
+  'invites',
+  {
+    id: text('id').primaryKey(),
+    purpose: text('purpose').notNull().default('invite'),
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    role: text('role').notNull().default('user'),
+    tokenHash: text('token_hash').notNull().unique(),
+    codeHash: text('code_hash').notNull().unique(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    usedAt: integer('used_at'),
+  },
+  (table) => [index('idx_invites_email').on(table.email)]
+);
+
+// ---------------------------------------------------------------- push (baseline 0001–0005)
+
+export const devices = sqliteTable(
+  'devices',
+  {
+    id: text('id').primaryKey(),
+    deviceKey: text('device_key').notNull().unique(),
+    name: text('name').notNull().default(''),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    groupName: text('group_name').notNull().default('default'),
+    tags: text('tags').notNull().default('[]'),
+    mutedGroups: text('muted_groups').notNull().default('[]'),
+    /** Free-form label set by the client for `userId` targeting. Not ownership: see ownerId. */
+    userId: text('user_id'),
+    platform: text('platform').notNull().default(''),
+    disabled: integer('disabled').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    lastSeenAt: integer('last_seen_at'),
+    secretHash: text('secret_hash'),
+    /** The account that owns this device (accounts mode). */
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => [
+    index('idx_devices_user').on(table.userId),
+    index('idx_devices_group').on(table.groupName),
+    index('idx_devices_secret').on(table.secretHash),
+    index('idx_devices_endpoint').on(table.endpoint),
+    index('idx_devices_owner').on(table.ownerId),
+  ]
+);
+
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: text('id').primaryKey(),
+    notifId: text('notif_id'),
+    title: text('title').notNull().default(''),
+    subtitle: text('subtitle').notNull().default(''),
+    body: text('body').notNull().default(''),
+    bodyType: text('body_type').notNull().default('text'),
+    url: text('url'),
+    groupName: text('group_name').notNull().default('default'),
+    icon: text('icon'),
+    image: text('image'),
+    level: text('level').notNull().default('active'),
+    badge: integer('badge'),
+    copyText: text('copy_text'),
+    action: text('action'),
+    isArchive: integer('is_archive').notNull().default(1),
+    encrypted: integer('encrypted').notNull().default(0),
+    ciphertext: text('ciphertext'),
+    iv: text('iv'),
+    ttlSeconds: integer('ttl_seconds'),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at'),
+    read: integer('read').notNull().default(0),
+  },
+  (table) => [
+    index('idx_messages_created').on(sql`${table.createdAt} DESC`),
+    index('idx_messages_group').on(table.groupName),
+    index('idx_messages_notif').on(table.notifId),
+    index('idx_messages_expires').on(table.expiresAt),
+  ]
+);
+
+export const pushLogs = sqliteTable(
+  'push_logs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    messageId: text('message_id'),
+    deviceId: text('device_id'),
+    deviceName: text('device_name'),
+    status: text('status').notNull(),
+    httpStatus: integer('http_status'),
+    error: text('error'),
+    createdAt: integer('created_at').notNull(),
+    readAt: integer('read_at'),
+    hidden: integer('hidden').notNull().default(0),
+  },
+  (table) => [
+    index('idx_push_logs_created').on(sql`${table.createdAt} DESC`),
+    index('idx_push_logs_device').on(table.deviceId, sql`${table.createdAt} DESC`),
+  ]
+);
+
+export const scheduled = sqliteTable(
+  'scheduled',
+  {
+    id: text('id').primaryKey(),
+    payload: text('payload').notNull(),
+    scheduledAt: integer('scheduled_at').notNull(),
+    status: text('status').notNull().default('pending'),
+    createdAt: integer('created_at').notNull(),
+    sentAt: integer('sent_at'),
+    error: text('error'),
+  },
+  (table) => [index('idx_scheduled_pending').on(table.status, table.scheduledAt)]
+);
+
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    scopes: text('scopes').notNull().default('[]'),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+    revokedAt: integer('revoked_at'),
+    /** Null for an instance token; a user id for a personal (owner-scoped) token. */
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => [index('idx_api_tokens_hash').on(table.tokenHash), index('idx_api_tokens_owner').on(table.ownerId)]
+);
+
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});

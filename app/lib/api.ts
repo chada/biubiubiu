@@ -53,11 +53,60 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
   return readJson<T>(res);
 }
 
-/** Whether this browser holds a valid admin session. */
-export async function getAdminSession(): Promise<boolean> {
+/** The signed-in account, when the dashboard session belongs to a user account. */
+export interface AdminAccount {
+  email: string;
+  name: string;
+}
+
+/** Whether this browser holds a valid admin session, and whose it is. */
+export async function getAdminSession(): Promise<{ authenticated: boolean; account?: AdminAccount }> {
   const res = await fetch("/api/admin/session", { credentials: "same-origin" });
-  const data = (await res.json().catch(() => ({}))) as { authenticated?: boolean };
-  return res.ok && data.authenticated === true;
+  const data = (await res.json().catch(() => ({}))) as { authenticated?: boolean; account?: AdminAccount };
+  return { authenticated: res.ok && data.authenticated === true, account: data.account };
+}
+
+/** "master": the master key signs in to the dashboard. "accounts": users sign in with email and password. */
+export type AuthMode = { mode: "master" } | { mode: "accounts"; hasUsers: boolean };
+
+export async function getAuthMode(): Promise<AuthMode> {
+  return readJson<AuthMode>(await fetch("/api/account/mode", { credentials: "same-origin" }));
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    ...withHeaders({ method: "POST", body: JSON.stringify(body) }, ""),
+    credentials: "same-origin",
+  });
+  return readJson<T>(res);
+}
+
+/** Dashboard sign-in with an admin account; sets a 12 h HttpOnly session cookie. */
+export function signInAccount(email: string, password: string): Promise<unknown> {
+  return postJson("/api/account/admin-session", { email: email.trim(), password });
+}
+
+/** Creates the first admin account, authorized by the master key, and signs it in. */
+export function bootstrapAdmin(input: { masterKey: string; name: string; email: string; password: string }): Promise<unknown> {
+  return postJson("/api/account/bootstrap", { ...input, masterKey: input.masterKey.trim(), email: input.email.trim() });
+}
+
+export interface InviteInfo {
+  email: string;
+  role: "admin" | "user";
+  expiresAt: number;
+}
+
+/** An invite named by the link token (from /join#token) or a typed code. */
+export type InviteRef = { token: string } | { code: string };
+
+export async function lookupInvite(ref: InviteRef): Promise<InviteInfo> {
+  return (await postJson<{ invite: InviteInfo }>("/api/account/invite/lookup", ref)).invite;
+}
+
+/** Creates the invited account and signs this browser in. */
+export function redeemInvite(ref: InviteRef, name: string, password: string): Promise<unknown> {
+  return postJson("/api/account/invite/redeem", { ...ref, name: name.trim(), password });
 }
 
 /** Exchanges the master key for a session cookie; the key itself is never stored. */

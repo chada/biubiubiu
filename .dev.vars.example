@@ -23,3 +23,13 @@ MASTER_KEY=
 # Optional: comma-separated origins allowed to call /api/send, /api/schedule and
 # /api/vapid-key from a browser. Unset means any origin.
 # CORS_ORIGINS=https://example.com,https://app.example.com
+
+# Optional: "accounts" turns on user accounts (email + password sign-in, invites, users
+# owning their devices). Needs the Workers Paid plan: a strong password hash costs about
+# 20 ms of CPU per sign-in, over the free plan's 10 ms. Rotating MASTER_KEY signs every
+# account out. Unset (or "master") keeps the master-key-only dashboard.
+# AUTH_MODE=accounts
+
+# Optional, accounts mode: PBKDF2 iterations for new password hashes. Default and maximum
+# 100000; lower it only if you accept weaker hashes (e.g. to try accounts on the free plan).
+# PASSWORD_ITERATIONS=100000

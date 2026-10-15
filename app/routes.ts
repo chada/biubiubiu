@@ -18,9 +18,13 @@ export default [
     route("logs", "routes/admin/logs.tsx"),
     route("scheduled", "routes/admin/scheduled.tsx"),
     route("console", "routes/admin/console.tsx"),
+    route("users", "routes/admin/users.tsx"),
     route("tokens", "routes/admin/tokens.tsx"),
     route("settings", "routes/admin/settings.tsx"),
   ]),
+
+  // Accepting an invite (accounts mode): /join#<token>, or a code typed in.
+  route("join", "routes/join.tsx"),
 
   // Old URLs.
   route("messages", "routes/redirects.tsx", { id: "redirect-messages" }),

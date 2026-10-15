@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useAdminAuth } from "@/components/auth-gate";
 import { signOutAdmin } from "@/lib/api";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { metaTranslator, useI18n } from "@/lib/i18n";
@@ -14,6 +15,7 @@ export function meta({ matches }: Route.MetaArgs) {
 export default function Settings() {
   const [origin, setOrigin] = useState("https://push.example.com");
   const { t } = useI18n();
+  const { account } = useAdminAuth();
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -32,7 +34,11 @@ export default function Settings() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">{t("settings.session.title")}</CardTitle>
-          <CardDescription>{t("settings.session.description")}</CardDescription>
+          <CardDescription>
+            {account
+              ? t("settings.session.accountDescription", { email: account.email })
+              : t("settings.session.description")}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <Button variant="outline" onClick={signOut}>

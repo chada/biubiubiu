@@ -5,6 +5,10 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   MASTER_KEY: string;
   ADMIN_CONTACT?: string;
+  /** "accounts" turns on user accounts (Workers Paid); unset or "master" keeps master-key admin. */
+  AUTH_MODE?: string;
+  /** PBKDF2 iterations for new password hashes; default and maximum 100000. */
+  PASSWORD_ITERATIONS?: string;
   /** "true" lets new devices receive pushes without approval. */
   OPEN_REGISTRATION?: string;
   /** Comma-separated origins allowed to call the public CORS endpoints; unset means `*`. */
@@ -13,6 +17,8 @@ export interface Env {
   AUTH_LIMITER?: RateLimit;
   /** Send limiter, keyed by credential hash or Bark device key. */
   SEND_LIMITER?: RateLimit;
+  /** Account credential checks (sign-in, bootstrap, invites), keyed by IP and by email. */
+  ACCOUNT_LIMITER?: RateLimit;
 }
 
 export type Scope = 'send' | 'read' | 'admin';

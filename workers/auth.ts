@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
+import { ADMIN_SESSION_TTL_MS, getUserSession, hasUserSessionCookie, isAccountsMode } from './accounts';
 import type { DeviceRow, Env, Scope } from './types';
 import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken } from './store';
 import { b64url, b64urlDecode, credentialsEqual, parseJsonArray, sha256Hex } from './util';
@@ -17,9 +18,11 @@ const TOKEN_TOUCH_INTERVAL_MS = 60_000;
 
 /** Who made a request and what it may do. */
 export interface Principal {
-  kind: 'master' | 'token' | 'session';
+  /** session: the master-key admin cookie; user: an account's admin session (accounts mode). */
+  kind: 'master' | 'token' | 'session' | 'user';
   scopes: readonly Scope[];
   tokenId?: string;
+  userId?: string;
   /** sha256 of the credential: the SEND_LIMITER key, never the credential itself. */
   rateKey: string;
 }
@@ -70,11 +73,13 @@ export type AuthResult =
   | { status: 'ok'; principal: Principal }
   | { status: 'missing' }
   | { status: 'invalid' }
-  | { status: 'csrf' };
+  | { status: 'csrf' }
+  /** A valid account session that may not use the admin API (a PWA session, or not an admin). */
+  | { status: 'forbidden' };
 
 /**
- * Authenticates a Bearer credential, or else (when `allowSession`) the admin session
- * cookie. A Bearer header always wins over the cookie.
+ * Authenticates a Bearer credential, or else (when `allowSession`) the master-key admin
+ * cookie or, in accounts mode, an account's admin session. A Bearer header always wins.
  */
 export async function authenticate(
   request: Request,
@@ -88,11 +93,28 @@ export async function authenticate(
   }
   if (!allowSession) return { status: 'missing' };
   const cookie = getCookie(request, SESSION_COOKIE);
-  if (!cookie) return { status: 'missing' };
+  if (!cookie) return authenticateUserSession(request, env);
   if (!(await verifySessionValue(cookie, env.MASTER_KEY))) return { status: 'invalid' };
   // The cookie rides along automatically, so unsafe requests must prove they are same-origin.
   if (!isSafeMethod(request.method) && !isSameOrigin(request)) return { status: 'csrf' };
   return { status: 'ok', principal: { kind: 'session', scopes: ['admin'], rateKey: await sha256Hex(cookie) } };
+}
+
+/**
+ * An account's dashboard session: kind 'admin', role 'admin', and younger than 12 h.
+ * PWA sessions (kind 'client') never reach the admin API, whatever the user's role.
+ */
+async function authenticateUserSession(request: Request, env: Env): Promise<AuthResult> {
+  if (!isAccountsMode(env) || !hasUserSessionCookie(request)) return { status: 'missing' };
+  const session = await getUserSession(env, request);
+  if (!session) return { status: 'invalid' };
+  if (!isSafeMethod(request.method) && !isSameOrigin(request)) return { status: 'csrf' };
+  if (session.kind !== 'admin' || session.role !== 'admin') return { status: 'forbidden' };
+  if (Date.now() - session.createdAt > ADMIN_SESSION_TTL_MS) return { status: 'invalid' };
+  return {
+    status: 'ok',
+    principal: { kind: 'user', scopes: ['admin'], userId: session.userId, rateKey: await sha256Hex(session.sessionId) },
+  };
 }
 
 /**
@@ -107,6 +129,7 @@ export function requireScope(scope: Scope): MiddlewareHandler<AppEnv> {
     }
     if (result.status === 'invalid') return authFailure(c.env, c.req.raw, 'Invalid credentials.');
     if (result.status === 'csrf') return errorResponse(403, 'Cross-origin request rejected.');
+    if (result.status === 'forbidden') return errorResponse(403, 'This session cannot use the admin API.');
     if (!hasScope(result.principal, scope)) {
       return errorResponse(403, `This credential lacks the "${scope}" scope.`);
     }
@@ -230,6 +253,21 @@ export async function authFailure(env: Env, request: Request, message: string): 
 
 export function tooManyAuthFailures(): Response {
   return errorResponse(429, 'Too many failed authentication attempts. Try again later.');
+}
+
+/**
+ * Counts an account credential attempt (sign-in, bootstrap, invite redemption) against the
+ * client IP and, when given, the email. Every attempt counts, not only failures: each one
+ * costs a password hash. True when either key is over ACCOUNT_LIMITER.
+ */
+export async function overAccountLimit(env: Env, request: Request, email?: string): Promise<boolean> {
+  const checks = [overLimit(env.ACCOUNT_LIMITER, `account-ip:${clientIp(request)}`)];
+  if (email) checks.push(overLimit(env.ACCOUNT_LIMITER, `account-email:${await sha256Hex(email.trim().toLowerCase())}`));
+  return (await Promise.all(checks)).some(Boolean);
+}
+
+export function accountLimitResponse(): Response {
+  return errorResponse(429, 'Too many sign-in attempts. Try again later.');
 }
 
 /** True when the sender identified by `key` exceeded RATE_LIMIT_PER_MINUTE. */
