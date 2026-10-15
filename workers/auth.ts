@@ -288,6 +288,11 @@ export async function overAccountLimit(env: Env, request: Request, email?: strin
   return (await Promise.all(checks)).some(Boolean);
 }
 
+/** True when this email asked for too many password resets (RECOVERY_LIMITER). */
+export async function overRecoveryLimit(env: Env, email: string): Promise<boolean> {
+  return overLimit(env.RECOVERY_LIMITER, `recovery:${await sha256Hex(email.trim().toLowerCase())}`);
+}
+
 export function accountLimitResponse(): Response {
   return errorResponse(429, 'Too many sign-in attempts. Try again later.');
 }

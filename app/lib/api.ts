@@ -71,7 +71,7 @@ export async function getAdminSession(): Promise<{ authenticated: boolean; accou
 }
 
 /** "master": the master key signs in to the dashboard. "accounts": users sign in with email and password. */
-export type AuthMode = { mode: "master" } | { mode: "accounts"; hasUsers: boolean };
+export type AuthMode = { mode: "master" } | { mode: "accounts"; hasUsers: boolean; emailEnabled: boolean };
 
 export async function getAuthMode(): Promise<AuthMode> {
   return readJson<AuthMode>(await fetch("/api/account/mode", { credentials: "same-origin" }));
@@ -106,6 +106,20 @@ export type InviteRef = { token: string } | { code: string };
 
 export async function lookupInvite(ref: InviteRef): Promise<InviteInfo> {
   return (await postJson<{ invite: InviteInfo }>("/api/account/invite/lookup", ref)).invite;
+}
+
+/** Asks for a reset link; the server answers the same whether or not the account exists. */
+export function requestPasswordReset(email: string): Promise<unknown> {
+  return postJson("/api/account/password-reset/request", { email: email.trim() });
+}
+
+export async function lookupReset(ref: InviteRef): Promise<{ email: string; expiresAt: number }> {
+  return (await postJson<{ reset: { email: string; expiresAt: number } }>("/api/account/password-reset/lookup", ref)).reset;
+}
+
+/** Sets a new password from a reset link or code; signs this browser in. */
+export function resetPassword(ref: InviteRef, password: string): Promise<unknown> {
+  return postJson("/api/account/password-reset", { ...ref, password });
 }
 
 /** Creates the invited account and signs this browser in. */

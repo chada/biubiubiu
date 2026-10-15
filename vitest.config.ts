@@ -21,6 +21,7 @@ export default defineConfig({
             AUTH_LIMITER: { namespace_id: "4101", simple: { limit: 100_000, period: 60 } },
             SEND_LIMITER: { namespace_id: "4102", simple: { limit: 100_000, period: 60 } },
             ACCOUNT_LIMITER: { namespace_id: "4103", simple: { limit: 100_000, period: 60 } },
+            RECOVERY_LIMITER: { namespace_id: "4104", simple: { limit: 100_000, period: 60 } },
           },
         },
       };

@@ -19,6 +19,12 @@ export interface Env {
   SEND_LIMITER?: RateLimit;
   /** Account credential checks (sign-in, bootstrap, invites), keyed by IP and by email. */
   ACCOUNT_LIMITER?: RateLimit;
+  /** Password-reset requests per email, so nobody can flood a user's devices or inbox. */
+  RECOVERY_LIMITER?: RateLimit;
+  /** Optional Cloudflare Email Service binding for invites and password resets. */
+  EMAIL?: SendEmail;
+  /** Sender address for EMAIL, on a domain onboarded to Email Sending. */
+  EMAIL_FROM?: string;
 }
 
 export type Scope = 'send' | 'read' | 'admin';

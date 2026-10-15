@@ -25,7 +25,13 @@ export default function Users() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<AccountRole>("user");
   const [inviting, setInviting] = useState(false);
-  const [created, setCreated] = useState<{ email: string; url: string; code: string } | null>(null);
+  const [created, setCreated] = useState<{
+    kind: "invite" | "reset";
+    email: string;
+    url: string;
+    code: string;
+    emailed: boolean;
+  } | null>(null);
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
   const { account } = useAdminAuth();
@@ -53,11 +59,11 @@ export default function Users() {
     setError("");
     setCopied("");
     try {
-      const data = await apiJson<{ url: string; code: string; invite: AccountInvite }>("/api/admin/invites", {
-        method: "POST",
-        body: JSON.stringify({ email: email.trim(), role }),
-      });
-      setCreated({ email: data.invite.email, url: data.url, code: data.code });
+      const data = await apiJson<{ url: string; code: string; emailed: boolean; invite: AccountInvite }>(
+        "/api/admin/invites",
+        { method: "POST", body: JSON.stringify({ email: email.trim(), role }) }
+      );
+      setCreated({ kind: "invite", email: data.invite.email, url: data.url, code: data.code, emailed: data.emailed });
       setEmail("");
       setRole("user");
       load();
@@ -80,6 +86,24 @@ export default function Users() {
       }
     },
     [load, t]
+  );
+
+  const reset = useCallback(
+    async (user: AccountUser) => {
+      if (!confirm(t("users.confirmReset", { name: user.name }))) return;
+      setError("");
+      setCopied("");
+      try {
+        const data = await apiJson<{ url: string; code: string; emailed: boolean }>(
+          `/api/admin/users/${encodeURIComponent(user.id)}/reset`,
+          { method: "POST" }
+        );
+        setCreated({ kind: "reset", email: user.email, url: data.url, code: data.code, emailed: data.emailed });
+      } catch (err) {
+        setError(t.error(err, "common.actionFailed"));
+      }
+    },
+    [t]
   );
 
   const copy = useCallback(async (label: string, text: string) => {
@@ -107,8 +131,14 @@ export default function Users() {
       {created && (
         <Card className="border-green-500/50">
           <CardHeader>
-            <CardTitle className="text-base">{t("users.invited", { email: created.email })}</CardTitle>
-            <CardDescription>{t("users.inviteOnce")}</CardDescription>
+            <CardTitle className="text-base">
+              {created.kind === "invite"
+                ? t("users.invited", { email: created.email })
+                : t("users.resetCreated", { email: created.email })}
+            </CardTitle>
+            <CardDescription>
+              {created.emailed ? t("users.emailed", { email: created.email }) : t("users.inviteOnce")}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-1">
@@ -128,7 +158,9 @@ export default function Users() {
                   {copied === "code" ? t("common.copied") : t("common.copy")}
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">{t("users.inviteCodeHint", { origin: new URL(created.url).origin })}</p>
+              <p className="text-xs text-muted-foreground">{t(created.kind === "invite" ? "users.inviteCodeHint" : "users.resetCodeHint", {
+                  origin: new URL(created.url).origin,
+                })}</p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => setCreated(null)}>
               {t("tokens.done")}
@@ -266,6 +298,9 @@ export default function Users() {
                       }
                     >
                       {user.banned ? t("users.enable") : t("users.disable")}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => reset(user)}>
+                      {t("users.resetPassword")}
                     </Button>
                     <Button
                       variant="outline"

@@ -1,5 +1,5 @@
 // Shared by the accounts-mode suites: requests against the Worker with AUTH_MODE=accounts.
-import { env, createExecutionContext } from "cloudflare:test";
+import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { expect } from "vitest";
 import worker from "../workers/app";
 import type { Env } from "../workers/types";
@@ -9,10 +9,14 @@ export const ORIGIN = "https://pwa.test";
 export const PASSWORD = "correct horse battery";
 export const accountsEnv = { ...(env as unknown as Env), AUTH_MODE: "accounts" } as Env;
 
-export function call(path: string, init: RequestInit = {}, envOverrides: Partial<Env> = {}): Promise<Response> {
+/** Runs one request and waits for its background work (waitUntil), like a finished request. */
+export async function call(path: string, init: RequestInit = {}, envOverrides: Partial<Env> = {}): Promise<Response> {
   const request = new Request(`${ORIGIN}${path}`, init);
   const testEnv = { ...accountsEnv, ...envOverrides };
-  return worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], testEnv, createExecutionContext());
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], testEnv, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
 }
 
 /** A same-origin JSON request, optionally carrying cookies. */

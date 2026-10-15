@@ -203,6 +203,9 @@ function AccountForm({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
           <Button type="submit" className="w-full" disabled={!email.trim() || !password || busy}>
             {t("gate.unlock")}
           </Button>
+          <Link to="/reset" className="block text-center text-sm text-muted-foreground hover:text-foreground">
+            {t("signin.forgot")}
+          </Link>
         </form>
       </CardContent>
     </Card>

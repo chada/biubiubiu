@@ -25,6 +25,9 @@ npm test             # vitest (Workers runtime + local D1)
 | `ADMIN_CONTACT` | recommended | Contact sent to push services, e.g. `mailto:you@example.com` (defaults to `mailto:admin@example.com`) |
 | `OPEN_REGISTRATION` | no | `true` approves every new device automatically (see below) |
 | `CORS_ORIGINS` | no | Comma-separated origins allowed to call `/api/send`, `/api/schedule` and `/api/vapid-key` from a browser; unset means any origin (`*`). See [CORS](api.md#cors) |
+| `AUTH_MODE` | no | `accounts` turns on [user accounts](#user-accounts-workers-paid) (Workers Paid). Unset (or `master`) keeps the master-key-only dashboard |
+| `PASSWORD_ITERATIONS` | no | Accounts mode: PBKDF2 iterations for new password hashes. Default and maximum `100000`; see [password hashing](#password-hashing-and-the-paid-plan) |
+| `EMAIL_FROM` | no | Accounts mode: sender address for invite and reset emails, on a domain onboarded to Email Sending. Needs the `EMAIL` binding; see [email](#email-optional) |
 
 Generate a master key and VAPID key pair:
 
@@ -77,9 +80,11 @@ bindings:
 | --- | --- | --- | --- |
 | `AUTH_LIMITER` | 10 / 60 s | Client IP (`CF-Connecting-IP`) | Failed credential checks only |
 | `SEND_LIMITER` | 60 / 60 s (`RATE_LIMIT_PER_MINUTE`) | SHA-256 of the credential, or the Bark device key | Sends |
+| `ACCOUNT_LIMITER` | 10 / 60 s | Client IP, and separately the email's SHA-256 | Accounts mode: every sign-in, password change, bootstrap, invite and reset attempt (each costs a password hash) |
+| `RECOVERY_LIMITER` | 3 / 60 s | SHA-256 of the email | Accounts mode: password-reset requests, so nobody can flood a user's devices or inbox |
 
 `namespace_id` is any positive integer that is unique within your Cloudflare
-account; change `4101`/`4102` if another Worker already uses them. To change
+account; change `4101`–`4104` if another Worker already uses them. To change
 a limit, edit `simple.limit` (the period may be `10` or `60` seconds) and, for
 the send limit, `RATE_LIMIT_PER_MINUTE` in `workers/auth.ts` so error messages
 match. If a binding is missing, requests are allowed and the Worker logs a
@@ -94,6 +99,94 @@ A device is approved immediately when:
 - it subscribes from a browser that is signed in to the admin dashboard, or
 - it is the very first device on the server, or
 - `OPEN_REGISTRATION` is set to `true`.
+
+## User accounts (Workers Paid)
+
+By default, one person runs the server: the master key opens the dashboard and
+anyone with the app can subscribe. Set `AUTH_MODE=accounts` to let several
+people share one server, for example a household or a small team:
+
+- People sign in with an **email and password**. There is no public sign-up:
+  an admin **invites** each person, by email address.
+- Each device belongs to the account that subscribed it. Members see only
+  their own devices and inbox; admins see everything, as before.
+- Members can create **personal send tokens** for their scripts and AI agents.
+  These can only send, and only to that member's devices.
+- **Sending never needs a login.** Device keys, API tokens, Bark URLs and MCP
+  work exactly as before, and a signed-out device keeps receiving
+  notifications. Only reading the inbox needs the owner signed in.
+
+### Turning it on
+
+1. Add the `ACCOUNT_LIMITER` and `RECOVERY_LIMITER` bindings from
+   `wrangler.jsonc` to your own config (`wrangler.local.jsonc`) if you keep one.
+2. Set the variable and deploy (migrations add the account tables):
+
+   ```bash
+   npx wrangler secret put AUTH_MODE   # enter: accounts
+   npm run deploy
+   ```
+
+3. Open `/admin`. With no accounts yet, it asks for `MASTER_KEY` once, then the
+   first admin's name, email and password. Every existing device is assigned
+   to that admin.
+4. Invite people under **Users**. Each invite is a link plus an
+   `XXXX-XXXX` code, valid for 48 hours and only for that email address. On
+   iPhone, links open in Safari, which doesn't share sign-ins with the
+   home-screen app; open `/join` inside the app and type the code instead.
+
+### Password hashing and the paid plan
+
+Passwords are hashed with PBKDF2-SHA256 at 100,000 iterations, the most
+Workers allows. On Cloudflare that hash costs about **20 ms of CPU** per
+sign-in, and a whole sign-in about 25 ms. The free plan allows 10 ms of CPU
+per request, so **accounts mode is supported on Workers Paid only**.
+Master-key mode is unaffected and stays free-plan friendly.
+
+`PASSWORD_ITERATIONS` lowers the cost of new hashes if you accept weaker
+password storage. Even 20,000 iterations takes about 12 ms per sign-in, so it
+doesn't reliably fit the free plan either. Each stored hash records its own
+iteration count, so changing the setting never breaks existing passwords.
+
+### Sessions and the master key
+
+- A sign-in in the app lasts 90 days and refreshes as it is used. A dashboard
+  sign-in lasts 12 hours. A phone's app session never opens the dashboard,
+  even for an admin.
+- `MASTER_KEY` still works as a Bearer credential and as a recovery sign-in
+  (**Use the master key instead** on the dashboard sign-in). The dashboard
+  then shows a banner: use it to invite or reset an admin account.
+- The account system's signing secret is derived from `MASTER_KEY`, so
+  **rotating `MASTER_KEY` signs every account out**. Passwords are not affected.
+
+### Password resets
+
+- **Forgot password?** on the sign-in screens sends a 30-minute reset link and
+  code to the account's own devices as a notification. With email set up,
+  it is also emailed. Tapping the notification opens the app itself, so it
+  works for home-screen apps on iPhone.
+- An admin can issue a 24-hour reset link and code under **Users → Reset
+  password**, for someone who has no device left and no email.
+- A reset signs the account out everywhere.
+
+### Email (optional)
+
+Without email, invites and admin resets are links and codes the admin passes
+on, and self-service resets go to the user's devices. To also email them, set
+up [Cloudflare Email Service](https://developers.cloudflare.com/email-service/)
+sending (in beta at the time of writing; sending to arbitrary addresses needs
+Workers Paid):
+
+1. Onboard your domain: `npx wrangler email sending enable example.com`.
+2. Uncomment the `send_email` binding (`EMAIL`) in your wrangler config.
+3. Set `EMAIL_FROM`, for example `push@example.com`.
+
+### Turning it off
+
+Set `AUTH_MODE` back to `master` (or remove it). Accounts stay in the
+database but can't sign in, the inbox no longer needs a login, and the
+dashboard uses the master key again. Nothing becomes visible that the master
+key couldn't already see.
 
 ## Deploying to Cloudflare
 
@@ -153,6 +246,11 @@ exists. Tests always use `wrangler.jsonc`.
   was rotated), the admin simply signs in again. From then on admins sign in
   every 12 hours. Then create scoped tokens and replace `MASTER_KEY` in your
   scripts and MCP clients.
+- Migration `0006` adds the account tables (`users`, `sessions`, `accounts`,
+  `verifications`, `invites`) and `owner_id` on devices and API tokens. It
+  changes nothing in master mode. From `0006` on, migrations are generated by
+  Drizzle Kit from `workers/db/schema.ts` (`npm run db:generate`) and still
+  applied by wrangler.
 
 ## Cron triggers
 
@@ -161,4 +259,4 @@ exists. Tests always use `wrangler.jsonc`.
 | Schedule | Job |
 | --- | --- |
 | `* * * * *` | Deliver scheduled pushes that are due |
-| `17 * * * *` | Hourly cleanup (expired messages) |
+| `17 * * * *` | Hourly cleanup (expired messages; in accounts mode also expired sessions and old invites and resets) |

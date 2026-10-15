@@ -96,9 +96,14 @@ function SignInForm() {
       <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={busy || !email.trim() || !password}>
         {t("signin.submit")}
       </Button>
-      <Link to="/join" className={cn(buttonVariants({ variant: "ghost" }), "h-11 w-full")}>
-        {t("signin.invite")}
-      </Link>
+      <div className="flex gap-2">
+        <Link to="/reset" className={cn(buttonVariants({ variant: "ghost" }), "h-11 flex-1")}>
+          {t("signin.forgot")}
+        </Link>
+        <Link to="/join" className={cn(buttonVariants({ variant: "ghost" }), "h-11 flex-1")}>
+          {t("signin.invite")}
+        </Link>
+      </div>
       <p className="text-center text-xs text-muted-foreground">{t("signin.stillReceiving")}</p>
     </form>
   );

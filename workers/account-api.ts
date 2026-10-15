@@ -15,6 +15,7 @@ import {
   countUsers,
   deleteOpenInvite,
   deleteSessionByToken,
+  deleteUserSessions,
   deleteUser,
   findOpenInvite,
   getUserByEmail,
@@ -38,6 +39,7 @@ import {
   isSameOrigin,
   newApiToken,
   overAccountLimit,
+  overRecoveryLimit,
   requireDevice,
   requireScope,
   type AppEnv,
@@ -52,7 +54,9 @@ import {
   setDeviceOwner,
   updateDeviceFields,
 } from './store';
-import type { ApiTokenRow, DeviceRow } from './types';
+import { deliverMessage } from './deliver';
+import { emailEnabled, linkEmail, sendAccountEmail } from './mailer';
+import type { ApiTokenRow, DeviceRow, Env, MessageInput } from './types';
 import { b64url, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
 /**
@@ -63,6 +67,9 @@ import { b64url, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 export const accountApi = new Hono<AppEnv>();
 
 export const INVITE_TTL_MS = 48 * 3600_000;
+/** A reset the user asked for (sent to their devices or email) vs one an admin hands over. */
+export const SELF_RESET_TTL_MS = 30 * 60_000;
+export const ADMIN_RESET_TTL_MS = 24 * 3600_000;
 const ROLES = ['admin', 'user'] as const;
 type Role = (typeof ROLES)[number];
 
@@ -82,7 +89,12 @@ const PASSWORD_ROUTES = new Set(['sign-in/email', 'change-password']);
 
 accountApi.get('/api/account/mode', async (c) => {
   if (!isAccountsMode(c.env)) return c.json({ success: true, mode: 'master' });
-  return c.json({ success: true, mode: 'accounts', hasUsers: (await countUsers(c.env.DB)) > 0 });
+  return c.json({
+    success: true,
+    mode: 'accounts',
+    hasUsers: (await countUsers(c.env.DB)) > 0,
+    emailEnabled: emailEnabled(c.env),
+  });
 });
 
 accountApi.use('/api/auth/*', accountsOnly);
@@ -234,12 +246,76 @@ export function normalizeInviteCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-/** The open invite named by `token` (from the link) or `code` (typed), or null. */
-async function findInvite(c: Context<AppEnv>, body: Record<string, unknown>): Promise<InviteRow | null> {
+/** The open invite or reset named by `token` (from the link) or `code` (typed), or null. */
+async function findInvite(
+  c: Context<AppEnv>,
+  body: Record<string, unknown>,
+  purpose: 'invite' | 'reset' = 'invite'
+): Promise<InviteRow | null> {
   const token = typeof body.token === 'string' ? body.token.trim() : '';
   const code = typeof body.code === 'string' ? normalizeInviteCode(body.code) : '';
   if (!token && code.length !== 8) return null;
-  return findOpenInvite(c.env.DB, await sha256Hex(token || code), 'invite', Date.now());
+  return findOpenInvite(c.env.DB, await sha256Hex(token || code), purpose, Date.now());
+}
+
+/**
+ * Stores a one-time link token and code (replacing any open one for the same email and
+ * purpose). The plain values exist only in the return value.
+ */
+async function createOneTimeLink(
+  c: Context<AppEnv>,
+  fields: { purpose: 'invite' | 'reset'; email: string; role: string; userId: string | null; ttlMs: number }
+): Promise<{ row: InviteRow; url: string; code: string }> {
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const code = newInviteCode();
+  const now = Date.now();
+  const row: InviteRow = {
+    id: crypto.randomUUID(),
+    purpose: fields.purpose,
+    userId: fields.userId,
+    email: fields.email,
+    role: fields.role,
+    tokenHash: await sha256Hex(token),
+    codeHash: await sha256Hex(normalizeInviteCode(code)),
+    createdBy: c.get('principal')?.userId ?? null,
+    createdAt: now,
+    expiresAt: now + fields.ttlMs,
+    usedAt: null,
+  };
+  await insertInvite(c.env.DB, row);
+  // The token rides in the fragment, so it never reaches server or proxy logs.
+  const page = fields.purpose === 'invite' ? 'join' : 'reset';
+  return { row, url: `${new URL(c.req.url).origin}/${page}#${token}`, code };
+}
+
+/**
+ * Sends a reset link to the user's own approved devices (a push that is not archived, so the
+ * link never lands in any inbox) and, when configured, by email.
+ */
+async function deliverReset(env: Env, user: UserRow, url: string, code: string): Promise<void> {
+  const input: MessageInput = {
+    title: 'Reset your biubiubiu password',
+    subtitle: '',
+    body: `Tap to choose a new password, or enter code ${code}. If you didn't ask for this, ignore it.`,
+    markdown: false,
+    url,
+    group: 'account',
+    level: 'timeSensitive',
+    isArchive: false,
+  };
+  await Promise.allSettled([
+    deliverMessage(env, input, { ownerScope: user.id }),
+    sendAccountEmail(env, {
+      to: user.email,
+      subject: 'Reset your biubiubiu password',
+      ...linkEmail({
+        intro: 'Someone asked to reset the password for this biubiubiu account. Open this link within 30 minutes to choose a new one:',
+        url,
+        code,
+        footer: "If you didn't ask for this, ignore this email; your password stays the same.",
+      }),
+    }),
+  ]);
 }
 
 // ---------------------------------------------------------------- bootstrap and sign-in
@@ -329,6 +405,64 @@ accountApi.post('/api/account/invite/redeem', async (c) => {
   return c.json({ success: true, user: session });
 });
 
+// ---------------------------------------------------------------- password reset (public side)
+
+/**
+ * Starts a self-service reset: a 30-minute link and code, pushed to the account's own
+ * devices and emailed when email is set up. Always answers the same way, so it doesn't
+ * reveal whether an account exists; delivery runs after the response.
+ */
+accountApi.post('/api/account/password-reset/request', async (c) => {
+  const body = await jsonBody(c);
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!email) return errorResponse(400, 'email is required');
+  if ((await overAccountLimit(c.env, c.req.raw, email)) || (await overRecoveryLimit(c.env, email))) {
+    return accountLimitResponse();
+  }
+  const user = await getUserByEmail(c.env.DB, email);
+  if (user && !user.banned) {
+    const { url, code } = await createOneTimeLink(c, {
+      purpose: 'reset',
+      email: user.email,
+      role: user.role ?? 'user',
+      userId: user.id,
+      ttlMs: SELF_RESET_TTL_MS,
+    });
+    c.executionCtx.waitUntil(deliverReset(c.env, user, url, code));
+  }
+  return c.json({ success: true });
+});
+
+/** Which account a reset link or code is for, so the reset page can show the email. */
+accountApi.post('/api/account/password-reset/lookup', async (c) => {
+  if (await overAccountLimit(c.env, c.req.raw)) return accountLimitResponse();
+  const reset = await findInvite(c, await jsonBody(c), 'reset');
+  if (!reset) return authFailure(c.env, c.req.raw, 'This reset link is invalid or has expired.');
+  return c.json({ success: true, reset: { email: reset.email, expiresAt: reset.expiresAt } });
+});
+
+/** Sets a new password from a reset link or code, ends every session, and signs this browser in. */
+accountApi.post('/api/account/password-reset', async (c) => {
+  if (await overAccountLimit(c.env, c.req.raw)) return accountLimitResponse();
+  const body = await jsonBody(c);
+  const reset = await findInvite(c, body, 'reset');
+  if (!reset || !reset.userId) return authFailure(c.env, c.req.raw, 'This reset link is invalid or has expired.');
+  const credentials = readCredentials({ ...body, email: reset.email }, { needName: false });
+  if (credentials instanceof Response) return credentials;
+  const user = await getUserById(c.env.DB, reset.userId);
+  if (!user || user.banned) return authFailure(c.env, c.req.raw, 'This reset link is invalid or has expired.');
+  if (!(await claimInvite(c.env.DB, reset.id, Date.now()))) return errorResponse(409, 'This reset link was already used.');
+
+  const auth = await createAuth(c.env, c.req.raw);
+  const ctx = await auth.$context;
+  await ctx.internalAdapter.updatePassword(user.id, await ctx.password.hash(credentials.password));
+  await deleteUserSessions(c.env.DB, user.id);
+
+  const session = await startSession(c, auth, { email: user.email, password: credentials.password }, 'client');
+  if (session instanceof Response) return session;
+  return c.json({ success: true, user: session });
+});
+
 // ---------------------------------------------------------------- users and invites (admin)
 
 accountApi.get('/api/admin/users', requireScope('admin'), async (c) => {
@@ -378,26 +512,48 @@ accountApi.post('/api/admin/invites', requireScope('admin'), async (c) => {
   if (!ROLES.includes(role as Role)) return errorResponse(400, 'role must be "admin" or "user"');
   if (await getUserByEmail(c.env.DB, email)) return errorResponse(409, 'An account with this email already exists.');
 
-  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const code = newInviteCode();
-  const now = Date.now();
-  const row: InviteRow = {
-    id: crypto.randomUUID(),
+  const { row, url, code } = await createOneTimeLink(c, {
     purpose: 'invite',
-    userId: null,
     email,
     role: role as Role,
-    tokenHash: await sha256Hex(token),
-    codeHash: await sha256Hex(normalizeInviteCode(code)),
-    createdBy: c.get('principal').userId ?? null,
-    createdAt: now,
-    expiresAt: now + INVITE_TTL_MS,
-    usedAt: null,
-  };
-  await insertInvite(c.env.DB, row);
-  // The token rides in the fragment, so it never reaches server or proxy logs.
-  const url = `${new URL(c.req.url).origin}/join#${token}`;
-  return c.json({ success: true, invite: publicInvite(row), url, code });
+    userId: null,
+    ttlMs: INVITE_TTL_MS,
+  });
+  const emailed = await sendAccountEmail(c.env, {
+    to: email,
+    subject: "You're invited to biubiubiu",
+    ...linkEmail({
+      intro: "You've been invited to a biubiubiu push server. Open this link within 48 hours to create your account:",
+      url,
+      code,
+      footer: 'On iPhone, add the app to your Home Screen first, then open /join in it and enter the code.',
+    }),
+  });
+  return c.json({ success: true, invite: publicInvite(row), url, code, emailed });
+});
+
+/** An admin-issued password reset: a one-time link and code to hand to the user (and email, if set up). */
+accountApi.post('/api/admin/users/:id/reset', requireScope('admin'), async (c) => {
+  const user = await getUserById(c.env.DB, c.req.param('id'));
+  if (!user) return errorResponse(404, 'User not found');
+  const { url, code, row } = await createOneTimeLink(c, {
+    purpose: 'reset',
+    email: user.email,
+    role: user.role ?? 'user',
+    userId: user.id,
+    ttlMs: ADMIN_RESET_TTL_MS,
+  });
+  const emailed = await sendAccountEmail(c.env, {
+    to: user.email,
+    subject: 'Reset your biubiubiu password',
+    ...linkEmail({
+      intro: 'An administrator started a password reset for your biubiubiu account. Open this link within 24 hours to choose a new password:',
+      url,
+      code,
+      footer: "If you didn't expect this, contact your administrator.",
+    }),
+  });
+  return c.json({ success: true, url, code, expiresAt: row.expiresAt, emailed });
 });
 
 accountApi.delete('/api/admin/invites/:id', requireScope('admin'), async (c) => {

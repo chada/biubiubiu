@@ -24,6 +24,9 @@ notifications.
 - **End-to-end encryption** — AES-CBC payloads decrypted locally on-device;
   the server only ever sees ciphertext.
 - **MCP for AI agents** — native Model Context Protocol support via `POST /mcp` to send and query alerts.
+- **Optional user accounts** — share one server with family or a team: invites, email + password
+  sign-in, each person's own devices and inbox, and personal send tokens (Workers Paid; see
+  [Deployment](doc/deployment.md#user-accounts-workers-paid)).
 - **Reliable delivery** — automatic retries, dead-subscription cleanup,
   subscription self-healing, and per-device delivery logs.
 

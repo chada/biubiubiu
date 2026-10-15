@@ -9,6 +9,7 @@ All examples use `https://push.example.com`; replace it with your own domain.
 - [CORS](#cors)
 - [Bark-compatible endpoints](#bark-compatible-endpoints)
 - [JSON API](#json-api)
+- [User accounts](#user-accounts)
 - [MCP](#mcp)
 - [End-to-end encryption](#end-to-end-encryption)
 
@@ -21,6 +22,8 @@ All examples use `https://push.example.com`; replace it with your own domain.
 | **Admin session** | `bb_admin` cookie set by `POST /api/admin/session` | The admin dashboard (browser only) |
 | **Device key** | Issued per device at subscribe time (shown in the app's Settings and in the admin dashboard) | Sending to that one device (URL path, `/push` with a single `device_key`) |
 | **Device secret** | Issued once to the subscribing browser, stored only as a hash | Re-binding that device to a new push endpoint (`POST /api/subscribe`); the device's own inbox (`/api/me/*`, `Authorization: Device <secret>`) |
+| **Account session** | Accounts mode only: `bb.session_token` cookie from signing in | The app (90 days) or the dashboard (12 hours). See [User accounts](#user-accounts) |
+| **Personal token** | Accounts mode only: created by a member under Settings → Send tokens | `send` only, and only to that member's own devices |
 
 The device key is send-only: it cannot be used to re-register or take over a device.
 
@@ -237,6 +240,85 @@ Response:
   error; the device is simply pending, but the attempt counts as a failed
   authentication (see [Rate limits](#rate-limits)). Re-subscribing keeps the
   current state.
+
+## User accounts
+
+Only with `AUTH_MODE=accounts` (see [Deployment](deployment.md#user-accounts-workers-paid));
+otherwise these routes answer `404`, except `GET /api/account/mode`. Cookie
+requests that change something must be same-origin, as for the admin session.
+Credential checks count against `ACCOUNT_LIMITER`, and failures also count
+against `AUTH_LIMITER`.
+
+**Signing in.** Better Auth serves these under `/api/auth`; no other Better
+Auth routes are exposed (there is no public sign-up):
+
+| Endpoint | Description |
+| --- | --- |
+| `POST /api/auth/sign-in/email` | `{"email", "password"}`: an app session (90 days, refreshed as it is used) |
+| `GET /api/auth/get-session` | The signed-in user and session, or `null` |
+| `POST /api/auth/sign-out` | Ends this session |
+| `POST /api/auth/change-password` | `{"currentPassword", "newPassword", "revokeOtherSessions"}` |
+| `GET /api/auth/list-sessions`, `POST /api/auth/revoke-session(s)`, `POST /api/auth/revoke-other-sessions` | Manage the account's sessions |
+
+**Accounts:**
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/account/mode` | `{"mode": "master"}`, or `{"mode": "accounts", "hasUsers", "emailEnabled"}` |
+| `POST /api/account/bootstrap` | `{"masterKey", "email", "name", "password"}`: creates the first admin while there are no accounts, assigns every existing device to it, and signs in to the dashboard |
+| `POST /api/account/admin-session` | `{"email", "password"}`: a 12-hour dashboard session (admin role only). `DELETE /api/admin/session` signs out |
+| `POST /api/account/invite/lookup` | `{"token"}` or `{"code"}`: the invited `email` and `role` |
+| `POST /api/account/invite/redeem` | `{"token" \| "code", "name", "password"}`: creates the account (the email comes from the invite) and signs in |
+| `POST /api/account/password-reset/request` | `{"email"}`: sends a 30-minute reset link and code to the account's devices (and email, when set up). Always answers `{"success": true}`; also limited by `RECOVERY_LIMITER` |
+| `POST /api/account/password-reset/lookup` | `{"token"}` or `{"code"}`: the account's `email` |
+| `POST /api/account/password-reset` | `{"token" \| "code", "password"}`: sets the password, ends every session, signs this browser in |
+
+Passwords are 10 to 256 characters. Invite and reset links carry their token
+in the URL fragment (`/join#…`, `/reset#…`), so it never reaches server logs.
+Codes look like `XXXX-XXXX`; case, spaces and dashes don't matter.
+
+**The signed-in user's devices and tokens** (any session):
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/account/devices` | The account's devices |
+| `POST /api/account/devices/claim` | With `Authorization: Device <secret>`: links this device to the account (and approves it if it had no owner). A device owned by another account needs `{"transfer": true}`; otherwise `409` with `"reason": "owned_by_other"` |
+| `PATCH /api/account/devices/:id` | `{"name"?, "mutedGroups"?}` |
+| `DELETE /api/account/devices/:id` | Removes the device; it stops receiving until it subscribes again |
+| `GET /api/account/tokens` | The account's personal tokens |
+| `POST /api/account/tokens` | `{"name"}`: a personal token, returned once |
+| `DELETE /api/account/tokens/:id` | Revoke |
+
+**Admin** (scope `admin`: an admin's dashboard session, the master key or an admin token):
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/admin/users` | Accounts (with device counts) and open invites |
+| `PATCH /api/admin/users/:id` | `{"role"?: "admin" \| "user", "banned"?: boolean}`. Disabling ends every session. The last active admin can't be demoted or disabled (`409`) |
+| `DELETE /api/admin/users/:id` | Deletes the account and its personal tokens; its devices lose their owner and wait for approval |
+| `POST /api/admin/invites` | `{"email", "role"?}`: a 48-hour invite `url` and `code`, returned once (`"emailed": true` when it was also emailed) |
+| `DELETE /api/admin/invites/:id` | Revoke an open invite |
+| `POST /api/admin/users/:id/reset` | A 24-hour reset `url` and `code` to hand over (also emailed when set up) |
+
+`GET /api/devices` adds each device's `owner`, and `PATCH /api/devices/:id`
+accepts `{"ownerId": "…" | null}`. `GET /api/admin/tokens` labels personal
+tokens with their `owner`.
+
+**Subscribing and the inbox.** `POST /api/subscribe` from a signed-in browser
+links a new or ownerless device to that account and approves it. It never
+moves a device that another account owns; the response then has
+`"ownedByOther": true`. `GET /api/me` adds
+`"account": {"signedIn", "owner": "you" | "other" | "none", "email"?}`.
+`/api/me/messages*` needs the device's owner signed in: otherwise `401` with
+`"reason": "sign_in_required"`, or `403` with `"reason": "claim_required"`.
+
+**Personal tokens** can only send. Whatever the target (`deviceKeys`,
+`toGroup`, `userId` or none), a send reaches only the owner's approved
+devices. This holds for `/api/send`, `/api/schedule`, Bark `/push` with
+`device_keys` and MCP. Using an `id` to delete or replace history only
+affects messages that went solely to the owner's devices. The token stops
+working while the account is disabled, and scheduled pushes from an inactive
+account fail.
 
 ## MCP
 

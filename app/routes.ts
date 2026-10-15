@@ -25,6 +25,8 @@ export default [
 
   // Accepting an invite (accounts mode): /join#<token>, or a code typed in.
   route("join", "routes/join.tsx"),
+  // Password reset (accounts mode): /reset#<token> from a push or email, or a code typed in.
+  route("reset", "routes/reset.tsx"),
 
   // Old URLs.
   route("messages", "routes/redirects.tsx", { id: "redirect-messages" }),

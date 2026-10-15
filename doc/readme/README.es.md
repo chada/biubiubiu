@@ -17,6 +17,7 @@ Envía notificaciones desde cualquier script, tarea cron, flujo de CI/CD o agent
 - **Envíos programados**: añade mensajes a la cola con `scheduledAt` y deja que el cron, que se ejecuta cada minuto, los entregue.
 - **Cifrado de extremo a extremo**: las cargas AES-CBC se descifran en el dispositivo; el servidor solo almacena texto cifrado.
 - **Soporte nativo para MCP**: los agentes de IA pueden enviar y consultar notificaciones directamente mediante `POST /mcp`.
+- **Cuentas de usuario opcionales**: comparte un servidor con tu familia o equipo: invitaciones, inicio de sesión con correo y contraseña, dispositivos y bandeja propios de cada persona, y tokens de envío personales (requiere Workers Paid; consulta [Despliegue](../deployment.md#user-accounts-workers-paid)).
 - **Entrega fiable y robusta**: reintentos automáticos, limpieza de suscripciones inactivas, autorreparación de suscripciones y registros de entrega detallados por dispositivo.
 
 ## Despliegue con un clic

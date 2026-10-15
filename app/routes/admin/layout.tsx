@@ -40,7 +40,7 @@ function AdminShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useI18n();
-  const { mode } = useAdminAuth();
+  const { mode, account } = useAdminAuth();
   // Users exist only in accounts mode.
   const NAV_ITEMS = ALL_NAV_ITEMS.filter((item) => !("accountsOnly" in item) || mode === "accounts");
 
@@ -105,6 +105,12 @@ function AdminShell() {
       </header>
 
       <main className="min-w-0 flex-1">
+        {/* Accounts mode, signed in with the master key: meant for recovery only. */}
+        {mode === "accounts" && !account && (
+          <div className="border-b border-yellow-500/50 bg-yellow-500/10 px-4 py-2 text-sm text-yellow-800 dark:text-yellow-300">
+            {t("admin.masterKeyBanner")}
+          </div>
+        )}
         <Outlet />
       </main>
     </div>

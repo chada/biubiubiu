@@ -38,6 +38,15 @@
 			"name": "ACCOUNT_LIMITER",
 			"namespace_id": "4103",
 			"simple": { "limit": 10, "period": 60 }
+		},
+		{
+			// Password-reset requests (AUTH_MODE=accounts), keyed by email.
+			"name": "RECOVERY_LIMITER",
+			"namespace_id": "4104",
+			"simple": { "limit": 3, "period": 60 }
 		}
 	]
+	// Optional, accounts mode: email invites and password resets through Cloudflare Email
+	// Service (Workers Paid). Also set EMAIL_FROM to an address on an onboarded domain.
+	// "send_email": [{ "name": "EMAIL" }]
 }
