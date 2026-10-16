@@ -332,8 +332,8 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
     .prepare(
       `INSERT INTO messages (id, notif_id, title, subtitle, body, body_type, url, group_name, icon, image,
          level, badge, copy_text, action, is_archive, encrypted, ciphertext, iv, ttl_seconds, created_at,
-         expires_at, read, choices, deadline_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         expires_at, read, choices, deadline_at, asked_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       row.id,
@@ -359,7 +359,8 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
       row.expires_at,
       row.read,
       row.choices,
-      row.deadline_at
+      row.deadline_at,
+      row.asked_by
     )
     .run();
 }
@@ -975,6 +976,15 @@ export async function getQuestion(db: D1Database, id: string): Promise<QuestionS
     .bind(id)
     .first<QuestionRow>();
   return row ? toQuestion(row) : null;
+}
+
+/** Who asked this question: undefined if there is no such question, null if it predates asked_by. */
+export async function questionAsker(db: D1Database, id: string): Promise<string | null | undefined> {
+  const row = await db
+    .prepare('SELECT asked_by FROM messages WHERE id = ? AND choices IS NOT NULL')
+    .bind(id)
+    .first<{ asked_by: string | null }>();
+  return row ? row.asked_by : undefined;
 }
 
 /**

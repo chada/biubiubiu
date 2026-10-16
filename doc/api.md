@@ -162,7 +162,7 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | --- | --- | --- |
 | `POST /api/send` | `send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
 | `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
-| `GET /api/questions/:id` (`?wait=`) | `send` | A question's `choices`, its first `answer`, `answeredAt` and `answeredBy` (device name), `deadlineAt` and `expired`; `wait` (up to 60 s) holds the request until it is answered or expires |
+| `GET /api/questions/:id` (`?wait=`) | `send` | A question's `choices`, its first `answer`, `answeredAt` and `answeredBy` (device name), `deadlineAt` and `expired`; `wait` (up to 60 s) holds the request until it is answered or expires. Only the token (or account) that asked, or an `admin` token, can read it; anyone else gets 404 |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes, latest `scheduledAt` first, with `nextCursor` for the next page / cancel one |
 | `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them); `pending` tells a device waiting for approval apart from one an admin disabled |
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
@@ -416,7 +416,8 @@ result (`title or body is required`).
 group `questions`, level `timeSensitive`, `deadline_seconds` 3600) and waits up to
 `wait_seconds` (default 120, max 300) for the answer. It returns
 `{question_id, answered, answer, answered_by}`; when nobody has answered yet,
-`get_answer` with the `question_id` keeps waiting. Past its deadline it returns
+`get_answer` with the `question_id` keeps waiting; it only finds questions the
+same token asked. Past its deadline it returns
 `expired: true`, and the agent should take the safe path.
 
 ## End-to-end encryption

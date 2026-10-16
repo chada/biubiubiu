@@ -3,12 +3,14 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import {
   SESSION_TTL_MS,
+  askerKey,
   authFailure,
   authenticate,
   createSessionValue,
   errorResponse,
   hasScope,
   isScope,
+  mayReadAnswer,
   newApiToken,
   overSendLimit,
   recordAuthFailure,
@@ -27,6 +29,7 @@ import { PayloadTooLargeError, assertPayloadFits, deliverMessage, notifyQuestion
 import {
   DEFAULT_GROUP_ID,
   answerQuestion,
+  questionAsker,
   getQuestion,
   waitForAnswer,
   DEVICE_DISABLED,
@@ -145,6 +148,7 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
 
   const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   const input = normalizeMessage(body);
+  if (input.choices) input.askedBy = askerKey(c.get('principal'));
   const target = scopedTarget(normalizeTarget(body), c.get('principal'));
   const scheduledAt = parseTime(body.scheduledAt);
 
@@ -537,8 +541,13 @@ api.post('/api/me/messages/:id/answer', async (c) => {
 /** Longest `wait` a caller may long-poll for an answer. */
 const MAX_QUESTION_WAIT_SECONDS = 60;
 
-// The asker reads the answer with the same send-scoped token. `wait` long-polls up to 60 s.
+// The asker reads the answer with the token that asked. `wait` long-polls up to 60 s.
+// Someone else's question is a 404, so its id can't be probed.
 api.get('/api/questions/:id', requireScope('send'), async (c) => {
+  const askedBy = await questionAsker(c.env.DB, c.req.param('id'));
+  if (askedBy === undefined || !mayReadAnswer(c.get('principal'), askedBy)) {
+    return errorResponse(404, 'Question not found');
+  }
   const wait = Math.min(Math.max(toInt(c.req.query('wait')) ?? 0, 0), MAX_QUESTION_WAIT_SECONDS);
   const question = await waitForAnswer(c.env.DB, c.req.param('id'), wait * 1000);
   if (!question) return errorResponse(404, 'Question not found');

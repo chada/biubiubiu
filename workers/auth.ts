@@ -91,6 +91,22 @@ export function scopedTarget(target: SendTarget, principal: Principal): SendTarg
   return principal.ownerScope ? { ...target, ownerScope: principal.ownerScope } : target;
 }
 
+/**
+ * Who a question belongs to: the API token or account that asked. The master key and
+ * master-key sessions share one key, since they are the same admin.
+ */
+export function askerKey(principal: Principal): string {
+  if (principal.tokenId) return `token:${principal.tokenId}`;
+  if (principal.userId) return `user:${principal.userId}`;
+  return 'master';
+}
+
+/** The asker reads its own answers; an instance admin (not a personal token) reads any. */
+export function mayReadAnswer(principal: Principal, askedBy: string | null): boolean {
+  if (askedBy !== null && askedBy === askerKey(principal)) return true;
+  return hasScope(principal, 'admin') && !principal.ownerScope;
+}
+
 export type AuthResult =
   | { status: 'ok'; principal: Principal }
   | { status: 'missing' }

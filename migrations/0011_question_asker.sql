@@ -1,0 +1,1 @@
+ALTER TABLE `messages` ADD `asked_by` text;

@@ -61,7 +61,8 @@ deploy, drop suspicious rows, pick between two options), ask instead of only
 notifying. Use the `ask_human` MCP tool if it is available: it pushes the
 question with answer buttons and returns the chosen answer. Over HTTP, send
 with `"choices": ["…", "…"]`, then poll
-`GET $BIUBIUBIU_URL/api/questions/<messageId>?wait=60`.
+`GET $BIUBIUBIU_URL/api/questions/<messageId>?wait=60` with the same token
+that sent it.
 
 - Put enough context in the question to decide from a lock screen: the numbers,
   what each choice will do, and a `url` for detail.

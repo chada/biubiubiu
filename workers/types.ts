@@ -105,6 +105,7 @@ export interface MessageRow {
   deadline_at: number | null;
   /** When other devices were told the question is answered or expired. */
   closed_at: number | null;
+  asked_by: string | null;
 }
 
 export interface PushLogRow {
@@ -164,6 +165,8 @@ export interface MessageInput {
   choices?: string[];
   /** Seconds after delivery that a question stays answerable; set whenever `choices` is. */
   answerWithin?: number;
+  /** Set by the server, never from the request: who asked, so only they can read the answer. */
+  askedBy?: string;
 }
 
 /** Who should receive a message. */

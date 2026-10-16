@@ -209,6 +209,8 @@ export const messages = sqliteTable(
     deadlineAt: integer('deadline_at'),
     /** When the other devices were told the question is answered or expired. */
     closedAt: integer('closed_at'),
+    /** Who asked (see askerKey): only they, or an instance admin, may read the answer. */
+    askedBy: text('asked_by'),
   },
   (table) => [
     index('idx_messages_created').on(sql`${table.createdAt} DESC`),

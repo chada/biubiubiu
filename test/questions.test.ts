@@ -58,10 +58,14 @@ async function expire(id: string): Promise<void> {
   await env.DB.prepare("UPDATE messages SET deadline_at = ? WHERE id = ?").bind(Date.now() - 1000, id).run();
 }
 
-async function ask(choices: unknown = ["Ship it", "Hold"], extra: Record<string, unknown> = {}): Promise<string> {
+async function ask(
+  choices: unknown = ["Ship it", "Hold"],
+  extra: Record<string, unknown> = {},
+  headers: Record<string, string> = admin
+): Promise<string> {
   const { status, body } = await jsonCall<{ messageId: string; sent: number }>("/api/send", {
     method: "POST",
-    headers: admin,
+    headers,
     body: JSON.stringify({ title: "Deploy?", body: "v2 is ready", choices, ...extra }),
   });
   expect(status).toBe(200);
@@ -77,10 +81,20 @@ function answer(id: string, secret: string, choice: string) {
   });
 }
 
-function mcpTool(name: string, args: Record<string, unknown>) {
+/** Headers for a new API token with these scopes. */
+async function tokenHeaders(scopes: string[] = ["send"]): Promise<Record<string, string>> {
+  const { body } = await jsonCall<{ token: string }>("/api/admin/tokens", {
+    method: "POST",
+    headers: admin,
+    body: JSON.stringify({ name: "agent", scopes }),
+  });
+  return { Authorization: `Bearer ${body.token}`, "Content-Type": "application/json" };
+}
+
+function mcpTool(name: string, args: Record<string, unknown>, headers: Record<string, string> = admin) {
   return call("/mcp", {
     method: "POST",
-    headers: { ...admin, Accept: "application/json, text/event-stream" },
+    headers: { ...headers, Accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   }).then(async (res) => {
     const body = (await res.json()) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } };
@@ -177,6 +191,33 @@ describe("answering a question", () => {
 
     expect((await call("/api/questions/nope", { headers: admin })).status).toBe(404);
   });
+
+  it("hides the answer from tokens that did not ask", async () => {
+    await subscribe("https://push.example.com/phone", "Phone");
+    const asker = await tokenHeaders();
+    const other = await tokenHeaders();
+    const reader = await tokenHeaders(["send", "read"]);
+    // askedBy in the body is ignored: the server sets it from the credential.
+    const id = await ask(undefined, { askedBy: "token:someone-else" }, asker);
+
+    expect((await call(`/api/questions/${id}`, { headers: asker })).status).toBe(200);
+    expect((await call(`/api/questions/${id}`, { headers: other })).status).toBe(404);
+    expect((await call(`/api/questions/${id}`, { headers: reader })).status).toBe(404);
+    // An instance admin can still read any question.
+    expect((await call(`/api/questions/${id}`, { headers: admin })).status).toBe(200);
+    expect((await call(`/api/questions/${id}`, { headers: await tokenHeaders(["admin"]) })).status).toBe(200);
+  });
+
+  it("keeps a master-key question from send tokens, and old unowned questions admin-only", async () => {
+    await subscribe("https://push.example.com/phone", "Phone");
+    const token = await tokenHeaders();
+    const id = await ask();
+    expect((await call(`/api/questions/${id}`, { headers: token })).status).toBe(404);
+
+    await env.DB.prepare("UPDATE messages SET asked_by = NULL WHERE id = ?").bind(id).run();
+    expect((await call(`/api/questions/${id}`, { headers: token })).status).toBe(404);
+    expect((await call(`/api/questions/${id}`, { headers: admin })).status).toBe(200);
+  });
 });
 
 describe("waitForAnswer", () => {
@@ -209,6 +250,19 @@ describe("ask_human MCP tool", () => {
     await answer(id, phone, "Drop");
     const got = await mcpTool("get_answer", { question_id: id, wait_seconds: 0 });
     expect(got.data).toMatchObject({ answered: true, answer: "Drop", answered_by: "Phone" });
+  });
+
+  it("answers get_answer only for the token that asked", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const asker = await tokenHeaders();
+    const asked = await mcpTool("ask_human", { question: "Deploy?", wait_seconds: 0 }, asker);
+    const id = asked.data.question_id as string;
+    await answer(id, phone, "Approve");
+
+    const stranger = await mcpTool("get_answer", { question_id: id, wait_seconds: 0 }, await tokenHeaders());
+    expect(stranger).toMatchObject({ isError: true, data: { error: "question not found" } });
+    const mine = await mcpTool("get_answer", { question_id: id, wait_seconds: 0 }, asker);
+    expect(mine.data).toMatchObject({ answered: true, answer: "Approve" });
   });
 
   it("defaults to Approve / Deny and fails when no device is reached", async () => {

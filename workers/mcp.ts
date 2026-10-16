@@ -2,11 +2,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import {
+  askerKey,
   authFailure,
   authenticateBearer,
   errorResponse,
   getCredential,
   hasScope,
+  mayReadAnswer,
   overSendLimit,
   scopedTarget,
   type Principal,
@@ -27,6 +29,7 @@ import {
   listDevices,
   listMessages,
   listScheduled,
+  questionAsker,
   waitForAnswer,
   type QuestionState,
 } from './store';
@@ -194,6 +197,7 @@ function createServer(env: Env, principal: Principal): McpServer {
         choices: args.choices ?? DEFAULT_CHOICES,
         answerWithin: args.deadline_seconds ?? DEFAULT_DEADLINE_SECONDS,
       });
+      input.askedBy = askerKey(principal);
       let messageId: string | null;
       try {
         const result = await deliverMessage(env, input, scopedTarget(buildTarget(args), principal));
@@ -227,6 +231,10 @@ function createServer(env: Env, principal: Principal): McpServer {
     async (args) => {
       const blocked = denied('send');
       if (blocked) return blocked;
+      const askedBy = await questionAsker(env.DB, args.question_id);
+      if (askedBy === undefined || !mayReadAnswer(principal, askedBy)) {
+        return textResult({ error: 'question not found' }, true);
+      }
       const question = await waitForAnswer(env.DB, args.question_id, waitMs(args.wait_seconds));
       if (!question) return textResult({ error: 'question not found' }, true);
       return questionResult(question);

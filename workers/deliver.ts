@@ -326,6 +326,7 @@ export async function deliverMessage(
       // Counted from delivery, so a scheduled question gets its full window.
       deadline_at: input.choices ? now + normalizeAnswerWithin(input.answerWithin) * 1000 : null,
       closed_at: null,
+      asked_by: input.choices ? input.askedBy ?? null : null,
     });
   }
 
