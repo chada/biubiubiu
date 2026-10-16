@@ -35,6 +35,54 @@ export function normalizeTextAnswer(value: unknown): string {
   return Array.from(value.trim()).slice(0, MAX_TEXT_ANSWER_LENGTH).join('').trim();
 }
 
+/** True for `requirePasskey: true` (or "true"/"1"): every answer needs a passkey. */
+function requiresAll(value: unknown): boolean {
+  return value === true || value === 1 || (typeof value === 'string' && /^(true|1)$/i.test(value.trim()));
+}
+
+function isUnset(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    value === false ||
+    value === 0 ||
+    (typeof value === 'string' && /^(false|0|)$/i.test(value.trim()))
+  );
+}
+
+/** Names from a JSON array or a comma-separated string, trimmed, blanks dropped. */
+function nameList(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : String(value).split(',');
+  return raw.map((v) => String(v).trim()).filter(Boolean);
+}
+
+/**
+ * Which answers need a passkey. `true` means every answer; a list names the choices that do,
+ * and a typed reply always does. Names that aren't choices are dropped here and rejected by
+ * `passkeyRequirementError`, so a send never goes out less protected than it asked for.
+ */
+function normalizePasskey(
+  value: unknown,
+  choices: string[] | undefined,
+  allowText: boolean
+): Pick<MessageInput, 'passkeyChoices' | 'passkeyText'> {
+  if (isUnset(value) || !choices) return {};
+  const passkeyChoices = requiresAll(value) ? [...choices] : choices.filter((c) => nameList(value).includes(c));
+  return { passkeyChoices, passkeyText: allowText || undefined };
+}
+
+/** Why a `requirePasskey` value can't be honoured; null when it is fine (or absent). */
+export function passkeyRequirementError(value: unknown, input: MessageInput): string | null {
+  if (isUnset(value)) return null;
+  if (!input.choices) return 'requirePasskey needs a question: set choices or allowText';
+  if (requiresAll(value)) return null;
+  const names = nameList(value);
+  if (names.length === 0) return 'requirePasskey must be true or a list of choices';
+  const unknown = names.filter((n) => !input.choices!.includes(n));
+  if (unknown.length) return `requirePasskey names choices that don't exist: ${unknown.join(', ')}`;
+  return null;
+}
+
 /**
  * Normalizes message params from any transport (JSON API, Bark params, MCP arguments).
  * Values may be JSON booleans/numbers or Bark-style strings.
@@ -78,6 +126,7 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
     choices,
     answerWithin: choices ? normalizeAnswerWithin(params.answerWithin) : undefined,
     allowText: allowText || undefined,
+    ...normalizePasskey(params.requirePasskey, choices, allowText),
   };
 }
 

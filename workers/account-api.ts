@@ -58,6 +58,14 @@ import {
 } from './store';
 import { deliverMessage } from './deliver';
 import { emailEnabled, linkEmail, sendAccountEmail } from './mailer';
+import {
+  FRESH_SESSION_MS,
+  deleteCredential,
+  listCredentials,
+  publicCredential,
+  registrationOptions,
+  verifyRegistration,
+} from './passkeys';
 import type { ApiTokenRow, DeviceRow, Env, MessageInput } from './types';
 import { b64url, credentialsEqual, groupFields, parseJsonArray, sha256Hex } from './util';
 
@@ -598,6 +606,8 @@ accountApi.use('/api/account/devices', requireUser);
 accountApi.use('/api/account/devices/*', requireUser);
 accountApi.use('/api/account/tokens', requireUser);
 accountApi.use('/api/account/tokens/*', requireUser);
+accountApi.use('/api/account/passkeys', requireUser);
+accountApi.use('/api/account/passkeys/*', requireUser);
 
 /** What an owner sees about their devices: no endpoint, keys or secret hash. */
 function ownDevice(device: DeviceRow, groups: string[]) {
@@ -720,6 +730,39 @@ accountApi.post('/api/account/tokens', async (c) => {
 accountApi.delete('/api/account/tokens/:id', async (c) => {
   const changed = await revokeApiToken(c.env.DB, c.req.param('id'), c.get('user').userId);
   if (changed === 0) return errorResponse(404, 'Token not found or already revoked');
+  return c.json({ success: true });
+});
+
+// ---------------------------------------------------------------- passkeys
+
+accountApi.get('/api/account/passkeys', async (c) => {
+  const rows = await listCredentials(c.env.DB, c.get('user').userId);
+  return c.json({ success: true, passkeys: rows.map(publicCredential) });
+});
+
+// Enrolling needs a fresh sign-in, so a borrowed phone that is still signed in can't add a passkey.
+accountApi.post('/api/account/passkeys/register/options', async (c) => {
+  const user = c.get('user');
+  if (Date.now() - user.createdAt > FRESH_SESSION_MS) {
+    return gateResponse(403, 'reauth_required', 'Sign in again to enroll a passkey.');
+  }
+  return c.json({ success: true, options: await registrationOptions(c.env, c.req.raw, user.userId, user.email) });
+});
+
+accountApi.post('/api/account/passkeys/register', async (c) => {
+  const user = c.get('user');
+  if (Date.now() - user.createdAt > FRESH_SESSION_MS) {
+    return gateResponse(403, 'reauth_required', 'Sign in again to enroll a passkey.');
+  }
+  const verified = await verifyRegistration(c.env, c.req.raw, user.userId, await c.req.json().catch(() => null));
+  if ('error' in verified) return errorResponse(400, verified.error);
+  return c.json({ success: true, passkey: publicCredential(verified.credential) });
+});
+
+accountApi.delete('/api/account/passkeys/:id', async (c) => {
+  if (!(await deleteCredential(c.env.DB, c.req.param('id'), c.get('user').userId))) {
+    return errorResponse(404, 'Passkey not found');
+  }
   return c.json({ success: true });
 });
 

@@ -81,9 +81,17 @@ import {
   updateDeviceFields,
   upsertDevice,
 } from './store';
-import { EMPTY_MESSAGE_ERROR, isEmptyMessage, normalizeMessage, normalizeTarget, normalizeTextAnswer } from './message';
+import {
+  EMPTY_MESSAGE_ERROR,
+  isEmptyMessage,
+  normalizeMessage,
+  normalizeTarget,
+  normalizeTextAnswer,
+  passkeyRequirementError,
+} from './message';
 import { decodeCursor } from './pagination';
-import type { ApiTokenRow, DeviceRow, Scope } from './types';
+import type { ApiTokenRow, DeviceRow, MessageRow, Scope } from './types';
+import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import {
   credentialsEqual,
   endpointHashId,
@@ -98,12 +106,21 @@ import {
 } from './util';
 import { VapidKeyError, getVapidKeys } from './vapid';
 import { answerPause, wakeAnswerWaiters } from './waiter';
+import {
+  PasskeyNotEnrolledError,
+  answerNeedsPasskey,
+  answerOptions,
+  deviceOwner,
+  passkeyAdminApi,
+  verifyAnswer,
+} from './passkeys';
 
 export const api = new Hono<AppEnv>();
 api.onError((err) => {
   // Misconfigured VAPID keys surface as a readable error instead of a bare 500.
   if (err instanceof VapidKeyError) return errorResponse(500, err.message);
   if (err instanceof PayloadTooLargeError) return errorResponse(413, err.message);
+  if (err instanceof PasskeyNotEnrolledError) return gateResponse(409, 'passkey_not_enrolled', err.message);
   if (err instanceof HTTPException) return err.getResponse();
   console.error(err);
   return errorResponse(500, 'Internal Server Error');
@@ -154,6 +171,8 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
   const scheduledAt = parseTime(body.scheduledAt);
 
   if (isEmptyMessage(input)) return errorResponse(400, EMPTY_MESSAGE_ERROR);
+  const passkeyError = passkeyRequirementError(body.requirePasskey, input);
+  if (passkeyError) return errorResponse(400, passkeyError);
   if (requireSchedule && !scheduledAt) return errorResponse(400, 'scheduledAt is required');
 
   // /api/send queues only future times; /api/schedule queues any time (a past one runs on the next cron).
@@ -299,6 +318,7 @@ api.post('/api/subscribe', async (c) => {
 // ---------------------------------------------------------------- user accounts
 
 api.route('/', accountApi);
+api.route('/', passkeyAdminApi);
 
 // ---------------------------------------------------------------- authentication
 
@@ -514,28 +534,70 @@ api.delete('/api/me/messages/:id', async (c) => {
   return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
 });
 
-// Answers a question message with one of its `choice`s, or with `text` when it allows a typed
-// answer. The first answer from any device wins.
-api.post('/api/me/messages/:id/answer', async (c) => {
+type AnswerBody = { choice?: unknown; text?: unknown; assertion?: AuthenticationResponseJSON };
+
+/**
+ * The question this device was sent and the answer in `body`: one of its `choice`s, or `text`
+ * when it allows a typed answer. A Response when either is invalid.
+ */
+async function questionAndAnswer(
+  c: Context<AppEnv>
+): Promise<Response | { message: MessageRow; answer: string; typed: boolean; body: AnswerBody | null }> {
   const device = c.get('device');
-  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id') ?? '');
   if (!message) return errorResponse(404, 'Message not found');
   if (message.choices === null) return errorResponse(400, 'This message is not a question');
   const choices = parseJsonArray(message.choices);
-  const body = await c.req.json<{ choice?: unknown; text?: unknown }>().catch(() => null);
-  let choice: string;
+  const body = await c.req.json<AnswerBody>().catch(() => null);
   if (body?.text !== undefined) {
     if (!message.allow_text) return errorResponse(400, 'This question takes one of its choices, not text');
-    choice = normalizeTextAnswer(body.text);
-    if (!choice) return errorResponse(400, 'text must not be empty');
-  } else {
-    choice = typeof body?.choice === 'string' ? body.choice : '';
-    if (!choices.includes(choice)) {
-      return errorResponse(400, choices.length ? `choice must be one of: ${choices.join(', ')}` : 'text is required');
+    const text = normalizeTextAnswer(body.text);
+    if (!text) return errorResponse(400, 'text must not be empty');
+    return { message, answer: text, typed: true, body };
+  }
+  const choice = typeof body?.choice === 'string' ? body.choice : '';
+  if (!choices.includes(choice)) {
+    return errorResponse(400, choices.length ? `choice must be one of: ${choices.join(', ')}` : 'text is required');
+  }
+  return { message, answer: choice, typed: false, body };
+}
+
+// Step one of a passkey-protected answer: a one-time challenge for exactly this question and
+// answer, signed with the device owner's passkey and sent back with the answer.
+api.post('/api/me/messages/:id/answer/challenge', async (c) => {
+  const parsed = await questionAndAnswer(c);
+  if (parsed instanceof Response) return parsed;
+  const { message, answer, typed } = parsed;
+  if (!answerNeedsPasskey(message, answer, typed)) {
+    return errorResponse(400, "This answer doesn't need a passkey");
+  }
+  const owner = deviceOwner(c.env, c.get('device'));
+  const options = owner ? await answerOptions(c.env, c.req.raw, owner, message.id, answer) : null;
+  if (!options) return gateResponse(409, 'passkey_not_enrolled', 'Enroll a passkey to give this answer.');
+  return c.json({ success: true, options });
+});
+
+// Answers a question message. The first answer from any device wins. An answer the asker
+// marked as high-risk counts only with an `assertion` for a challenge from the route above.
+api.post('/api/me/messages/:id/answer', async (c) => {
+  const device = c.get('device');
+  const parsed = await questionAndAnswer(c);
+  if (parsed instanceof Response) return parsed;
+  const { message, answer: choice, typed, body } = parsed;
+  let verified = false;
+  if (answerNeedsPasskey(message, choice, typed)) {
+    const owner = deviceOwner(c.env, device);
+    verified =
+      owner !== null &&
+      typeof body?.assertion === 'object' &&
+      body.assertion !== null &&
+      (await verifyAnswer(c.env, c.req.raw, owner, message.id, choice, body.assertion));
+    if (!verified) {
+      return gateResponse(403, 'passkey_required', 'Confirm this answer with your passkey.');
     }
   }
 
-  const recorded = await answerQuestion(c.env.DB, message.id, choice, device.name);
+  const recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified);
   await markDeviceMessageRead(c.env.DB, device.id, message.id);
   const question = await getQuestion(c.env.DB, message.id);
   if (!recorded) {

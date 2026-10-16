@@ -21,6 +21,7 @@ import {
   urgencyForLevel,
   utf8Length,
 } from './util';
+import { PasskeyNotEnrolledError, anyOwnerEnrolled, deviceOwner } from './passkeys';
 import { getVapidKeys, type VapidPrivateJwk } from './vapid';
 
 export interface DeliverOptions {
@@ -93,6 +94,12 @@ export function assertPayloadFits(input: MessageInput): void {
   buildPayload(input, input.isArchive ? '00000000-0000-0000-0000-000000000000' : undefined);
 }
 
+function addPasskeyFields(payload: PushPayload, input: MessageInput): void {
+  if (!input.passkeyChoices) return;
+  payload.passkeyChoices = input.passkeyChoices;
+  if (input.passkeyText) payload.passkeyText = true;
+}
+
 export function buildPayload(input: MessageInput, messageId?: string): PushPayload {
   if (input.ciphertext) {
     const payload: PushPayload = { title: '', body: '', ciphertext: input.ciphertext, iv: input.iv ?? '' };
@@ -100,6 +107,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
     if (messageId) payload.messageId = messageId;
     if (input.choices) payload.choices = input.choices;
     if (input.allowText) payload.allowText = true;
+    addPasskeyFields(payload, input);
     const bytes = payloadBytes(payload);
     if (bytes > PAYLOAD_BUDGET_BYTES) {
       throw new PayloadTooLargeError(
@@ -125,6 +133,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
   if (messageId) payload.messageId = messageId;
   if (input.choices) payload.choices = input.choices;
   if (input.allowText) payload.allowText = true;
+  addPasskeyFields(payload, input);
 
   if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) return payload;
   delete payload.copy;
@@ -293,6 +302,11 @@ export async function deliverMessage(
 
   const devices = await listDevicesForTarget(env.DB, target);
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
+  // A high-risk question nobody could confirm would sit unanswerable until its deadline.
+  if (input.passkeyChoices && devices.length > 0) {
+    const owners = devices.map((d) => deviceOwner(env, d)).filter((o): o is string => o !== null);
+    if (!(await anyOwnerEnrolled(env.DB, owners))) throw new PasskeyNotEnrolledError();
+  }
 
   const now = Date.now();
   if (messageId) {
@@ -332,6 +346,9 @@ export async function deliverMessage(
       closed_at: null,
       asked_by: input.choices ? input.askedBy ?? null : null,
       allow_text: input.choices && input.allowText ? 1 : 0,
+      passkey_choices: input.choices && input.passkeyChoices ? JSON.stringify(input.passkeyChoices) : null,
+      passkey_text: input.choices && input.passkeyText ? 1 : 0,
+      answer_verified: 0,
     });
   }
 

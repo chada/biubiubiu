@@ -89,6 +89,9 @@ function questionResult(question: QuestionState) {
       answer: question.answer,
       // Typed answers are free text; buttons give exactly one of `choices`.
       typed: !question.choices.includes(question.answer ?? ''),
+      // Confirmed with the owner's passkey (only answers the asker marked high-risk need it).
+      verified: question.verified,
+      verified_at: question.verified ? iso(question.answeredAt) : null,
       answered_by: question.answeredBy,
       answered_at: iso(question.answeredAt),
     });

@@ -213,6 +213,12 @@ export const messages = sqliteTable(
     askedBy: text('asked_by'),
     /** 1 when the question also takes a typed answer. */
     allowText: integer('allow_text').notNull().default(0),
+    /** JSON array of the choices that count only with a passkey (null: none). */
+    passkeyChoices: text('passkey_choices'),
+    /** 1 when a typed answer needs a passkey. */
+    passkeyText: integer('passkey_text').notNull().default(0),
+    /** 1 when the recorded answer was confirmed with a passkey. */
+    answerVerified: integer('answer_verified').notNull().default(0),
   },
   (table) => [
     index('idx_messages_created').on(sql`${table.createdAt} DESC`),
@@ -280,3 +286,38 @@ export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 });
+
+/** WebAuthn credentials. `owner` is a users.id (accounts mode) or 'master' (the operator). */
+export const webauthnCredentials = sqliteTable(
+  'webauthn_credentials',
+  {
+    /** Credential id, base64url. */
+    id: text('id').primaryKey(),
+    owner: text('owner').notNull(),
+    /** COSE public key, base64url. */
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    /** JSON array of transports reported at registration. */
+    transports: text('transports'),
+    name: text('name').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+  },
+  (table) => [index('idx_webauthn_credentials_owner').on(table.owner)]
+);
+
+/** One-time WebAuthn challenges: enrolling a passkey, or confirming one answer to one question. */
+export const webauthnChallenges = sqliteTable(
+  'webauthn_challenges',
+  {
+    challenge: text('challenge').primaryKey(),
+    owner: text('owner').notNull(),
+    /** 'register' | 'answer' */
+    purpose: text('purpose').notNull(),
+    messageId: text('message_id'),
+    /** sha256 of the exact answer text, for 'answer'. */
+    answerHash: text('answer_hash'),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [index('idx_webauthn_challenges_expires').on(table.expiresAt)]
+);

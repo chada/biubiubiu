@@ -27,6 +27,8 @@ export interface Principal {
   ownerScope?: string;
   /** sha256 of the credential: the SEND_LIMITER key, never the credential itself. */
   rateKey: string;
+  /** Sessions only: when the admin signed in, for actions that need a fresh sign-in. */
+  sessionStartedAt?: number;
 }
 
 export type AppEnv = {
@@ -135,7 +137,15 @@ export async function authenticate(
   if (!(await verifySessionValue(cookie, env.MASTER_KEY))) return { status: 'invalid' };
   // The cookie rides along automatically, so unsafe requests must prove they are same-origin.
   if (!isSafeMethod(request.method) && !isSameOrigin(request)) return { status: 'csrf' };
-  return { status: 'ok', principal: { kind: 'session', scopes: ['admin'], rateKey: await sha256Hex(cookie) } };
+  return {
+    status: 'ok',
+    principal: {
+      kind: 'session',
+      scopes: ['admin'],
+      rateKey: await sha256Hex(cookie),
+      sessionStartedAt: Number(cookie.slice(0, cookie.indexOf('.'))) - SESSION_TTL_MS,
+    },
+  };
 }
 
 /**
@@ -151,7 +161,13 @@ async function authenticateUserSession(request: Request, env: Env): Promise<Auth
   if (Date.now() - session.createdAt > ADMIN_SESSION_TTL_MS) return { status: 'invalid' };
   return {
     status: 'ok',
-    principal: { kind: 'user', scopes: ['admin'], userId: session.userId, rateKey: await sha256Hex(session.sessionId) },
+    principal: {
+      kind: 'user',
+      scopes: ['admin'],
+      userId: session.userId,
+      rateKey: await sha256Hex(session.sessionId),
+      sessionStartedAt: session.createdAt,
+    },
   };
 }
 

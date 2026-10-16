@@ -1,6 +1,6 @@
 import { authenticateBearer, getCredential, hasScope, overSendLimit, recordAuthFailure, scopedTarget } from './auth';
 import { deliverMessage } from './deliver';
-import { isEmptyMessage, normalizeMessage } from './message';
+import { isEmptyMessage, normalizeMessage, passkeyRequirementError } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
 import { getDeviceByKey } from './store';
 
@@ -175,6 +175,8 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
     if (await overSendLimit(env, rateKey)) return RATE_LIMITED();
 
     const input = barkMessage(params, path);
+    const passkeyError = passkeyRequirementError(params.requirePasskey, input);
+    if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
     const result = await deliverMessage(env, input, target);
     return barkEnvelope(200, 'success', result);
   }
@@ -186,6 +188,8 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
   if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
 
   const input = barkMessage(params, path);
+  const passkeyError = passkeyRequirementError(params.requirePasskey, input);
+  if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
   const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });
   return barkEnvelope(200, 'success', result);
 }

@@ -112,6 +112,12 @@ export interface MessageRow {
   asked_by: string | null;
   /** 1 when the question also takes a typed answer. */
   allow_text: number;
+  /** JSON array of choices that count only with a passkey; null when none do. */
+  passkey_choices: string | null;
+  /** 1 when a typed answer needs a passkey. */
+  passkey_text: number;
+  /** 1 when the answer was confirmed with a passkey. */
+  answer_verified: number;
 }
 
 export interface PushLogRow {
@@ -173,6 +179,10 @@ export interface MessageInput {
   answerWithin?: number;
   /** The question also takes a typed answer; `choices` may then be empty. */
   allowText?: boolean;
+  /** Set on a high-risk question: the choices that count only with a passkey (may be empty). */
+  passkeyChoices?: string[];
+  /** A typed answer to this question counts only with a passkey. */
+  passkeyText?: boolean;
   /** Set by the server, never from the request: who asked, so only they can read the answer. */
   askedBy?: string;
 }
@@ -219,6 +229,10 @@ export interface PushPayload {
   choices?: string[];
   /** The question also takes a typed answer: the SW adds a Reply button that opens the app. */
   allowText?: boolean;
+  /** Choices that need a passkey: the SW shows them in the app, not as notification buttons. */
+  passkeyChoices?: string[];
+  /** A typed answer needs a passkey. */
+  passkeyText?: boolean;
   /** `question-closed`: the answer, or absent when the question expired unanswered. */
   answer?: string;
   /** `question-closed`: the device that answered. */

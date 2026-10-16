@@ -2,6 +2,7 @@ import { isAccountsMode } from './accounts';
 import { cleanupAccounts } from './account-store';
 import { isActiveUser } from './auth';
 import { deliverMessage, notifyQuestionClosed, type DeliverOptions } from './deliver';
+import { deleteExpiredChallenges } from './passkeys';
 import {
   claimExpiredQuestions,
   claimScheduled,
@@ -105,5 +106,6 @@ export async function runCleanup(env: Env): Promise<{ messages: number; logs: nu
     scheduled = await pruneScheduled(env.DB, before);
   }
   if (isAccountsMode(env)) await cleanupAccounts(env.DB, Date.now());
+  await deleteExpiredChallenges(env.DB);
   return { messages, logs, scheduled };
 }

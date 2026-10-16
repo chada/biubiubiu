@@ -85,6 +85,9 @@ beforeEach(async () => {
  * Every /api route and who may call it. A new route must be added here, or the walk fails.
  * "accounts" routes answer 404 in master mode; accounts.test.ts walks them in accounts mode.
  */
+/** Admin routes an API token may not use, even with the admin scope. */
+const SESSION_ONLY = new Set(["POST /api/admin/passkeys/register/options", "POST /api/admin/passkeys/register"]);
+
 const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/account/mode": "public",
   "POST /api/account/bootstrap": "accounts",
@@ -103,6 +106,10 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/account/tokens": "accounts",
   "POST /api/account/tokens": "accounts",
   "DELETE /api/account/tokens/:id": "accounts",
+  "GET /api/account/passkeys": "accounts",
+  "POST /api/account/passkeys/register/options": "accounts",
+  "POST /api/account/passkeys/register": "accounts",
+  "DELETE /api/account/passkeys/:id": "accounts",
   "POST /api/account/password-reset/request": "accounts",
   "POST /api/account/password-reset/lookup": "accounts",
   "POST /api/account/password-reset": "accounts",
@@ -115,6 +122,10 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/admin/tokens": "admin",
   "POST /api/admin/tokens": "admin",
   "DELETE /api/admin/tokens/:id": "admin",
+  "GET /api/admin/passkeys": "admin",
+  "POST /api/admin/passkeys/register/options": "admin",
+  "POST /api/admin/passkeys/register": "admin",
+  "DELETE /api/admin/passkeys/:id": "admin",
   "GET /api/me": "device",
   "PATCH /api/me": "device",
   "GET /api/me/messages": "device",
@@ -123,6 +134,7 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "POST /api/me/messages/:id/read": "device",
   "DELETE /api/me/messages/:id": "device",
   "POST /api/me/messages/:id/answer": "device",
+  "POST /api/me/messages/:id/answer/challenge": "device",
   "GET /api/questions/:id": "send",
   "GET /api/admin/stats": "read",
   "POST /api/send": "send",
@@ -196,7 +208,9 @@ describe("route access", () => {
 
       for (const scopes of [[access], ["admin"]] as Scope[][]) {
         const allowed = await call(path, { method, headers: bearer(await tokenFor(scopes)), body });
-        expect([401, 403], `${route} with ${scopes}`).not.toContain(allowed.status);
+        // Enrolling a passkey needs a person at the dashboard (or the master key), never a token.
+        if (SESSION_ONLY.has(route)) expect(allowed.status, `${route} with ${scopes}`).toBe(403);
+        else expect([401, 403], `${route} with ${scopes}`).not.toContain(allowed.status);
       }
       const master = await call(path, { method, headers: bearer(MASTER_KEY), body });
       expect([401, 403], `${route} with master key`).not.toContain(master.status);

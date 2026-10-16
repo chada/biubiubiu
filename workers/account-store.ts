@@ -67,6 +67,8 @@ export async function deleteUser(d1: D1Database, userId: string): Promise<void> 
   await d1.batch([
     d1.prepare('UPDATE devices SET disabled = ?, owner_id = NULL WHERE owner_id = ?').bind(DEVICE_PENDING, userId),
     d1.prepare('DELETE FROM users WHERE id = ?').bind(userId),
+    // Passkeys belong to the user (owner = users.id); there is no foreign key, since 'master' owns some.
+    d1.prepare('DELETE FROM webauthn_credentials WHERE owner = ?').bind(userId),
   ]);
 }
 

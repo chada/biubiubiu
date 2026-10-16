@@ -3,6 +3,7 @@ import { api } from './api';
 import { barkEnvelope, handleBarkRequest } from './bark';
 import { PayloadTooLargeError } from './deliver';
 import { handleMcpRequest } from './mcp';
+import { PasskeyNotEnrolledError } from './passkeys';
 import { closeExpiredQuestions, runCleanup, runDueScheduled } from './scheduled';
 import type { Env } from './types';
 import { VapidKeyError } from './vapid';
@@ -30,6 +31,7 @@ export default {
     } catch (err) {
       if (err instanceof VapidKeyError) return barkEnvelope(500, err.message, undefined, 500);
       if (err instanceof PayloadTooLargeError) return barkEnvelope(413, err.message, undefined, 413);
+      if (err instanceof PasskeyNotEnrolledError) return barkEnvelope(409, err.message, undefined, 409);
       throw err;
     }
     if (barkResponse) return barkResponse;
