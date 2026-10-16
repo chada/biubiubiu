@@ -15,3 +15,4 @@
 
 # Personal deployment settings (see wrangler.jsonc)
 wrangler.local.jsonc
+wrangler.*.local.jsonc

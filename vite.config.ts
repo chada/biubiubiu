@@ -5,15 +5,17 @@ import { existsSync } from "fs";
 import path from "path";
 import { defineConfig } from "vite";
 
-// A gitignored wrangler.local.jsonc (your own name, domain, database_id) wins over the
-// generic wrangler.jsonc; the build output, and so `wrangler deploy`, follow it.
+// An explicit deployment config wins over the personal and generic defaults.
+// The build output, and so `wrangler deploy`, follow the same selection.
 const localConfig = path.resolve(__dirname, "wrangler.local.jsonc");
 
 export default defineConfig({
   plugins: [
     cloudflare({
       viteEnvironment: { name: "ssr" },
-      configPath: existsSync(localConfig) ? localConfig : undefined,
+      configPath: process.env.BIUBIUBIU_CONFIG
+        ? path.resolve(__dirname, process.env.BIUBIUBIU_CONFIG)
+        : existsSync(localConfig) ? localConfig : undefined,
     }),
     tailwindcss(),
     reactRouter(),

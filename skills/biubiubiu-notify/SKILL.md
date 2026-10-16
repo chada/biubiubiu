@@ -17,8 +17,8 @@ Use the first option that is available:
    available, use it. It takes the same fields as below, with snake_case
    targets (`device_keys`, `to_group`).
 2. **HTTP.** Otherwise read the server and credential from the environment:
-   - `BIUBIU_URL`: the server's origin, e.g. `https://push.example.com`
-   - `BIUBIU_TOKEN`: an API token with the `send` scope (or a personal send token)
+   - `BIUBIUBIU_URL`: the server's origin, e.g. `https://push.example.com`
+   - `BIUBIUBIU_TOKEN`: an API token with the `send` scope (or a personal send token)
 
    If they are not set (an agent started from a desktop app often does not
    see shell exports), load them from the config file first:
@@ -33,7 +33,7 @@ Use the first option that is available:
 If neither is configured, tell the user once how to set it up (see
 `doc/agents.md` in the biubiubiu repository) and carry on without notifying.
 Never ask the user to paste a token into the chat, and never print, log or
-commit `BIUBIU_TOKEN` or a master key.
+commit `BIUBIUBIU_TOKEN` or a master key.
 
 ## When to notify
 
@@ -61,7 +61,7 @@ deploy, drop suspicious rows, pick between two options), ask instead of only
 notifying. Use the `ask_human` MCP tool if it is available: it pushes the
 question with answer buttons and returns the chosen answer. Over HTTP, send
 with `"choices": ["…", "…"]`, then poll
-`GET $BIUBIU_URL/api/questions/<messageId>?wait=60`.
+`GET $BIUBIUBIU_URL/api/questions/<messageId>?wait=60`.
 
 - Put enough context in the question to decide from a lock screen: the numbers,
   what each choice will do, and a `url` for detail.
@@ -101,8 +101,8 @@ jq -n \
   --arg group "my-app" \
   --arg id "my-app-tests" \
   '{title: $title, body: $body, group: $group, id: $id}' |
-curl -sS --max-time 10 -X POST "$BIUBIU_URL/api/send" \
-  -H "Authorization: Bearer $BIUBIU_TOKEN" \
+curl -sS --max-time 10 -X POST "$BIUBIUBIU_URL/api/send" \
+  -H "Authorization: Bearer $BIUBIUBIU_TOKEN" \
   -H "Content-Type: application/json" \
   --data-binary @-
 ```
@@ -110,7 +110,7 @@ curl -sS --max-time 10 -X POST "$BIUBIU_URL/api/send" \
 Without `jq`, the quick form works for plain text (URL-encode each part):
 
 ```bash
-curl -sS --max-time 10 "$BIUBIU_URL/<deviceKey>/Tests%20passed/All%20green"
+curl -sS --max-time 10 "$BIUBIUBIU_URL/<deviceKey>/Tests%20passed/All%20green"
 ```
 
 Only use a device key the user gave you; it targets that single device.

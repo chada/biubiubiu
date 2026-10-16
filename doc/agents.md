@@ -23,8 +23,8 @@ Save it in `~/.config/biubiubiu/env`, readable only by you:
 ```bash
 mkdir -p ~/.config/biubiubiu
 cat > ~/.config/biubiubiu/env <<'EOF'
-export BIUBIU_URL="https://push.example.com"
-export BIUBIU_TOKEN="bb_…"
+export BIUBIUBIU_URL="https://push.example.com"
+export BIUBIUBIU_TOKEN="bb_…"
 EOF
 chmod 600 ~/.config/biubiubiu/env
 ```
@@ -36,6 +36,14 @@ so it would never see them, and notifications would silently not be sent.
 Variables already set in the environment still work; the file is loaded on top
 of them.
 
+Earlier versions of this guide named the variables `BIUBIU_URL` and
+`BIUBIU_TOKEN`. If your env file or hook script still uses those names, rename
+them:
+
+```bash
+perl -pi.bak -e 's/\bBIUBIU_/BIUBIUBIU_/g' ~/.config/biubiubiu/env ~/.claude/hooks/biubiubiu.sh
+```
+
 ## MCP server
 
 biubiubiu serves MCP over Streamable HTTP at `/mcp` (see [API reference](api.md#mcp)).
@@ -43,7 +51,7 @@ For Claude Code:
 
 ```bash
 claude mcp add --transport http biubiubiu https://push.example.com/mcp \
-  --header "Authorization: Bearer $BIUBIU_TOKEN"
+  --header "Authorization: Bearer $BIUBIUBIU_TOKEN"
 ```
 
 Other MCP clients take the same URL and `Authorization` header. Add the `read`
@@ -57,9 +65,6 @@ the app), and the tool call returns your answer so the agent carries on. Try it
 in Claude Code:
 
 > Before you run the migration, use ask_human to check with me on my phone.
-
-`npm run demo` (with `BIUBIU_URL` and `BIUBIU_TOKEN` set) runs a scripted
-analyst agent that finds a revenue anomaly and asks you what to do about it.
 
 ## Agent skill
 
@@ -99,7 +104,7 @@ Save the script as `~/.claude/hooks/biubiubiu.sh` and make it executable
 # Claude Code hook → biubiubiu. Reads the hook event as JSON on stdin.
 # GUI-launched Claude Code may not see shell exports, so also read a config file.
 [ -f "$HOME/.config/biubiubiu/env" ] && . "$HOME/.config/biubiubiu/env"
-[ -n "$BIUBIU_URL" ] && [ -n "$BIUBIU_TOKEN" ] || exit 0
+[ -n "$BIUBIUBIU_URL" ] && [ -n "$BIUBIUBIU_TOKEN" ] || exit 0
 
 input=$(cat)
 event=$(jq -r '.hook_event_name' <<<"$input")
@@ -121,8 +126,8 @@ esac
 jq -n --arg title "$title" --arg body "$body" --arg group "$project" \
   --arg id "claude-$session" --arg level "$level" \
   '{title: $title, body: $body, group: $group, id: $id, level: $level}' |
-  curl -sS --max-time 5 -o /dev/null -X POST "$BIUBIU_URL/api/send" \
-    -H "Authorization: Bearer $BIUBIU_TOKEN" \
+  curl -sS --max-time 5 -o /dev/null -X POST "$BIUBIUBIU_URL/api/send" \
+    -H "Authorization: Bearer $BIUBIUBIU_TOKEN" \
     -H "Content-Type: application/json" \
     --data-binary @- || true
 exit 0

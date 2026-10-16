@@ -287,6 +287,21 @@ committing your own Worker name, domain or `database_id`, copy it to
 `npm run build`, `npm run db:migrate` and `npm run deploy` all use it when it
 exists. Tests always use `wrangler.jsonc`.
 
+To run a second deployment next to your own, such as a public demo, copy
+`wrangler.jsonc` to another gitignored file like `wrangler.demo.local.jsonc`.
+Give it its own Worker name, custom domain, D1 database and rate-limit
+namespace IDs, then select it with `BIUBIUBIU_CONFIG`:
+
+```bash
+BIUBIUBIU_CONFIG=wrangler.demo.local.jsonc npm run deploy
+```
+
+Create its database first and put the ID in that config. Set its secrets with
+`npx wrangler secret put MASTER_KEY --config wrangler.demo.local.jsonc`.
+`BIUBIUBIU_CONFIG` applies only to the command it prefixes; the regular commands
+keep using `wrangler.local.jsonc`. If you build separately, set it there too so the generated
+deployment config targets the intended Worker.
+
 ### Upgrade notes
 
 - Migration `0002` adds the device secret column; `0004` adds the
