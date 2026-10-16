@@ -676,13 +676,14 @@ export function pushLogStatement(
 ): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO push_logs (message_id, device_id, device_name, status, http_status, error, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO push_logs (message_id, device_id, device_name, title, status, http_status, error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       log.message_id,
       log.device_id,
       log.device_name,
+      log.title,
       log.status,
       log.http_status,
       log.error,

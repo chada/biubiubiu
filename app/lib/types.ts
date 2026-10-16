@@ -63,6 +63,7 @@ export interface ApiLog {
   message_id: string | null;
   device_id: string | null;
   device_name: string | null;
+  title: string | null;
   status: "sent" | "failed" | "skipped" | string;
   http_status: number | null;
   error: string | null;

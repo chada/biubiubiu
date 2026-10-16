@@ -109,6 +109,7 @@ export const en = {
   "activity.column.result": "Result",
   "activity.noMatch": "No deliveries match these filters.",
   "activity.deletedMessage": "(deleted)",
+  "activity.deletedBadge": "deleted",
   "activity.page.previous": "Previous",
   "activity.page.next": "Next",
   "activity.page.current": "Page {page}",

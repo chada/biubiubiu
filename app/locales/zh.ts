@@ -105,6 +105,7 @@ export const zh = {
   "activity.column.result": "结果",
   "activity.noMatch": "没有符合筛选条件的投递记录。",
   "activity.deletedMessage": "（已删除）",
+  "activity.deletedBadge": "已删除",
   "activity.page.previous": "上一页",
   "activity.page.next": "下一页",
   "activity.page.current": "第 {page} 页",

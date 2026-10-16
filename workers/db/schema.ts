@@ -226,6 +226,8 @@ export const pushLogs = sqliteTable(
     messageId: text('message_id'),
     deviceId: text('device_id'),
     deviceName: text('device_name'),
+    // Snapshot of the message title, so the log still names it after the message is replaced or deleted.
+    title: text('title'),
     status: text('status').notNull(),
     httpStatus: integer('http_status'),
     error: text('error'),

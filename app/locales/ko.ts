@@ -106,6 +106,7 @@ export const ko = {
   "activity.column.result": "결과",
   "activity.noMatch": "조건에 맞는 전송 기록이 없습니다.",
   "activity.deletedMessage": "(삭제됨)",
+  "activity.deletedBadge": "삭제됨",
   "activity.page.previous": "이전",
   "activity.page.next": "다음",
   "activity.page.current": "{page}페이지",

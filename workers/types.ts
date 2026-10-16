@@ -112,6 +112,8 @@ export interface PushLogRow {
   message_id: string | null;
   device_id: string | null;
   device_name: string | null;
+  /** The message title when sent; null for encrypted messages. Outlives the message. */
+  title: string | null;
   status: string;
   http_status: number | null;
   error: string | null;

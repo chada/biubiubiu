@@ -110,6 +110,7 @@ export const es = {
   "activity.column.result": "Resultado",
   "activity.noMatch": "Ninguna entrega coincide con estos filtros.",
   "activity.deletedMessage": "(eliminado)",
+  "activity.deletedBadge": "eliminado",
   "activity.page.previous": "Anterior",
   "activity.page.next": "Siguiente",
   "activity.page.current": "Página {page}",

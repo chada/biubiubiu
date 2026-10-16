@@ -225,6 +225,7 @@ function recordOutcome(
   statements: D1PreparedStatement[],
   device: DeviceRow,
   outcome: SendOutcome,
+  title: string | null,
   now: number
 ): void {
   if (outcome.ok) result.sent++;
@@ -234,6 +235,7 @@ function recordOutcome(
       message_id: result.messageId,
       device_id: device.id,
       device_name: device.name,
+      title,
       status: outcome.ok ? 'sent' : 'failed',
       http_status: outcome.status,
       error: outcome.error ?? null,
@@ -276,7 +278,7 @@ export async function deliverMessage(
     );
     const statements: D1PreparedStatement[] = [];
     const now = Date.now();
-    devices.forEach((device, i) => recordOutcome(env, result, statements, device, outcomes[i], now));
+    devices.forEach((device, i) => recordOutcome(env, result, statements, device, outcomes[i], null, now));
     await runBatch(env, statements);
     return result;
   }
@@ -336,10 +338,12 @@ export async function deliverMessage(
 
   const statements: D1PreparedStatement[] = [];
   const doneAt = Date.now();
+  // Encrypted titles stay off the server, as in the archive.
+  const logTitle = input.ciphertext ? null : input.title || null;
   devices.forEach((device, i) => {
     const outcome = outcomes[i];
     if (outcome) {
-      recordOutcome(env, result, statements, device, outcome, doneAt);
+      recordOutcome(env, result, statements, device, outcome, logTitle, doneAt);
       return;
     }
     result.skipped++;
@@ -348,6 +352,7 @@ export async function deliverMessage(
         message_id: messageId,
         device_id: device.id,
         device_name: device.name,
+        title: logTitle,
         status: 'skipped',
         http_status: null,
         error: `muted group "${input.group}"`,

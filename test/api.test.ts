@@ -473,6 +473,26 @@ describe("message center", () => {
     expect(body.messages[0].notif_id).toBe("deploy-1");
   });
 
+  it("keeps the title on delivery logs after the message is replaced", async () => {
+    await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
+    for (const title of ["first", "second"]) {
+      await jsonCall("/api/send", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ title, body: "x", id: "deploy-1" }),
+      });
+    }
+
+    const { body } = await jsonCall<{
+      logs: Array<{ title: string | null; message_title: string | null }>;
+    }>("/api/logs", { headers: authHeaders() });
+    // Newest first: the replaced message is gone from the join but its log still names it.
+    expect(body.logs.map((l) => [l.title, l.message_title])).toEqual([
+      ["second", "second"],
+      ["first", null],
+    ]);
+  });
+
   it("deletes history with the Bark delete command", async () => {
     await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
     await jsonCall("/api/send", {

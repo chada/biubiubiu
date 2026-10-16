@@ -106,6 +106,7 @@ export const ja = {
   "activity.column.result": "結果",
   "activity.noMatch": "条件に一致する配信記録はありません。",
   "activity.deletedMessage": "（削除済み）",
+  "activity.deletedBadge": "削除済み",
   "activity.page.previous": "前へ",
   "activity.page.next": "次へ",
   "activity.page.current": "{page} ページ",

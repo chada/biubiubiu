@@ -312,14 +312,27 @@ export default function Logs() {
   );
 }
 
-/** The message title, linked to its detail page while the message still exists. */
+/**
+ * The message title, linked to its detail page while the message still exists. Once it is
+ * replaced, deleted or expired, the title saved on the log is shown with a "deleted" badge.
+ */
 function MessageCell({ log }: { log: ApiLog }) {
   const { t } = useI18n();
   // The LEFT JOIN leaves message_group null once the message is deleted or expired.
   const exists = log.message_id && log.message_group !== null;
-  const title = log.message_title || t("common.untitled");
+  const title = log.message_title || log.title || t("common.untitled");
   if (!exists) {
-    return <span className="block truncate text-muted-foreground">{log.message_id ? t("activity.deletedMessage") : title}</span>;
+    if (!log.message_id) return <span className="block truncate text-muted-foreground">{title}</span>;
+    // Logs written before titles were saved on them have nothing to show but the badge.
+    if (!log.title) return <span className="block truncate text-muted-foreground">{t("activity.deletedMessage")}</span>;
+    return (
+      <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+        <span className="truncate">{log.title}</span>
+        <Badge variant="outline" className="shrink-0 text-muted-foreground">
+          {t("activity.deletedBadge")}
+        </Badge>
+      </span>
+    );
   }
   return (
     <span className="flex min-w-0 items-center gap-1.5">
