@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError, apiMe } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { formatRelative } from "@/lib/format";
+import { stripMarkdown } from "@/lib/markdown-text";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import { getPermissionState, isIos, isPushSupported, isStandalone } from "@/lib/push";
 import type { ApiMessage, ApiMessageList } from "@/lib/types";
@@ -319,10 +320,11 @@ function MessageRow({ message, time }: { message: ApiMessage; time: string }) {
   const { t } = useI18n();
   const encrypted = Boolean(message.encrypted);
   // Without a title the body becomes the headline.
+  const body = message.body_type === "markdown" ? stripMarkdown(message.body) : message.body;
   const headline = encrypted
     ? message.title || t("messages.encryptedTitle")
-    : message.title || message.body || t("common.untitled");
-  const preview = encrypted ? t("messages.encryptedPreview") : message.title ? message.body : "";
+    : message.title || body || t("common.untitled");
+  const preview = encrypted ? t("messages.encryptedPreview") : message.title ? body : "";
   const question = questionStatus(message);
 
   return (

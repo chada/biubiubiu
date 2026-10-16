@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { decryptMessage, getEncryptionKey } from "@/lib/crypto";
 import { formatDateTime } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { type MessageKey, useI18n } from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown";
 import type { ApiMessage } from "@/lib/types";
 
@@ -71,6 +71,13 @@ export function questionStatus(message: ApiMessage, now = Date.now()): QuestionS
   if (message.answer) return "answered";
   return message.deadline_at && message.deadline_at <= now ? "expired" : "open";
 }
+
+/** Badge labels for non-default interruption levels; reuses the send form's names. */
+const LEVEL_LABELS: Record<string, MessageKey> = {
+  passive: "send.level.passive",
+  timeSensitive: "send.level.timeSensitive",
+  critical: "send.level.critical",
+};
 
 /** The tag the service worker gave this message's notification. */
 export function notificationTag(message: ApiMessage): string {
@@ -164,7 +171,11 @@ export function MessageView({
         <AnswerNote message={message} />
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{message.group_name}</Badge>
-          {message.level !== "active" && <Badge variant="secondary">{message.level}</Badge>}
+          {message.level !== "active" && (
+            <Badge variant="secondary">
+              {message.level in LEVEL_LABELS ? t(LEVEL_LABELS[message.level]) : message.level}
+            </Badge>
+          )}
           {message.encrypted === 1 && <Badge variant="secondary">{t("detail.e2e")}</Badge>}
           {questionStatus(message) === "open" && <Badge>{t("question.needsAnswer")}</Badge>}
           {message.notif_id && (
