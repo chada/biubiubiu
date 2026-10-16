@@ -335,11 +335,17 @@ export const passkeyAdminApi = new Hono<AppEnv>();
 
 // Master mode: the operator's passkeys. Accounts mode: everyone's, with their owner.
 passkeyAdminApi.get('/api/admin/passkeys', requireScope('admin'), async (c) => {
-  const accounts = isAccountsMode(c.env);
-  const rows = await listCredentials(c.env.DB, accounts ? undefined : MASTER_OWNER);
+  if (!isAccountsMode(c.env)) {
+    const rows = await listCredentials(c.env.DB, MASTER_OWNER);
+    return c.json({ success: true, passkeys: rows.map(publicCredential) });
+  }
+  const { results } = await c.env.DB.prepare(
+    `SELECT c.*, u.email AS owner_email FROM webauthn_credentials c
+     LEFT JOIN users u ON u.id = c.owner ORDER BY c.created_at`
+  ).all<CredentialRow & { owner_email: string | null }>();
   return c.json({
     success: true,
-    passkeys: rows.map((row) => ({ ...publicCredential(row), ...(accounts ? { owner: row.owner } : {}) })),
+    passkeys: (results ?? []).map((row) => ({ ...publicCredential(row), owner: row.owner, ownerEmail: row.owner_email })),
   });
 });
 

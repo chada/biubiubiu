@@ -3,11 +3,12 @@ import { Link } from "react-router";
 import { ChevronLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { AccountCard } from "@/components/account-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { PasskeysCard } from "@/components/passkeys-card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { apiMe } from "@/lib/api";
+import { apiMe, signOutClient } from "@/lib/api";
 import { useClient } from "@/lib/client";
 import { clearEncryptionKey, getEncryptionKey, setEncryptionKey } from "@/lib/crypto";
 import { metaTranslator, useI18n } from "@/lib/i18n";
@@ -20,7 +21,7 @@ export function meta({ matches }: Route.MetaArgs) {
 }
 
 export default function Me() {
-  const { device } = useClient();
+  const { device, refreshDevice } = useClient();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const { t } = useI18n();
@@ -53,6 +54,14 @@ export default function Me() {
       )}
 
       {device?.account && <AccountCard account={device.account} report={report} />}
+      {device?.account?.signedIn && (
+        <PasskeysCard
+          scope="account"
+          touch
+          // Enrolling needs a fresh sign-in: sign out, and the app asks to sign in again.
+          onSignInAgain={() => signOutClient().finally(refreshDevice)}
+        />
+      )}
 
       {device ? (
         <>

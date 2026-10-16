@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAdminAuth } from "@/components/auth-gate";
 import { signOutAdmin } from "@/lib/api";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { PasskeysCard } from "@/components/passkeys-card";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/settings";
 
@@ -46,6 +47,8 @@ export default function Settings() {
           </Button>
         </CardContent>
       </Card>
+
+      <PasskeysCard scope="admin" onSignInAgain={signOut} />
 
       <Card>
         <CardHeader>

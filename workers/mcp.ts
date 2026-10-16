@@ -22,7 +22,9 @@ import {
   isEmptyMessage,
   normalizeMessage,
   normalizeTarget,
+  passkeyRequirementError,
 } from './message';
+import { PasskeyNotEnrolledError } from './passkeys';
 import {
   deviceGroupNames,
   insertScheduled,
@@ -162,7 +164,9 @@ function createServer(env: Env, principal: Principal): McpServer {
         'Returns the chosen answer, or answered=false after wait_seconds; then call get_answer to keep waiting. ' +
         'After deadline_seconds the question expires (expired=true) and can no longer be answered. ' +
         'With allow_text the user can also type a reply (up to 1000 characters), so answer may be free text ' +
-        'rather than one of the choices; treat anything that is not clearly approval as not approved.',
+        'rather than one of the choices; treat anything that is not clearly approval as not approved. ' +
+        'With require_passkey, the listed answers count only after the user confirms them with a passkey ' +
+        '(Face ID, Touch ID): use it for destructive or irreversible approvals. The result says verified=true for those.',
       inputSchema: {
         question: z.string().describe('The question, with enough context to decide from a lock screen'),
         title: z.string().optional().describe('Short headline, e.g. "Approve deploy?"'),
@@ -192,6 +196,14 @@ function createServer(env: Env, principal: Principal): McpServer {
             `How long the question stays answerable (default ${DEFAULT_DEADLINE_SECONDS}, min 60, max ${MAX_ANSWER_WITHIN_SECONDS}). ` +
               'Set it to how long the answer stays valid: a tap after this is rejected.'
           ),
+        require_passkey: z
+          .union([z.literal(true), z.array(z.string()).min(1)])
+          .optional()
+          .describe(
+            'High-risk: these choices (or true for every answer) count only after a passkey confirmation; ' +
+              'a typed reply always needs one. List only the risky choices so the safe one stays one tap, ' +
+              'e.g. ["Drop tables"]. Fails if nobody the question reaches has a passkey.'
+          ),
         device_keys: z.array(z.string()).optional().describe('Specific device keys to ask'),
         to_group: z.string().optional().describe('Ask the devices in this device group'),
       },
@@ -209,7 +221,10 @@ function createServer(env: Env, principal: Principal): McpServer {
         choices: args.choices ?? (args.allow_text ? undefined : DEFAULT_CHOICES),
         allowText: args.allow_text,
         answerWithin: args.deadline_seconds ?? DEFAULT_DEADLINE_SECONDS,
+        requirePasskey: args.require_passkey,
       });
+      const passkeyError = passkeyRequirementError(args.require_passkey, input);
+      if (passkeyError) return textResult({ error: passkeyError }, true);
       input.askedBy = askerKey(principal);
       let messageId: string | null;
       try {
@@ -220,6 +235,9 @@ function createServer(env: Env, principal: Principal): McpServer {
         messageId = result.messageId;
       } catch (err) {
         if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
+        if (err instanceof PasskeyNotEnrolledError) {
+          return textResult({ error: err.message, hint: 'Ask without require_passkey, or have the user add a passkey.' }, true);
+        }
         throw err;
       }
       const question = messageId

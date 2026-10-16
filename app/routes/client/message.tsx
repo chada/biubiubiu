@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, SendIcon, Trash2Icon } from "lucide-react";
+import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, KeyRoundIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader } from "@/components/brand";
 import {
@@ -8,6 +8,7 @@ import {
   choicesOf,
   copyText,
   messageUrl,
+  needsPasskey,
   notificationTag,
   questionStatus,
   useDecrypted,
@@ -16,6 +17,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
 import { useClient } from "@/lib/client";
 import { metaTranslator, useI18n } from "@/lib/i18n";
+import { confirmAnswer, isPasskeyCancel, passkeysSupported } from "@/lib/passkeys";
 import { closeNotification } from "@/lib/push";
 import type { ApiMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,7 +35,7 @@ const TYPED = " typed";
 export default function Message() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { status, setUnread } = useClient();
+  const { status, device, setUnread } = useClient();
   const [message, setMessage] = useState<ApiMessage | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -121,17 +123,45 @@ export default function Message() {
   const [searchParams] = useSearchParams();
   const focusReply = searchParams.get("reply") === "1";
 
-  /** Sends a button's `choice`, or with `typed` the reply text. */
+  /** Why a passkey couldn't confirm an answer, in the user's words; null when they cancelled. */
+  const passkeyProblem = useCallback(
+    async (err: unknown): Promise<string | null> => {
+      if (isPasskeyCancel(err)) return null;
+      if (err instanceof ApiError && err.reason === "passkey_not_enrolled") {
+        // Accounts mode: on the Me page. Master mode: the operator adds one in the dashboard.
+        return t(device?.account ? "question.passkeyNotEnrolledMe" : "question.passkeyNotEnrolledAdmin");
+      }
+      if (!(await passkeysSupported())) return t("question.passkeyUnsupported");
+      return t("question.passkeyFailed");
+    },
+    [device, t]
+  );
+
+  /**
+   * Sends a button's `choice`, or with `typed` the reply text. An answer the asker marked
+   * high-risk is first confirmed with the user's passkey.
+   */
   const answer = useCallback(
     async (choice: string, typed = false) => {
       if (!message) return;
       setAnswering(typed ? TYPED : choice);
       setError("");
       try {
+        const body: { choice: string } | { text: string } = typed ? { text: choice } : { choice };
+        let assertion: unknown;
+        if (needsPasskey(message, choice, typed)) {
+          try {
+            assertion = await confirmAnswer(message.id, body);
+          } catch (err) {
+            const problem = await passkeyProblem(err);
+            if (problem) setError(problem);
+            return;
+          }
+        }
         const res = await fetch(`/api/me/messages/${encodeURIComponent(message.id)}/answer`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Device ${getDeviceSecret()}` },
-          body: JSON.stringify(typed ? { text: choice } : { choice }),
+          body: JSON.stringify(assertion ? { ...body, assertion } : body),
         });
         const data = (await res.json().catch(() => ({}))) as {
           question?: {
@@ -139,20 +169,24 @@ export default function Message() {
             answeredAt: number | null;
             answeredBy: string | null;
             deadlineAt: number | null;
+            verified?: boolean;
           };
+          reason?: string;
           unread?: number;
         };
         if (data.question) {
-          const { answer: chosen, answeredAt, answeredBy, deadlineAt } = data.question;
+          const { answer: chosen, answeredAt, answeredBy, deadlineAt, verified } = data.question;
           setMessage({
             ...message,
             answer: chosen,
             answered_at: answeredAt,
             answered_by: answeredBy,
             deadline_at: deadlineAt,
+            answer_verified: verified ? 1 : 0,
           });
         }
-        if (res.status === 409) setError(t("question.alreadyAnswered"));
+        if (data.reason === "passkey_required") setError(t("question.passkeyFailed"));
+        else if (res.status === 409) setError(t("question.alreadyAnswered"));
         else if (res.status === 410) setError(t("question.expiredNow"));
         else if (!res.ok) setError(t("question.answerFailed"));
         else {
@@ -166,7 +200,7 @@ export default function Message() {
         setAnswering("");
       }
     },
-    [message, setUnread, t]
+    [message, passkeyProblem, setUnread, t]
   );
 
   const url = message ? messageUrl(message, decrypted) : null;
@@ -204,6 +238,9 @@ export default function Message() {
                   disabled={Boolean(answering)}
                   onClick={() => answer(choice)}
                 >
+                  {needsPasskey(message, choice, false) && (
+                    <KeyRoundIcon className="size-4" aria-label={t("question.needsPasskey")} />
+                  )}
                   {answering === choice ? t("common.loading") : choice}
                 </Button>
               ))}
@@ -234,7 +271,11 @@ export default function Message() {
                 className="h-12 w-full text-base"
                 disabled={Boolean(answering) || !reply.trim()}
               >
-                <SendIcon className="size-5" />
+                {message.passkey_text === 1 ? (
+                  <KeyRoundIcon className="size-5" aria-label={t("question.needsPasskey")} />
+                ) : (
+                  <SendIcon className="size-5" />
+                )}
                 {answering === TYPED ? t("common.loading") : t("question.sendReply")}
               </Button>
             </form>

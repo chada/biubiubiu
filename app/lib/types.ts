@@ -21,6 +21,12 @@ export interface ApiMessage {
   choices?: string | null;
   /** 1 when the question also takes a typed answer. */
   allow_text?: number;
+  /** JSON array of choices that count only with a passkey. */
+  passkey_choices?: string | null;
+  /** 1 when a typed answer needs a passkey. */
+  passkey_text?: number;
+  /** 1 when the answer was confirmed with a passkey. */
+  answer_verified?: number;
   answer?: string | null;
   answered_at?: number | null;
   answered_by?: string | null;

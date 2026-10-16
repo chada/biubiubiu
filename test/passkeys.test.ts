@@ -249,6 +249,34 @@ describe("answering a high-risk question", () => {
   });
 });
 
+describe("ask_human require_passkey", () => {
+  const mcp = async (args: Record<string, unknown>) => {
+    const res = await call("/mcp", {
+      method: "POST",
+      headers: { ...admin, Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_human", arguments: args } }),
+    });
+    const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    return { isError: Boolean(body.result.isError), data: JSON.parse(body.result.content[0].text) };
+  };
+
+  it("protects the listed choices, and fails clearly without a passkey", async () => {
+    await subscribe("phone");
+    const refused = await mcp({ question: "Drop?", choices: ["Cancel", "Drop them"], require_passkey: ["Drop them"], wait_seconds: 0 });
+    expect(refused.isError).toBe(true);
+    expect(refused.data.error).toMatch(/passkey/);
+
+    await enrollAdmin();
+    const typo = await mcp({ question: "Drop?", choices: ["Cancel", "Drop them"], require_passkey: ["Drop"], wait_seconds: 0 });
+    expect(typo.isError).toBe(true);
+
+    const asked = await mcp({ question: "Drop?", choices: ["Cancel", "Drop them"], require_passkey: ["Drop them"], wait_seconds: 0 });
+    expect(asked.isError).toBe(false);
+    const row = await env.DB.prepare("SELECT passkey_choices FROM messages WHERE id = ?").bind(asked.data.question_id).first("passkey_choices");
+    expect(row).toBe('["Drop them"]');
+  });
+});
+
 describe("accounts mode", () => {
   it("uses the answering device owner's passkey, not someone else's", async () => {
     const adminCookie = await bootstrap();

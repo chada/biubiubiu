@@ -66,6 +66,12 @@ in Claude Code:
 
 > Before you run the migration, use ask_human to check with me on my phone.
 
+For destructive steps, ask the agent to require a passkey. The risky answer then
+counts only after Face ID or Touch ID, so an unlocked phone in someone else's hand
+can't approve it. Add a passkey first under **Settings → Passkeys**.
+
+> Before you drop the tables, use ask_human with require_passkey on "Drop them".
+
 ## Agent skill
 
 [`skills/biubiubiu-notify`](../skills/biubiubiu-notify/SKILL.md) is an

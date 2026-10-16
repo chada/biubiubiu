@@ -211,6 +211,31 @@ then become optional, so a question can be text-only. The notification gets a
 notification). A device answers with `{"text": "…"}` instead of `{"choice": "…"}`,
 and `answer` holds the text.
 
+#### High-risk answers (passkeys)
+
+Add `requirePasskey` to make some answers count only after the person confirms them
+with a passkey (Face ID, Touch ID, Windows Hello or a security key):
+
+```json
+{"title":"Drop 3 tables?","body":"prod-db","choices":["Cancel","Drop them"],"requirePasskey":["Drop them"]}
+```
+
+- A list names the choices that need a passkey; the others stay one tap. `true`
+  means every answer needs one. A typed reply always needs one on such a question.
+- Protected choices are not notification buttons: a **Review…** button opens the
+  message, where the app asks for the passkey.
+- Answering is two requests: `POST /api/me/messages/:id/answer/challenge` with the
+  same `{choice}` or `{text}` returns WebAuthn options for exactly that answer
+  (valid 5 minutes, single use), then `POST /api/me/messages/:id/answer` with the
+  answer plus `assertion`. Without a valid assertion the answer gets 403
+  `passkey_required`.
+- The passkey must belong to the answering device's owner: the operator in master
+  mode, the device's user in accounts mode. Passkeys are added in the dashboard under
+  **Settings → Passkeys** (master mode) or in the app under **Settings → Passkeys**
+  (accounts mode). Adding one needs a sign-in from the last 10 minutes.
+- A send that reaches nobody with a passkey is refused with 409 `passkey_not_enrolled`.
+- `GET /api/questions/:id` reports `verified: true` for an answer confirmed this way.
+
 A question stays answerable for `answerWithin` seconds after delivery (default 24 hours,
 1 minute to 7 days); after that it is `expired` and answers are rejected. Once it is
 answered or expires, the other devices' notifications are replaced with the outcome
@@ -425,7 +450,9 @@ group `questions`, level `timeSensitive`, `deadline_seconds` 3600) and waits up 
 `get_answer` with the `question_id` keeps waiting; it only finds questions the
 same token asked. With `allow_text`, the user can type a reply instead (with no
 `choices`, only a typed reply); the result's `typed` says the answer is free text
-rather than one of the choices. Past its deadline it returns
+rather than one of the choices. With `require_passkey` (a list of choices, or `true`),
+those answers count only after a passkey confirmation, and the result says
+`verified: true`. Past its deadline it returns
 `expired: true`, and the agent should take the safe path.
 
 ## End-to-end encryption

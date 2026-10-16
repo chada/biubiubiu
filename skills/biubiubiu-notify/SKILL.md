@@ -74,6 +74,12 @@ that sent it.
   change), set `allow_text` (`"allowText": true` over HTTP) so the user can type
   a reply. A `typed: true` answer is free text: read it, and if it is not a
   clear approval, don't treat it as one.
+- For destructive or irreversible steps (dropping data, deploying to production,
+  deleting accounts), set `require_passkey` to the risky choices, e.g.
+  `["Drop them"]` (`"requirePasskey"` over HTTP). Those answers then need Face ID
+  or Touch ID and come back with `verified: true`; the safe choice stays one tap.
+  If the call fails with "No recipient has a passkey enrolled", ask without it
+  and say in the question that you would have asked for a passkey.
 - If it comes back `answered: false`, keep waiting with `get_answer`. If it comes
   back `expired: true`, take the safe path. Never treat silence as approval.
 - Act on the answer, then send one notification with the outcome.

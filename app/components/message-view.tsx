@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { KeyRoundIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { decryptMessage, getEncryptionKey } from "@/lib/crypto";
@@ -63,6 +64,18 @@ export function choicesOf(message: ApiMessage): string[] {
   }
 }
 
+/** Whether this answer needs the user's passkey (the asker marked it high-risk). */
+export function needsPasskey(message: ApiMessage, answer: string, typed: boolean): boolean {
+  if (typed) return message.passkey_text === 1;
+  if (!message.passkey_choices) return false;
+  try {
+    const value: unknown = JSON.parse(message.passkey_choices);
+    return Array.isArray(value) && value.includes(answer);
+  } catch {
+    return false;
+  }
+}
+
 /** A question has choices (possibly none, when it takes only a typed answer). */
 export function isQuestion(message: ApiMessage): boolean {
   return message.choices !== null && message.choices !== undefined;
@@ -101,6 +114,12 @@ function AnswerNote({ message }: { message: ApiMessage }) {
           device: message.answered_by || "?",
           time: message.answered_at ? formatDateTime(message.answered_at) : "",
         })}
+        {message.answer_verified === 1 && (
+          <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+            <KeyRoundIcon className="size-3.5" aria-hidden />
+            {t("question.confirmedWithPasskey")}
+          </span>
+        )}
       </div>
     );
   }

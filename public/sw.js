@@ -98,6 +98,7 @@ async function decryptPayload(ciphertext, ivText) {
 const TEXTS = {
   en: {
     question: {
+      review: "Review…",
       reply: "Reply…",
       answeredOn: "Answered “{answer}” on {device}",
       answered: "Answered “{answer}”",
@@ -111,6 +112,7 @@ const TEXTS = {
   },
   zh: {
     question: {
+      review: "查看…",
       reply: "回复…",
       answeredOn: "已在 {device} 上回答“{answer}”",
       answered: "已回答“{answer}”",
@@ -121,6 +123,7 @@ const TEXTS = {
   },
   ja: {
     question: {
+      review: "確認…",
       reply: "返信…",
       answeredOn: "{device} で「{answer}」と回答",
       answered: "「{answer}」と回答",
@@ -134,6 +137,7 @@ const TEXTS = {
   },
   ko: {
     question: {
+      review: "검토…",
       reply: "답장…",
       answeredOn: "{device}에서 “{answer}”(으)로 답변",
       answered: "“{answer}”(으)로 답변",
@@ -147,6 +151,7 @@ const TEXTS = {
   },
   es: {
     question: {
+      review: "Revisar…",
       reply: "Responder…",
       answeredOn: "Respondido «{answer}» en {device}",
       answered: "Respondido «{answer}»",
@@ -200,7 +205,14 @@ async function handlePush(event) {
     try {
       const plain = JSON.parse(await decryptPayload(data.ciphertext, data.iv));
       // Question fields travel outside the ciphertext.
-      data = { ...plain, id: data.id, messageId: data.messageId, choices: data.choices ?? plain.choices, allowText: data.allowText ?? plain.allowText };
+      data = {
+        ...plain,
+        id: data.id,
+        messageId: data.messageId,
+        choices: data.choices ?? plain.choices,
+        allowText: data.allowText ?? plain.allowText,
+        passkeyChoices: data.passkeyChoices ?? plain.passkeyChoices,
+      };
     } catch {
       data = texts.undecryptable;
     }
@@ -251,16 +263,24 @@ async function handlePush(event) {
       question: Boolean(isQuestion),
     },
   };
+  // Answers the asker marked high-risk need a passkey, which only the app can ask for.
+  const protectedChoices = Array.isArray(data.passkeyChoices) ? data.passkeyChoices : [];
   // A question: answer buttons where supported (not iOS); tapping the body opens the
   // message, which has the buttons too. It stays on screen until answered.
   if (isQuestion) {
     const max = (self.Notification && self.Notification.maxActions) || 2;
-    const actions = options.data.choices.map((choice, i) => ({ action: "choice-" + i, title: choice }));
-    // A typed reply needs the app; keep the first choice and put Reply next to it.
-    if (data.allowText === true) {
-      const q = texts.question || TEXTS.en.question;
-      actions.splice(Math.min(actions.length, max - 1), 0, { action: "reply", title: q.reply || TEXTS.en.question.reply });
-    }
+    const actions = options.data.choices
+      .map((choice, i) => ({ action: "choice-" + i, title: choice }))
+      .filter((_, i) => !protectedChoices.includes(options.data.choices[i]));
+    // A protected answer or a typed reply needs the app: keep the first one-tap choice and put
+    // Review (or Reply) next to it, so it always fits.
+    const q = texts.question || TEXTS.en.question;
+    const opener = protectedChoices.length > 0
+      ? { action: "review", title: q.review || TEXTS.en.question.review }
+      : data.allowText === true
+        ? { action: "reply", title: q.reply || TEXTS.en.question.reply }
+        : null;
+    if (opener) actions.splice(Math.min(actions.length, max - 1), 0, opener);
     options.actions = actions.slice(0, max);
     options.requireInteraction = true;
   }
@@ -318,6 +338,10 @@ self.addEventListener("notificationclick", (event) => {
         await openUrl("/messages/" + encodeURIComponent(notificationData.messageId));
       })()
     );
+    return;
+  }
+  if (event.action === "review" && notificationData.messageId) {
+    event.waitUntil(openUrl("/messages/" + encodeURIComponent(notificationData.messageId)));
     return;
   }
   if (event.action === "reply" && notificationData.messageId) {
