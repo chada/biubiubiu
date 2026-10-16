@@ -3,6 +3,11 @@
   "private": true,
   "description": "Lightweight, self-hosted Web Push service on Cloudflare Workers and D1",
   "license": "MIT",
+  "homepage": "https://biubiubiu.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chada/biubiubiu.git"
+  },
   "type": "module",
   "scripts": {
     "build": "react-router build",
@@ -15,7 +20,10 @@
     "setup": "node scripts/setup.mjs",
     "brand": "node scripts/brand.mjs",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "site:build": "node site/build.mjs",
+    "site:dev": "node site/build.mjs && wrangler dev -c site/wrangler.jsonc",
+    "site:deploy": "node site/build.mjs && wrangler deploy -c site/wrangler.jsonc"
   },
   "cloudflare": {
     "bindings": {

@@ -16,3 +16,6 @@
 # Personal deployment settings (see wrangler.jsonc)
 wrangler.local.jsonc
 wrangler.*.local.jsonc
+
+# Marketing site build (site/build.mjs)
+/site/dist/

@@ -4,6 +4,8 @@
 
 > *biu~ biu~ biu~* — un servicio Web Push ligero y autoalojado que funciona sobre Cloudflare.
 
+**Sitio web:** [biubiubiu.app/es](https://biubiubiu.app/es/)
+
 Envía notificaciones desde cualquier script, tarea cron, flujo de CI/CD o agente de IA con una simple petición HTTP y recíbelas en tu móvil, tableta u ordenador. biubiubiu funciona íntegramente sobre Cloudflare Workers y D1: sin servidores que mantener ni aplicaciones nativas que instalar. Basta con añadir la app web (PWA) a la pantalla de inicio y permitir las notificaciones.
 
 ## Características

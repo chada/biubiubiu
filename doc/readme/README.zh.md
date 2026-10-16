@@ -4,6 +4,8 @@
 
 > *biu~ biu~ biu~* —— 轻量、运行在 Cloudflare 上的自建 Web Push 推送服务。
 
+**网站:** [biubiubiu.app/zh](https://biubiubiu.app/zh/)
+
 无论是自动化脚本、定时任务、CI/CD 流水线还是 AI 智能体，只需一行 HTTP 请求，通知就能“嗖”地直达你的手机、平板或电脑。biubiubiu 完全构建于 Cloudflare Workers 与 D1 之上：零服务器维护成本，无需安装任何原生 App —— 将网页应用（PWA）添加到主屏幕并开启通知即可开始使用。
 
 ## 功能特性

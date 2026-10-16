@@ -1,0 +1,16 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	// The marketing site at https://biubiubiu.app: static assets only, no Worker code.
+	// Separate from the app's wrangler.jsonc / wrangler.local.jsonc on purpose.
+	"name": "biubiubiu-site",
+	"account_id": "",
+	"compatibility_date": "2026-09-01",
+	"assets": {
+		"directory": "./dist",
+		"not_found_handling": "404-page",
+		"html_handling": "auto-trailing-slash"
+	},
+	"routes": [{ "pattern": "biubiubiu.app", "custom_domain": true, "zone_name": "biubiubiu.app" }],
+	"workers_dev": false,
+	"preview_urls": false
+}

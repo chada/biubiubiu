@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <!-- Source of og.png (the social preview). Re-render with: node -e 'require("sharp")("site/src/og.svg").png().toFile("site/src/og.png")' -->
+  <defs>
+    <radialGradient id="a" cx="15%" cy="0%" r="80%"><stop offset="0" stop-color="#818CF8"/><stop offset="1" stop-color="#818CF8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b" cx="100%" cy="100%" r="70%"><stop offset="0" stop-color="#22D3EE" stop-opacity=".7"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#1E1B4B"/></linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/><rect width="1200" height="630" fill="url(#a)"/><rect width="1200" height="630" fill="url(#b)"/>
+  <g transform="translate(96 120) scale(0.62)">
+    <path fill="#fff" d="M346.38 0C401.95 0 447 44.86 447 100.2s-45.05 100.2-100.62 100.2h-64.1l-68.18 58.17c-3.840 3.28-9.77.56-9.77-4.480v-53.7h-7.1c-15.03 0-27.23-12.13-27.23-27.11V27.11C170 12.14 182.19 0 197.23 0Z"/>
+    <g fill="#A5F3FC" transform="translate(0 10)"><rect x="68.42" width="82.58" height="35.26" rx="17.63"/><rect y="72.87" width="151" height="35.26" rx="17.63"/><rect x="56.63" y="145.74" width="94.37" height="35.26" rx="17.63"/></g>
+  </g>
+  <text x="96" y="380" font-family="Inter, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="96" font-weight="800" fill="#fff" letter-spacing="-3">biubiubiu</text>
+  <text x="96" y="450" font-family="Inter, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="38" font-weight="500" fill="#E0E7FF">Self-hosted Web Push on Cloudflare Workers.</text>
+  <text x="96" y="500" font-family="Inter, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="38" font-weight="500" fill="#E0E7FF">One HTTP request, straight to your phone.</text>
+  <text x="96" y="566" font-family="Menlo, monospace" font-size="26" fill="#A5F3FC">biubiubiu.app</text>
+</svg>

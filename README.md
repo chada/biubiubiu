@@ -4,6 +4,8 @@
 
 > *biu~ biu~ biu~* — a lightweight, self-hosted Web Push service running on Cloudflare.
 
+**Website:** [biubiubiu.app](https://biubiubiu.app)
+
 Send notifications from any script, cron job, CI pipeline, or AI agent with
 a single HTTP request — and watch them zip straight to your phone, tablet, or desktop.
 biubiubiu runs entirely on Cloudflare Workers and D1: zero servers to maintain,

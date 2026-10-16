@@ -4,6 +4,8 @@
 
 > *biu~ biu~ biu~* — Cloudflare 기반의 가볍고 강력한 셀프 호스팅 Web Push 서비스.
 
+**웹사이트:** [biubiubiu.app/ko](https://biubiubiu.app/ko/)
+
 자동화 스크립트, cron 작업, CI/CD 파이프라인, AI 에이전트에서 간단한 HTTP 요청 한 번이면 알림이 휴대폰, 태블릿, PC로 순식간에 날아갑니다. biubiubiu는 Cloudflare Workers와 D1만으로 동작합니다. 직접 관리해야 할 서버도, 설치할 네이티브 앱도 필요 없습니다 — 웹 앱(PWA)을 홈 화면에 추가하고 알림을 허용하기만 하면 바로 사용할 수 있습니다.
 
 ## 주요 기능
