@@ -97,6 +97,11 @@ async function decryptPayload(ciphertext, ivText) {
 // The page mirrors its locale into IndexedDB (see app/lib/i18n.tsx).
 const TEXTS = {
   en: {
+    question: {
+      answeredOn: "Answered “{answer}” on {device}",
+      answered: "Answered “{answer}”",
+      expired: "Expired without an answer",
+    },
     defaultTitle: "Notification",
     undecryptable: {
       title: "Encrypted message",
@@ -104,10 +109,20 @@ const TEXTS = {
     },
   },
   zh: {
+    question: {
+      answeredOn: "已在 {device} 上回答“{answer}”",
+      answered: "已回答“{answer}”",
+      expired: "已过期，未回答",
+    },
     defaultTitle: "通知",
     undecryptable: { title: "加密消息", body: "无法解密：请在「我的」页配置正确的加密密钥" },
   },
   ja: {
+    question: {
+      answeredOn: "{device} で「{answer}」と回答",
+      answered: "「{answer}」と回答",
+      expired: "回答されないまま期限切れ",
+    },
     defaultTitle: "通知",
     undecryptable: {
       title: "暗号化されたメッセージ",
@@ -115,6 +130,11 @@ const TEXTS = {
     },
   },
   ko: {
+    question: {
+      answeredOn: "{device}에서 “{answer}”(으)로 답변",
+      answered: "“{answer}”(으)로 답변",
+      expired: "답변 없이 만료됨",
+    },
     defaultTitle: "알림",
     undecryptable: {
       title: "암호화된 메시지",
@@ -122,6 +142,11 @@ const TEXTS = {
     },
   },
   es: {
+    question: {
+      answeredOn: "Respondido «{answer}» en {device}",
+      answered: "Respondido «{answer}»",
+      expired: "Caducó sin respuesta",
+    },
     defaultTitle: "Notificación",
     undecryptable: {
       title: "Mensaje cifrado",
@@ -175,6 +200,25 @@ async function handlePush(event) {
     }
   }
 
+  // A question was answered elsewhere or expired: replace its notification (without
+  // buttons) so it can't be tapped. Every push must show something, so it is not just closed.
+  if (data.type === "question-closed") {
+    const q = texts.question || TEXTS.en.question;
+    const body = data.answer
+      ? (data.answeredBy ? q.answeredOn : q.answered).replace("{answer}", data.answer).replace("{device}", data.answeredBy || "")
+      : q.expired;
+    await self.registration.showNotification(data.title || texts.defaultTitle || "Notification", {
+      body,
+      icon: "/icon-192.png",
+      badge: "/badge-96.png",
+      tag: "q-" + data.messageId,
+      silent: true,
+      data: { url: "", group: data.group || "default", copy: "", id: "", messageId: data.messageId || "", choices: [] },
+    });
+    await notifyClients();
+    return;
+  }
+
   // Bark-style delete command: close the matching notification, show nothing.
   if (data.type === "delete") {
     await closeNotifications(data.id ? "msg-" + data.id : undefined);
@@ -183,7 +227,9 @@ async function handlePush(event) {
 
   await setBadge(typeof data.badge === "number" ? data.badge : undefined);
 
-  const tag = data.id ? "msg-" + data.id : undefined;
+  // A question gets a stable tag so its answered / expired update replaces it.
+  const isQuestion = Array.isArray(data.choices) && data.choices.length > 0 && data.messageId;
+  const tag = isQuestion ? "q-" + data.messageId : data.id ? "msg-" + data.id : undefined;
   const options = {
     body: data.body || "",
     icon: data.icon || "/icon-192.png",
@@ -194,8 +240,18 @@ async function handlePush(event) {
       copy: data.copy || "",
       id: data.id || "",
       messageId: data.messageId || "",
+      choices: Array.isArray(data.choices) ? data.choices : [],
     },
   };
+  // A question: answer buttons where supported (not iOS); tapping the body opens the
+  // message, which has the buttons too. It stays on screen until answered.
+  if (isQuestion) {
+    const max = (self.Notification && self.Notification.maxActions) || 2;
+    options.actions = options.data.choices
+      .slice(0, max)
+      .map((choice, i) => ({ action: "choice-" + i, title: choice }));
+    options.requireInteraction = true;
+  }
   if (tag) {
     options.tag = tag;
     options.renotify = true;
@@ -205,41 +261,83 @@ async function handlePush(event) {
   await self.registration.showNotification(data.title || texts.defaultTitle || "Notification", options);
 
   // An open app reloads its inbox.
-  const clients = await self.clients.matchAll({ type: "window" });
-  for (const client of clients) client.postMessage({ type: "pushed" });
+  await notifyClients();
 }
 
 self.addEventListener("push", (event) => {
   event.waitUntil(handlePush(event));
 });
 
+/** Posts a notification-button answer with the device secret; true when recorded. */
+async function answerQuestion(messageId, choice) {
+  try {
+    const registrationInfo = (await idbGet("registration")) || {};
+    if (!registrationInfo.deviceSecret) return false;
+    const res = await fetch("/api/me/messages/" + encodeURIComponent(messageId) + "/answer", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Authorization: "Device " + registrationInfo.deviceSecret },
+      body: JSON.stringify({ choice }),
+    });
+    // 409: someone already answered; the message page shows who.
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function notifyClients() {
+  const clients = await self.clients.matchAll({ type: "window" });
+  for (const client of clients) client.postMessage({ type: "pushed" });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  // Explicit url first, then the archived message, then the app root.
-  const data = event.notification.data || {};
-  const target = data.url
+  const notificationData = event.notification.data || {};
+  if (event.action && event.action.startsWith("choice-") && notificationData.messageId) {
+    const choice = (notificationData.choices || [])[Number(event.action.slice("choice-".length))];
+    event.waitUntil(
+      (async () => {
+        if (choice && (await answerQuestion(notificationData.messageId, choice))) {
+          await notifyClients();
+          return;
+        }
+        // Not recorded (signed out, offline, already answered): open the message instead.
+        await openUrl("/messages/" + encodeURIComponent(notificationData.messageId));
+      })()
+    );
+    return;
+  }
+  // A question opens its message (where the buttons are); otherwise the explicit url
+  // first, then the archived message, then the app root.
+  const data = notificationData;
+  const isQuestion = (data.choices || []).length > 0;
+  const target = data.url && !isQuestion
     ? data.url
     : data.messageId
       ? "/messages/" + encodeURIComponent(data.messageId)
       : "/";
+  event.waitUntil(openUrl(target));
+});
+
+/** Focuses an open app window on `target`, or opens one. */
+function openUrl(target) {
   let targetUrl;
   try {
     targetUrl = new URL(target, self.registration.scope).href;
   } catch {
     targetUrl = new URL("/", self.registration.scope).href;
   }
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if (client.url.includes(self.registration.scope) && "focus" in client) {
-          if ("navigate" in client) client.navigate(targetUrl);
-          return client.focus();
-        }
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    for (const client of clients) {
+      if (client.url.includes(self.registration.scope) && "focus" in client) {
+        if ("navigate" in client) client.navigate(targetUrl);
+        return client.focus();
       }
-      return self.clients.openWindow(targetUrl);
-    })
-  );
-});
+    }
+    return self.clients.openWindow(targetUrl);
+  });
+}
 
 self.addEventListener("message", (event) => {
   const data = event.data || {};

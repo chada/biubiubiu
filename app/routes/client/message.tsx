@@ -3,9 +3,17 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, Trash2Icon } from "lucide-react";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader } from "@/components/brand";
-import { MessageView, copyText, messageUrl, useDecrypted } from "@/components/message-view";
+import {
+  MessageView,
+  choicesOf,
+  copyText,
+  messageUrl,
+  notificationTag,
+  questionStatus,
+  useDecrypted,
+} from "@/components/message-view";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { ApiError, apiMe } from "@/lib/api";
+import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
 import { useClient } from "@/lib/client";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import { closeNotification } from "@/lib/push";
@@ -57,6 +65,29 @@ export default function Message() {
     // `t` is deliberately not a dependency: a language switch must not re-fetch.
   }, [id, status, setUnread]);
 
+  // A question answered on another device or expired arrives as a push: refresh it.
+  useEffect(() => {
+    if (!id || status !== "ready" || !("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "pushed") return;
+      apiMe<{ message: ApiMessage }>(`/messages/${encodeURIComponent(id)}`)
+        .then((data) => setMessage(data.message))
+        .catch(() => {});
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [id, status]);
+
+  // Re-render at the deadline so the buttons disappear on time.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!message?.deadline_at || message.answer) return;
+    const ms = message.deadline_at - Date.now();
+    if (ms <= 0) return;
+    const timer = setTimeout(() => setTick(Date.now()), Math.min(ms + 250, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [message]);
+
   const copy = useCallback(async () => {
     if (!message) return;
     await navigator.clipboard.writeText(copyText(message, decrypted));
@@ -72,14 +103,63 @@ export default function Message() {
         method: "DELETE",
       });
       setUnread(data.unread);
-      closeNotification(`msg-${message.notif_id || message.id}`);
+      closeNotification(notificationTag(message));
       navigate("/");
     } catch (err) {
       setError(t.error(err, "common.deleteFailed"));
     }
   }, [message, navigate, setUnread, t]);
 
+  const [answering, setAnswering] = useState("");
+
+  const answer = useCallback(
+    async (choice: string) => {
+      if (!message) return;
+      setAnswering(choice);
+      setError("");
+      try {
+        const res = await fetch(`/api/me/messages/${encodeURIComponent(message.id)}/answer`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Device ${getDeviceSecret()}` },
+          body: JSON.stringify({ choice }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          question?: {
+            answer: string | null;
+            answeredAt: number | null;
+            answeredBy: string | null;
+            deadlineAt: number | null;
+          };
+          unread?: number;
+        };
+        if (data.question) {
+          const { answer: chosen, answeredAt, answeredBy, deadlineAt } = data.question;
+          setMessage({
+            ...message,
+            answer: chosen,
+            answered_at: answeredAt,
+            answered_by: answeredBy,
+            deadline_at: deadlineAt,
+          });
+        }
+        if (res.status === 409) setError(t("question.alreadyAnswered"));
+        else if (res.status === 410) setError(t("question.expiredNow"));
+        else if (!res.ok) setError(t("question.answerFailed"));
+        else {
+          if (typeof data.unread === "number") setUnread(data.unread);
+          closeNotification(notificationTag(message));
+        }
+      } catch {
+        setError(t("question.answerFailed"));
+      } finally {
+        setAnswering("");
+      }
+    },
+    [message, setUnread, t]
+  );
+
   const url = message ? messageUrl(message, decrypted) : null;
+  const choices = message && questionStatus(message) === "open" ? choicesOf(message) : [];
 
   // Opened from a notification while signed out: sign in here, then the message loads.
   if (status === "locked") return <AccountPrompt />;
@@ -91,15 +171,31 @@ export default function Message() {
         {t("nav.inbox")}
       </Link>
 
-      {error ? (
+      {error && (
         <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
         </div>
-      ) : !message ? (
-        <BiuLoader label={t("common.loading")} />
+      )}
+      {!message ? (
+        !error && <BiuLoader label={t("common.loading")} />
       ) : (
         <>
           <MessageView message={message} decrypted={decrypted} decryptError={decryptError} />
+          {choices.length > 0 && (
+            <div className={cn("grid gap-2", choices.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+              {choices.map((choice, i) => (
+                <Button
+                  key={choice}
+                  variant={i === 0 ? "default" : "outline"}
+                  className="h-14 text-base"
+                  disabled={Boolean(answering)}
+                  onClick={() => answer(choice)}
+                >
+                  {answering === choice ? t("common.loading") : choice}
+                </Button>
+              ))}
+            </div>
+          )}
           <div className="flex gap-2">
             {url && (
               <a

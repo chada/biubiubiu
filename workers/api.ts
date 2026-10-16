@@ -23,9 +23,12 @@ import {
 import { accountApi, endUserSession, gateResponse, optionalUser, principalAccount } from './account-api';
 import { getUserById, listUsersWithDeviceCounts } from './account-store';
 import { isAccountsMode } from './accounts';
-import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
+import { PayloadTooLargeError, assertPayloadFits, deliverMessage, notifyQuestionClosed } from './deliver';
 import {
   DEFAULT_GROUP_ID,
+  answerQuestion,
+  getQuestion,
+  waitForAnswer,
   DEVICE_DISABLED,
   DEVICE_PENDING,
   bulkChangeDevices,
@@ -185,7 +188,7 @@ const publicCors = cors({
   allowHeaders: ['Authorization', 'Content-Type', 'X-API-Key'],
   maxAge: 86400,
 });
-for (const path of ['/api/send', '/api/schedule', '/api/vapid-key']) api.use(path, publicCors);
+for (const path of ['/api/send', '/api/schedule', '/api/vapid-key', '/api/questions/*']) api.use(path, publicCors);
 
 // ---------------------------------------------------------------- public API
 
@@ -503,6 +506,42 @@ api.delete('/api/me/messages/:id', async (c) => {
   const changed = device.disabled ? 0 : await hideDeviceMessage(c.env.DB, device.id, c.req.param('id'));
   if (changed === 0) return errorResponse(404, 'Message not found');
   return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
+});
+
+// Answers a question message. The first answer from any device wins.
+api.post('/api/me/messages/:id/answer', async (c) => {
+  const device = c.get('device');
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  if (!message) return errorResponse(404, 'Message not found');
+  const choices = parseJsonArray(message.choices);
+  if (choices.length === 0) return errorResponse(400, 'This message is not a question');
+  const body = await c.req.json<{ choice?: unknown }>().catch(() => null);
+  const choice = typeof body?.choice === 'string' ? body.choice : '';
+  if (!choices.includes(choice)) return errorResponse(400, `choice must be one of: ${choices.join(', ')}`);
+
+  const recorded = await answerQuestion(c.env.DB, message.id, choice, device.name);
+  await markDeviceMessageRead(c.env.DB, device.id, message.id);
+  const question = await getQuestion(c.env.DB, message.id);
+  if (!recorded) {
+    if (question?.expired) return c.json({ success: false, error: 'This question has expired', question }, 410);
+    return c.json({ success: false, error: 'Already answered', question }, 409);
+  }
+  // The answering device already closed its notification; update everyone else's.
+  if (question) c.executionCtx.waitUntil(notifyQuestionClosed(c.env, question, device.id).catch(() => 0));
+  return c.json({ success: true, question, unread: await countDeviceUnread(c.env.DB, device.id) });
+});
+
+// ---------------------------------------------------------------- questions API
+
+/** Longest `wait` a caller may long-poll for an answer. */
+const MAX_QUESTION_WAIT_SECONDS = 60;
+
+// The asker reads the answer with the same send-scoped token. `wait` long-polls up to 60 s.
+api.get('/api/questions/:id', requireScope('send'), async (c) => {
+  const wait = Math.min(Math.max(toInt(c.req.query('wait')) ?? 0, 0), MAX_QUESTION_WAIT_SECONDS);
+  const question = await waitForAnswer(c.env.DB, c.req.param('id'), wait * 1000);
+  if (!question) return errorResponse(404, 'Question not found');
+  return c.json({ success: true, question });
 });
 
 // ---------------------------------------------------------------- admin API

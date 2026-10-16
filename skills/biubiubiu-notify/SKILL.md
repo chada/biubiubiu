@@ -54,6 +54,25 @@ Do not notify:
 - With content the user did not ask to have leave the machine: secrets, tokens,
   personal data, large code excerpts. The server archives every message.
 
+## Asking for a decision
+
+When you are blocked on a decision the user can make in one tap (approve a
+deploy, drop suspicious rows, pick between two options), ask instead of only
+notifying. Use the `ask_human` MCP tool if it is available: it pushes the
+question with answer buttons and returns the chosen answer. Over HTTP, send
+with `"choices": ["…", "…"]`, then poll
+`GET $BIUBIU_URL/api/questions/<messageId>?wait=60`.
+
+- Put enough context in the question to decide from a lock screen: the numbers,
+  what each choice will do, and a `url` for detail.
+- 2 to 4 short choices; put the safe or expected one first, since notification
+  buttons may show only the first two.
+- Set `deadline_seconds` to how long the answer stays valid (default 1 hour). A
+  question about "the current deploy" should not be answerable tomorrow.
+- If it comes back `answered: false`, keep waiting with `get_answer`. If it comes
+  back `expired: true`, take the safe path. Never treat silence as approval.
+- Act on the answer, then send one notification with the outcome.
+
 ## Writing the notification
 
 | Field | Guidance |

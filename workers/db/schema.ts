@@ -198,12 +198,24 @@ export const messages = sqliteTable(
     createdAt: integer('created_at').notNull(),
     expiresAt: integer('expires_at'),
     read: integer('read').notNull().default(0),
+    /** JSON array of answer buttons; set when the message asks the recipient a question. */
+    choices: text('choices'),
+    /** The first answer wins; later answers are rejected. */
+    answer: text('answer'),
+    answeredAt: integer('answered_at'),
+    /** Name of the device that answered. */
+    answeredBy: text('answered_by'),
+    /** After this time a question can no longer be answered. */
+    deadlineAt: integer('deadline_at'),
+    /** When the other devices were told the question is answered or expired. */
+    closedAt: integer('closed_at'),
   },
   (table) => [
     index('idx_messages_created').on(sql`${table.createdAt} DESC`),
     index('idx_messages_group').on(table.groupName),
     index('idx_messages_notif').on(table.notifId),
     index('idx_messages_expires').on(table.expiresAt),
+    index('idx_messages_open_questions').on(table.closedAt, table.deadlineAt),
   ]
 );
 

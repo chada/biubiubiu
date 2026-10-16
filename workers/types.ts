@@ -96,6 +96,15 @@ export interface MessageRow {
   created_at: number;
   expires_at: number | null;
   read: number;
+  /** JSON array of answer buttons, or null for a plain message. */
+  choices: string | null;
+  answer: string | null;
+  answered_at: number | null;
+  answered_by: string | null;
+  /** A question cannot be answered after this time. */
+  deadline_at: number | null;
+  /** When other devices were told the question is answered or expired. */
+  closed_at: number | null;
 }
 
 export interface PushLogRow {
@@ -149,6 +158,10 @@ export interface MessageInput {
   iv?: string;
   /** Bark `delete=1`: delete the notification/history entry identified by notifId. */
   delete?: boolean;
+  /** Answer buttons: the message becomes a question the recipient answers from the notification or inbox. */
+  choices?: string[];
+  /** Seconds after delivery that a question stays answerable; set whenever `choices` is. */
+  answerWithin?: number;
 }
 
 /** Who should receive a message. */
@@ -184,8 +197,17 @@ export interface PushPayload {
   iv?: string;
   /** Message center id, set when the message was archived. */
   messageId?: string;
-  /** `delete` asks the SW to close the matching notification instead of showing one. */
-  type?: 'delete';
+  /**
+   * `delete` asks the SW to close the matching notification instead of showing one;
+   * `question-closed` replaces a question's notification once it is answered or expired.
+   */
+  type?: 'delete' | 'question-closed';
+  /** Answer buttons, shown as notification actions where the platform supports them. */
+  choices?: string[];
+  /** `question-closed`: the answer, or absent when the question expired unanswered. */
+  answer?: string;
+  /** `question-closed`: the device that answered. */
+  answeredBy?: string;
 }
 
 export interface DeliveryResult {

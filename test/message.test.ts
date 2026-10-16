@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeMessage, normalizeTarget } from "../workers/message";
+import { topicForId } from "../workers/util";
 
 describe("normalizeMessage", () => {
   it("reads a boolean-like markdown string next to a body as a flag", () => {
@@ -99,5 +100,17 @@ describe("normalizeTarget", () => {
     expect(normalizeTarget({ deviceKeys: [], toGroup: "g", userId: "u" })).toEqual({ toGroup: "g" });
     expect(normalizeTarget({ userId: "u" })).toEqual({ userId: "u" });
     expect(normalizeTarget({})).toEqual({});
+  });
+});
+
+describe("topicForId", () => {
+  // Apple rejects a topic that is not decodable base64url (length 4n+1) with BadWebPushTopic.
+  it("is always 32 base64url-safe chars, even for ids that would pass through", async () => {
+    for (const id of ["biubiubiu-dogfood", "demo-weekly-1792123423782", "claude-dogfood", "x", "a".repeat(100)]) {
+      const topic = await topicForId(id);
+      expect(topic).toMatch(/^[0-9a-f]{32}$/);
+      expect(await topicForId(id)).toBe(topic);
+    }
+    expect(await topicForId("a")).not.toBe(await topicForId("b"));
   });
 });

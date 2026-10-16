@@ -12,8 +12,16 @@ import {
   type Principal,
 } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
-import { normalizeMessage, normalizeTarget } from './message';
-import { deviceGroupNames, insertScheduled, listDevices, listMessages, listScheduled } from './store';
+import { MAX_ANSWER_WITHIN_SECONDS, MAX_CHOICES, MAX_CHOICE_LENGTH, normalizeMessage, normalizeTarget } from './message';
+import {
+  deviceGroupNames,
+  insertScheduled,
+  listDevices,
+  listMessages,
+  listScheduled,
+  waitForAnswer,
+  type QuestionState,
+} from './store';
 import type { Env, MessageInput, Scope, SendTarget } from './types';
 import { groupFields, parseTime } from './util';
 
@@ -37,6 +45,48 @@ function buildTarget(args: { device_keys?: string[]; to_group?: string }): SendT
 }
 
 const RATE_LIMITED = { error: 'rate limit exceeded' };
+
+const DEFAULT_CHOICES = ['Approve', 'Deny'];
+const DEFAULT_WAIT_SECONDS = 120;
+/** An agent's question goes stale sooner than a script's (24 h). */
+const DEFAULT_DEADLINE_SECONDS = 3600;
+/** A tool call holds the HTTP request open while it waits; keep it well inside client timeouts. */
+const MAX_WAIT_SECONDS = 300;
+
+function waitMs(seconds: number | undefined): number {
+  return Math.min(Math.max(seconds ?? DEFAULT_WAIT_SECONDS, 0), MAX_WAIT_SECONDS) * 1000;
+}
+
+const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : null);
+
+/** What the agent sees: the answer, that it expired, or how to keep waiting. */
+function questionResult(question: QuestionState) {
+  if (question.expired) {
+    return textResult({
+      question_id: question.id,
+      answered: false,
+      expired: true,
+      deadline: iso(question.deadlineAt),
+      note: 'The question expired without an answer. Treat it as not approved and take the safe path.',
+    });
+  }
+  if (question.answered) {
+    return textResult({
+      question_id: question.id,
+      answered: true,
+      answer: question.answer,
+      answered_by: question.answeredBy,
+      answered_at: iso(question.answeredAt),
+    });
+  }
+  return textResult({
+    question_id: question.id,
+    answered: false,
+    expired: false,
+    deadline: iso(question.deadlineAt),
+    note: 'No answer yet. Call get_answer with this question_id to keep waiting; do not proceed as if approved.',
+  });
+}
 
 function createServer(env: Env, principal: Principal): McpServer {
   const server = new McpServer({ name: 'biubiubiu', version: '1.0.0' });
@@ -79,6 +129,97 @@ function createServer(env: Env, principal: Principal): McpServer {
         if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
         throw err;
       }
+    }
+  );
+
+  server.registerTool(
+    'ask_human',
+    {
+      title: 'Ask the human a question',
+      description:
+        "Push a question to the user's phone or desktop with answer buttons, then wait for their tap. " +
+        'Use it for approvals and decisions that should not wait for the user to return to the terminal: ' +
+        'before a destructive or irreversible step, when results look surprising, or to pick between options. ' +
+        'Returns the chosen answer, or answered=false after wait_seconds; then call get_answer to keep waiting. ' +
+        'After deadline_seconds the question expires (expired=true) and can no longer be answered.',
+      inputSchema: {
+        question: z.string().describe('The question, with enough context to decide from a lock screen'),
+        title: z.string().optional().describe('Short headline, e.g. "Approve deploy?"'),
+        choices: z
+          .array(z.string().max(MAX_CHOICE_LENGTH))
+          .min(2)
+          .max(MAX_CHOICES)
+          .optional()
+          .describe(`2-${MAX_CHOICES} short answer buttons (default ${DEFAULT_CHOICES.join(' / ')}). ` +
+            'Put the safe or expected answer first: notifications may show only the first two.'),
+        markdown: z.boolean().optional().describe('Render the question as Markdown in the message center'),
+        url: z.string().optional().describe('Link with more detail (a PR, dashboard or report)'),
+        group: z.string().optional().describe('Display group (default "questions")'),
+        level: levelSchema.optional().describe('Notification level (default timeSensitive)'),
+        wait_seconds: z
+          .number()
+          .optional()
+          .describe(`How long to wait for the answer (default ${DEFAULT_WAIT_SECONDS}, max ${MAX_WAIT_SECONDS})`),
+        deadline_seconds: z
+          .number()
+          .optional()
+          .describe(
+            `How long the question stays answerable (default ${DEFAULT_DEADLINE_SECONDS}, min 60, max ${MAX_ANSWER_WITHIN_SECONDS}). ` +
+              'Set it to how long the answer stays valid: a tap after this is rejected.'
+          ),
+        device_keys: z.array(z.string()).optional().describe('Specific device keys to ask'),
+        to_group: z.string().optional().describe('Ask the devices in this device group'),
+      },
+    },
+    async (args) => {
+      const blocked = await checkSend();
+      if (blocked) return blocked;
+      const input = buildInput({
+        title: args.title ?? 'Question',
+        body: args.question,
+        markdown: args.markdown,
+        url: args.url,
+        group: args.group ?? 'questions',
+        level: args.level ?? 'timeSensitive',
+        choices: args.choices ?? DEFAULT_CHOICES,
+        answerWithin: args.deadline_seconds ?? DEFAULT_DEADLINE_SECONDS,
+      });
+      let messageId: string | null;
+      try {
+        const result = await deliverMessage(env, input, scopedTarget(buildTarget(args), principal));
+        if (result.sent === 0) {
+          return textResult({ error: 'The question reached no device', delivery: result }, true);
+        }
+        messageId = result.messageId;
+      } catch (err) {
+        if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
+        throw err;
+      }
+      const question = messageId ? await waitForAnswer(env.DB, messageId, waitMs(args.wait_seconds)) : null;
+      if (!question) return textResult({ error: 'question was not archived' }, true);
+      return questionResult(question);
+    }
+  );
+
+  server.registerTool(
+    'get_answer',
+    {
+      title: 'Get the answer to a question',
+      description: 'Wait for, or check, the answer to a question sent with ask_human.',
+      inputSchema: {
+        question_id: z.string().describe('question_id returned by ask_human'),
+        wait_seconds: z
+          .number()
+          .optional()
+          .describe(`How long to wait (default ${DEFAULT_WAIT_SECONDS}, max ${MAX_WAIT_SECONDS}); 0 just checks`),
+      },
+    },
+    async (args) => {
+      const blocked = denied('send');
+      if (blocked) return blocked;
+      const question = await waitForAnswer(env.DB, args.question_id, waitMs(args.wait_seconds));
+      if (!question) return textResult({ error: 'question not found' }, true);
+      return questionResult(question);
     }
   );
 

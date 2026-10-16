@@ -49,6 +49,18 @@ claude mcp add --transport http biubiubiu https://push.example.com/mcp \
 Other MCP clients take the same URL and `Authorization` header. Add the `read`
 scope to the token if the agent should also list devices, messages or scheduled pushes.
 
+### Asking you from your phone
+
+The `ask_human` tool turns a notification into a two-way channel: the agent
+pushes a question with answer buttons, you tap one on your lock screen (or in
+the app), and the tool call returns your answer so the agent carries on. Try it
+in Claude Code:
+
+> Before you run the migration, use ask_human to check with me on my phone.
+
+`npm run demo` (with `BIUBIU_URL` and `BIUBIU_TOKEN` set) runs a scripted
+analyst agent that finds a revenue anomaly and asks you what to do about it.
+
 ## Agent skill
 
 [`skills/biubiubiu-notify`](../skills/biubiubiu-notify/SKILL.md) is an

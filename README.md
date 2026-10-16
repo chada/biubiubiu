@@ -26,6 +26,8 @@ notifications.
 - **Built for AI agents** — native Model Context Protocol support via `POST /mcp`, an
   [agent skill](skills/biubiubiu-notify/SKILL.md) and Claude Code hooks, so agents ping you when
   they finish or need you (see [AI agents](doc/agents.md)).
+- **Ask the human** — an agent's `ask_human` call pushes a question with answer buttons and
+  waits for your tap, so approvals happen from your lock screen instead of the terminal.
 - **Optional user accounts** — share one server with family or a team: invites, email + password
   sign-in, each person's own devices and inbox, and personal send tokens (Workers Paid; see
   [Deployment](doc/deployment.md#user-accounts-workers-paid)).

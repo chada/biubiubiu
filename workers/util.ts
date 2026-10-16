@@ -120,9 +120,12 @@ export function pushTtlSeconds(messageTtl: number | undefined): number {
   return Math.min(Math.max(messageTtl, 60), MAX_PUSH_TTL);
 }
 
-/** Topic must be <=32 chars of [A-Za-z0-9_-]; falls back to a stable hash. */
+/**
+ * The Web Push Topic for a notification id: always a 32-char hash. RFC 8030 makes the topic
+ * base64url, and Apple rejects one that does not decode (any length of 4n+1, e.g.
+ * "biubiubiu-dogfood") with 400 BadWebPushTopic, so ids are never passed through as-is.
+ */
 export async function topicForId(id: string): Promise<string> {
-  if (/^[A-Za-z0-9_-]{1,32}$/.test(id)) return id;
   return (await sha256Hex(id)).slice(0, 32);
 }
 

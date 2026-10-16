@@ -79,6 +79,14 @@ export const es = {
   "detail.confirmHide":
     "¿Quitar este mensaje de este dispositivo? Los demás dispositivos y el archivo del panel lo conservan.",
   "detail.unavailable": "Este mensaje no está disponible en este dispositivo.",
+  "question.needsAnswer": "Espera tu respuesta",
+  "question.answered": "Respondido: {answer}",
+  "question.answeredBy": "Respondido «{answer}» en {device}, {time}",
+  "question.alreadyAnswered": "Ya se respondió en otro dispositivo.",
+  "question.answerFailed": "No se pudo enviar tu respuesta",
+  "question.expired": "Caducó sin respuesta",
+  "question.answerBy": "Responde antes de {time}",
+  "question.expiredNow": "Esta pregunta ha caducado.",
 
   "activity.description": "Cada entrega, una fila por mensaje × dispositivo, de la más reciente a la más antigua.",
   "activity.empty": "Aún no hay entregas.",

@@ -1,6 +1,32 @@
 import type { MessageInput, SendTarget } from './types';
 import { isTrue, normalizeLevel, toInt } from './util';
 
+export const MAX_CHOICES = 4;
+export const MAX_CHOICE_LENGTH = 40;
+/** How long a question stays answerable unless the sender says otherwise. */
+export const DEFAULT_ANSWER_WITHIN_SECONDS = 24 * 3600;
+export const MAX_ANSWER_WITHIN_SECONDS = 7 * 24 * 3600;
+
+/** `answerWithin` seconds clamped to 1 minute .. 7 days; the default when missing or invalid. */
+export function normalizeAnswerWithin(value: unknown): number {
+  const seconds = toInt(value);
+  if (seconds === undefined || seconds <= 0) return DEFAULT_ANSWER_WITHIN_SECONDS;
+  return Math.min(Math.max(seconds, 60), MAX_ANSWER_WITHIN_SECONDS);
+}
+
+/**
+ * Answer buttons from a JSON array or a comma-separated string: trimmed, de-duplicated,
+ * at most MAX_CHOICES of at most MAX_CHOICE_LENGTH characters. Undefined when none remain.
+ */
+export function normalizeChoices(value: unknown): string[] | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const raw = Array.isArray(value) ? value : String(value).split(',');
+  const choices = [
+    ...new Set(raw.map((c) => Array.from(String(c).trim()).slice(0, MAX_CHOICE_LENGTH).join('')).filter(Boolean)),
+  ].slice(0, MAX_CHOICES);
+  return choices.length > 0 ? choices : undefined;
+}
+
 /**
  * Normalizes message params from any transport (JSON API, Bark params, MCP arguments).
  * Values may be JSON booleans/numbers or Bark-style strings.
@@ -18,6 +44,7 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
   const markdown = mdIsContent ? true : isTrue(typeof md === 'string' ? md.trim().toLowerCase() : md);
   const body = mdIsContent ? (md as string) : String(params.body ?? md ?? '');
   const id = params.id;
+  const choices = normalizeChoices(params.choices);
   return {
     title: String(params.title ?? '').trim(),
     subtitle: String(params.subtitle ?? '').trim(),
@@ -32,11 +59,14 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
     copy: params.copy ? String(params.copy) : undefined,
     action: params.action ? String(params.action) : undefined,
     notifId: id !== undefined && id !== null && String(id) !== '' ? String(id) : undefined,
-    isArchive: params.isArchive === undefined ? true : isTrue(params.isArchive),
+    // A question needs an archived message to hold its answer.
+    isArchive: choices || params.isArchive === undefined ? true : isTrue(params.isArchive),
     ttl: toInt(params.ttl),
     ciphertext: params.ciphertext ? String(params.ciphertext) : undefined,
     iv: params.iv !== undefined && params.iv !== null ? String(params.iv) : undefined,
     delete: isTrue(params.delete),
+    choices,
+    answerWithin: choices ? normalizeAnswerWithin(params.answerWithin) : undefined,
   };
 }
 

@@ -1,4 +1,5 @@
 import { buildPushHTTPRequest, type PushMessage } from '@pushforge/builder';
+import { normalizeAnswerWithin } from './message';
 import type { DeliveryResult, DeviceRow, Env, MessageInput, PushPayload, SendTarget } from './types';
 import {
   deleteDeviceStatement,
@@ -6,6 +7,8 @@ import {
   insertMessage,
   listDevicesForTarget,
   pushLogStatement,
+  recipientsOf,
+  type QuestionState,
   touchDeviceStatement,
 } from './store';
 import {
@@ -93,6 +96,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
     const payload: PushPayload = { title: '', body: '', ciphertext: input.ciphertext, iv: input.iv ?? '' };
     if (input.notifId) payload.id = input.notifId;
     if (messageId) payload.messageId = messageId;
+    if (input.choices) payload.choices = input.choices;
     const bytes = payloadBytes(payload);
     if (bytes > PAYLOAD_BUDGET_BYTES) {
       throw new PayloadTooLargeError(
@@ -116,6 +120,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
   if (input.level) payload.level = input.level;
   if (input.action) payload.action = input.action;
   if (messageId) payload.messageId = messageId;
+  if (input.choices) payload.choices = input.choices;
 
   if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) return payload;
   delete payload.copy;
@@ -312,6 +317,13 @@ export async function deliverMessage(
       created_at: now,
       expires_at: input.ttl ? now + input.ttl * 1000 : null,
       read: 0,
+      choices: input.choices ? JSON.stringify(input.choices) : null,
+      answer: null,
+      answered_at: null,
+      answered_by: null,
+      // Counted from delivery, so a scheduled question gets its full window.
+      deadline_at: input.choices ? now + normalizeAnswerWithin(input.answerWithin) * 1000 : null,
+      closed_at: null,
     });
   }
 
@@ -346,4 +358,47 @@ export async function deliverMessage(
   await runBatch(env, statements);
 
   return result;
+}
+
+/**
+ * Replaces a question's notification on its other recipients once it is answered or
+ * expired, so a stale question cannot be tapped. Web Push expects every push to show a
+ * notification, so this updates it in place rather than closing it silently. Best effort:
+ * nothing is logged, since the inbox is derived from the delivery log.
+ */
+export async function notifyQuestionClosed(
+  env: Env,
+  question: QuestionState,
+  excludeDeviceId?: string,
+  options: DeliverOptions = {}
+): Promise<number> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
+  const devices = await recipientsOf(env.DB, question.id, excludeDeviceId);
+  if (devices.length === 0) return 0;
+  const { privateJWK } = await getVapidKeys(env);
+  const payload: PushPayload = {
+    type: 'question-closed',
+    title: question.title,
+    body: ' ',
+    group: question.group,
+    messageId: question.id,
+  };
+  if (question.answer !== null) payload.answer = question.answer;
+  if (question.answeredBy) payload.answeredBy = question.answeredBy;
+  const input: MessageInput = {
+    title: question.title,
+    subtitle: '',
+    body: '',
+    markdown: false,
+    group: question.group,
+    level: 'passive',
+    isArchive: false,
+  };
+  const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
+    sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep)
+  );
+  const gone = devices.filter((_, i) => outcomes[i].gone).map((d) => deleteDeviceStatement(env.DB, d.id));
+  await runBatch(env, gone);
+  return outcomes.filter((o) => o.ok).length;
 }

@@ -52,6 +52,63 @@ export function copyText(message: ApiMessage, decrypted: Decrypted | null): stri
   return message.copy_text || decrypted?.body || message.body;
 }
 
+/** The answer buttons of a question message; empty for a plain message. */
+export function choicesOf(message: ApiMessage): string[] {
+  if (!message.choices) return [];
+  try {
+    const value: unknown = JSON.parse(message.choices);
+    return Array.isArray(value) ? value.filter((c): c is string => typeof c === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export type QuestionStatus = "open" | "answered" | "expired";
+
+/** Where a question stands; null for a plain message. */
+export function questionStatus(message: ApiMessage, now = Date.now()): QuestionStatus | null {
+  if (choicesOf(message).length === 0) return null;
+  if (message.answer) return "answered";
+  return message.deadline_at && message.deadline_at <= now ? "expired" : "open";
+}
+
+/** The tag the service worker gave this message's notification. */
+export function notificationTag(message: ApiMessage): string {
+  return choicesOf(message).length > 0 ? `q-${message.id}` : `msg-${message.notif_id || message.id}`;
+}
+
+/** Who answered a question and when, that it expired, or its deadline while open. */
+function AnswerNote({ message }: { message: ApiMessage }) {
+  const { t } = useI18n();
+  const status = questionStatus(message);
+  if (status === "answered") {
+    return (
+      <div className="rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm">
+        {t("question.answeredBy", {
+          answer: message.answer ?? "",
+          device: message.answered_by || "?",
+          time: message.answered_at ? formatDateTime(message.answered_at) : "",
+        })}
+      </div>
+    );
+  }
+  if (status === "expired") {
+    return (
+      <div className="rounded-lg border border-border bg-muted p-3 text-sm text-muted-foreground">
+        {t("question.expired")}
+      </div>
+    );
+  }
+  if (status === "open" && message.deadline_at) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t("question.answerBy", { time: formatDateTime(message.deadline_at) })}
+      </p>
+    );
+  }
+  return null;
+}
+
 export function messageUrl(message: ApiMessage, decrypted: Decrypted | null): string | null {
   return decrypted?.url || message.url;
 }
@@ -104,10 +161,12 @@ export function MessageView({
             {url}
           </a>
         )}
+        <AnswerNote message={message} />
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{message.group_name}</Badge>
           {message.level !== "active" && <Badge variant="secondary">{message.level}</Badge>}
           {message.encrypted === 1 && <Badge variant="secondary">{t("detail.e2e")}</Badge>}
+          {questionStatus(message) === "open" && <Badge>{t("question.needsAnswer")}</Badge>}
           {message.notif_id && (
             <Badge variant="outline" className="font-mono text-xs">
               id: {message.notif_id}

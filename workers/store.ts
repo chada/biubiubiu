@@ -1,4 +1,5 @@
 import { afterCursor, pageSize, toPage, type Cursor, type Page } from './pagination';
+import { parseJsonArray } from './util';
 import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
 const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
@@ -331,8 +332,8 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
     .prepare(
       `INSERT INTO messages (id, notif_id, title, subtitle, body, body_type, url, group_name, icon, image,
          level, badge, copy_text, action, is_archive, encrypted, ciphertext, iv, ttl_seconds, created_at,
-         expires_at, read)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         expires_at, read, choices, deadline_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       row.id,
@@ -356,7 +357,9 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
       row.ttl_seconds,
       row.created_at,
       row.expires_at,
-      row.read
+      row.read,
+      row.choices,
+      row.deadline_at
     )
     .run();
 }
@@ -564,7 +567,8 @@ export function pruneScheduled(db: D1Database, before: number): Promise<number> 
 // `read` comes from the device's own log row, not the global messages.read flag.
 const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
   m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted, m.ciphertext,
-  m.iv, m.ttl_seconds, m.created_at, m.expires_at`;
+  m.iv, m.ttl_seconds, m.created_at, m.expires_at, m.choices, m.answer, m.answered_at, m.answered_by,
+  m.deadline_at`;
 const INBOX_FROM = `FROM push_logs l JOIN messages m ON m.id = l.message_id
   WHERE l.device_id = ? AND l.status = 'sent' AND l.hidden = 0
     AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
@@ -920,4 +924,119 @@ export async function touchApiToken(
     )
     .bind(now, id, now - minIntervalMs)
     .run();
+}
+
+// ---------------------------------------------------------------- questions
+
+const QUESTION_POLL_MS = 1500;
+
+/** A question's state: its choices, the first answer if any, and its deadline. */
+export interface QuestionState {
+  id: string;
+  title: string;
+  group: string;
+  choices: string[];
+  answered: boolean;
+  answer: string | null;
+  answeredAt: number | null;
+  answeredBy: string | null;
+  deadlineAt: number | null;
+  /** Unanswered and past its deadline: it can no longer be answered. */
+  expired: boolean;
+}
+
+type QuestionRow = Pick<
+  MessageRow,
+  'id' | 'title' | 'group_name' | 'choices' | 'answer' | 'answered_at' | 'answered_by' | 'deadline_at'
+>;
+
+function toQuestion(row: QuestionRow, now = Date.now()): QuestionState {
+  return {
+    id: row.id,
+    title: row.title,
+    group: row.group_name,
+    choices: parseJsonArray(row.choices),
+    answered: row.answer !== null,
+    answer: row.answer,
+    answeredAt: row.answered_at,
+    answeredBy: row.answered_by,
+    deadlineAt: row.deadline_at,
+    expired: row.answer === null && row.deadline_at !== null && row.deadline_at <= now,
+  };
+}
+
+const QUESTION_FIELDS = 'id, title, group_name, choices, answer, answered_at, answered_by, deadline_at';
+
+/** Null when the message does not exist or is not a question. */
+export async function getQuestion(db: D1Database, id: string): Promise<QuestionState | null> {
+  const row = await db
+    .prepare(`SELECT ${QUESTION_FIELDS} FROM messages WHERE id = ? AND choices IS NOT NULL`)
+    .bind(id)
+    .first<QuestionRow>();
+  return row ? toQuestion(row) : null;
+}
+
+/**
+ * Records the answer unless the question is already answered or past its deadline, and
+ * marks it closed. Returns whether this call recorded it.
+ */
+export async function answerQuestion(db: D1Database, id: string, answer: string, by: string): Promise<boolean> {
+  const now = Date.now();
+  const res = await db
+    .prepare(
+      `UPDATE messages SET answer = ?, answered_at = ?, answered_by = ?, closed_at = ?
+       WHERE id = ? AND answer IS NULL AND (deadline_at IS NULL OR deadline_at > ?)`
+    )
+    .bind(answer, now, by, now, id, now)
+    .run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Claims up to `limit` unanswered questions past their deadline by marking them closed,
+ * so overlapping cron runs never close one twice.
+ */
+export async function claimExpiredQuestions(db: D1Database, now: number, limit = 50): Promise<QuestionState[]> {
+  const { results } = await db
+    .prepare(
+      `UPDATE messages SET closed_at = ?
+       WHERE id IN (SELECT id FROM messages
+                    WHERE closed_at IS NULL AND deadline_at <= ? AND answer IS NULL LIMIT ?)
+       RETURNING ${QUESTION_FIELDS}`
+    )
+    .bind(now, now, limit)
+    .all<QuestionRow>();
+  return (results ?? []).map((row) => toQuestion(row, now));
+}
+
+/** Devices a message was delivered to, except `excludeDeviceId`. */
+export async function recipientsOf(db: D1Database, messageId: string, excludeDeviceId?: string): Promise<DeviceRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT d.* FROM devices d JOIN push_logs l ON l.device_id = d.id
+       WHERE l.message_id = ? AND l.status = 'sent' AND d.id != ? AND d.disabled = 0`
+    )
+    .bind(messageId, excludeDeviceId ?? '')
+    .all<DeviceRow>();
+  return results ?? [];
+}
+
+/**
+ * Polls until the question is answered, expires, or `waitMs` passes. Returns null for an
+ * unknown id. `sleep` is injectable for tests.
+ */
+export async function waitForAnswer(
+  db: D1Database,
+  id: string,
+  waitMs: number,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))
+): Promise<QuestionState | null> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const state = await getQuestion(db, id);
+    if (!state || state.answered || state.expired || Date.now() >= deadline) return state;
+    // Wake up at the question's own deadline if that comes first.
+    const until = Math.min(deadline, state.deadlineAt ?? deadline);
+    await sleep(Math.min(QUESTION_POLL_MS, Math.max(0, until - Date.now())));
+  }
 }

@@ -15,7 +15,8 @@
     "setup": "node scripts/setup.mjs",
     "brand": "node scripts/brand.mjs",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "demo": "node scripts/demo-ask-human.mjs"
   },
   "cloudflare": {
     "bindings": {

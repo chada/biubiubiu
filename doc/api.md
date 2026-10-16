@@ -150,12 +150,17 @@ curl -X POST https://push.example.com/api/send \
 -d '{"body":"job done","toGroup":"vip","badge":1,"id":"deploy-status","ttl":3600}'
 -d '{"body":"later","scheduledAt":"2026-10-11T09:00:00Z"}'
 -d '{"ciphertext":"…","iv":"1234567890123456"}'
+
+# Ask a question with answer buttons, then long-poll for the answer
+-d '{"title":"Deploy?","body":"v2.3.1 passed staging","choices":["Ship it","Hold"],"answerWithin":1800}'
+curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorization: Bearer <TOKEN>"
 ```
 
 | Endpoint | Scope | Description |
 | --- | --- | --- |
 | `POST /api/send` | `send` | Send (or schedule with `scheduledAt`); returns `{sent, failed, skipped, total}` |
 | `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
+| `GET /api/questions/:id` (`?wait=`) | `send` | A question's `choices`, its first `answer`, `answeredAt` and `answeredBy` (device name), `deadlineAt` and `expired`; `wait` (up to 60 s) holds the request until it is answered or expires |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes, latest `scheduledAt` first, with `nextCursor` for the next page / cancel one |
 | `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them); `pending` tells a device waiting for approval apart from one an admin disabled |
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
@@ -179,8 +184,25 @@ device secret is not accepted anywhere else.
 | `GET /api/me/messages` (`?group=&limit=&cursor=`) | Messages delivered to this device (sent, not hidden, unexpired), newest first, with this device's `unread` count and `nextCursor` for the next page (`before=` still works) |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
+| `POST /api/me/messages/:id/answer` | Answer a question with `{"choice": "…"}`; the first answer from any device wins, a later one gets `409`, one after the deadline `410` |
 
 A pending (not yet approved) device gets an empty inbox.
+
+### Questions
+
+Add `choices` (2 to 4 short labels, as a JSON array or a comma-separated string) to
+any send and the message becomes a question. It is always archived; the response's
+`messageId` is the question id. Android and desktop browsers show the choices as
+notification buttons (Chrome shows the first two); everywhere else, including iOS,
+tapping the notification opens the message with all the buttons. The first answer
+from any device is recorded; read it with `GET /api/questions/:id`, or let an agent
+use the `ask_human` MCP tool.
+
+A question stays answerable for `answerWithin` seconds after delivery (default 24 hours,
+1 minute to 7 days); after that it is `expired` and answers are rejected. Once it is
+answered or expires, the other devices' notifications are replaced with the outcome
+(no buttons), so a stale question can't be tapped. On a device where the notification
+was already dismissed, this shows a silent notification with the outcome.
 
 ### Delivery behaviour
 
@@ -376,10 +398,17 @@ curl -X POST https://push.example.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Tools: `send_notification`, `schedule_notification` (scope `send`) and
-`list_scheduled`, `list_devices`, `list_messages` (scope `read`).
-`send_notification` and `schedule_notification` count toward the same
+Tools: `send_notification`, `schedule_notification`, `ask_human`, `get_answer`
+(scope `send`) and `list_scheduled`, `list_devices`, `list_messages` (scope `read`).
+`send_notification`, `schedule_notification` and `ask_human` count toward the same
 60/minute send limit as the HTTP API.
+
+`ask_human` sends a [question](#questions) (default choices `Approve` / `Deny`,
+group `questions`, level `timeSensitive`, `deadline_seconds` 3600) and waits up to
+`wait_seconds` (default 120, max 300) for the answer. It returns
+`{question_id, answered, answer, answered_by}`; when nobody has answered yet,
+`get_answer` with the `question_id` keeps waiting. Past its deadline it returns
+`expired: true`, and the agent should take the safe path.
 
 ## End-to-end encryption
 

@@ -1,8 +1,9 @@
 import { isAccountsMode } from './accounts';
 import { cleanupAccounts } from './account-store';
 import { isActiveUser } from './auth';
-import { deliverMessage, type DeliverOptions } from './deliver';
+import { deliverMessage, notifyQuestionClosed, type DeliverOptions } from './deliver';
 import {
+  claimExpiredQuestions,
   claimScheduled,
   completeScheduled,
   deleteExpiredMessages,
@@ -65,6 +66,19 @@ export async function runDueScheduled(
     }
   }
   return { sent, failed };
+}
+
+/** Tells recipients of questions that passed their deadline unanswered. Every-minute cron. */
+export async function closeExpiredQuestions(env: Env, at = Date.now(), options: DeliverOptions = {}): Promise<number> {
+  const expired = await claimExpiredQuestions(env.DB, at);
+  for (const question of expired) {
+    try {
+      await notifyQuestionClosed(env, question, undefined, options);
+    } catch {
+      /* best effort: the inbox shows it expired regardless */
+    }
+  }
+  return expired.length;
 }
 
 export const DEFAULT_RETENTION_DAYS = 30;

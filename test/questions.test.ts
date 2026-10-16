@@ -1,0 +1,317 @@
+import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../workers/app";
+import { normalizeAnswerWithin, normalizeChoices, normalizeMessage } from "../workers/message";
+import { closeExpiredQuestions } from "../workers/scheduled";
+import { waitForAnswer } from "../workers/store";
+import type { Env } from "../workers/types";
+import { FIXTURES, MASTER_KEY } from "./fixtures";
+
+const ORIGIN = "https://pwa.test";
+const realFetch = globalThis.fetch;
+/** Push service endpoints hit, in order. */
+let pushed: string[] = [];
+
+/** Calls the worker and waits for its waitUntil work (e.g. closing pushes). */
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const request = new Request(`${ORIGIN}${path}`, init);
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request as unknown as Parameters<typeof worker.fetch>[0], env as unknown as Env, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+async function jsonCall<T>(path: string, init: RequestInit = {}): Promise<{ status: number; body: T }> {
+  const res = await call(path, init);
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as T };
+}
+
+const admin = { Authorization: `Bearer ${MASTER_KEY}`, "Content-Type": "application/json" };
+
+function deviceHeaders(secret: string): Record<string, string> {
+  return { Authorization: `Device ${secret}`, "Content-Type": "application/json" };
+}
+
+/** Subscribes an approved device and returns its secret. */
+async function subscribe(endpoint: string, name: string): Promise<string> {
+  const { status, body } = await jsonCall<{ deviceSecret: string }>("/api/subscribe", {
+    method: "POST",
+    headers: admin,
+    body: JSON.stringify({ endpoint, name, keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth } }),
+  });
+  expect(status).toBe(200);
+  return body.deviceSecret;
+}
+
+interface Question {
+  id: string;
+  choices: string[];
+  answered: boolean;
+  answer: string | null;
+  answeredBy: string | null;
+  deadlineAt: number | null;
+  expired: boolean;
+}
+
+/** Moves a question's deadline into the past. */
+async function expire(id: string): Promise<void> {
+  await env.DB.prepare("UPDATE messages SET deadline_at = ? WHERE id = ?").bind(Date.now() - 1000, id).run();
+}
+
+async function ask(choices: unknown = ["Ship it", "Hold"], extra: Record<string, unknown> = {}): Promise<string> {
+  const { status, body } = await jsonCall<{ messageId: string; sent: number }>("/api/send", {
+    method: "POST",
+    headers: admin,
+    body: JSON.stringify({ title: "Deploy?", body: "v2 is ready", choices, ...extra }),
+  });
+  expect(status).toBe(200);
+  expect(body.sent).toBeGreaterThan(0);
+  return body.messageId;
+}
+
+function answer(id: string, secret: string, choice: string) {
+  return jsonCall<{ success: boolean; question?: Question }>(`/api/me/messages/${id}/answer`, {
+    method: "POST",
+    headers: deviceHeaders(secret),
+    body: JSON.stringify({ choice }),
+  });
+}
+
+function mcpTool(name: string, args: Record<string, unknown>) {
+  return call("/mcp", {
+    method: "POST",
+    headers: { ...admin, Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  }).then(async (res) => {
+    const body = (await res.json()) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } };
+    return { isError: Boolean(body.result?.isError), data: JSON.parse(body.result?.content?.[0]?.text ?? "{}") };
+  });
+}
+
+beforeAll(() => {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("https://push.example.com")) {
+      pushed.push(url);
+      return new Response(null, { status: 201 });
+    }
+    return realFetch(input as RequestInfo, init);
+  });
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+beforeEach(async () => {
+  pushed = [];
+  for (const table of ["devices", "messages", "push_logs", "scheduled", "api_tokens"]) {
+    await env.DB.prepare(`DELETE FROM ${table}`).run();
+  }
+});
+
+describe("normalizeChoices", () => {
+  it("accepts arrays and comma-separated strings, trimmed and de-duplicated", () => {
+    expect(normalizeChoices(["Yes", " No ", "Yes", ""])).toEqual(["Yes", "No"]);
+    expect(normalizeChoices("Approve, Deny")).toEqual(["Approve", "Deny"]);
+    expect(normalizeChoices(undefined)).toBeUndefined();
+    expect(normalizeChoices([" ", ""])).toBeUndefined();
+  });
+
+  it("caps the count and the length", () => {
+    expect(normalizeChoices(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "c", "d"]);
+    expect(normalizeChoices(["x".repeat(50)])?.[0]).toHaveLength(40);
+  });
+
+  it("forces a question to be archived", () => {
+    expect(normalizeMessage({ body: "q", choices: ["a", "b"], isArchive: false }).isArchive).toBe(true);
+    expect(normalizeMessage({ body: "plain", isArchive: false }).isArchive).toBe(false);
+  });
+});
+
+describe("answering a question", () => {
+  it("records the first answer and rejects later ones", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const laptop = await subscribe("https://push.example.com/laptop", "Laptop");
+    const id = await ask();
+
+    const inbox = await jsonCall<{ messages: Array<{ id: string; choices: string; answer: string | null }> }>(
+      "/api/me/messages",
+      { headers: deviceHeaders(phone) }
+    );
+    expect(JSON.parse(inbox.body.messages[0].choices)).toEqual(["Ship it", "Hold"]);
+    expect(inbox.body.messages[0].answer).toBeNull();
+
+    const first = await answer(id, phone, "Hold");
+    expect(first.status).toBe(200);
+    expect(first.body.question).toMatchObject({ answered: true, answer: "Hold", answeredBy: "Phone" });
+
+    const second = await answer(id, laptop, "Ship it");
+    expect(second.status).toBe(409);
+    expect(second.body.question?.answer).toBe("Hold");
+  });
+
+  it("rejects a choice that is not offered, and plain messages", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask();
+    expect((await answer(id, phone, "Maybe")).status).toBe(400);
+
+    const plain = await jsonCall<{ messageId: string }>("/api/send", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ body: "just news" }),
+    });
+    expect((await answer(plain.body.messageId, phone, "Hold")).status).toBe(400);
+  });
+
+  it("lets the asker read the answer", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask();
+
+    const before = await jsonCall<{ question: Question }>(`/api/questions/${id}`, { headers: admin });
+    expect(before.body.question).toMatchObject({ answered: false, choices: ["Ship it", "Hold"] });
+
+    await answer(id, phone, "Ship it");
+    const after = await jsonCall<{ question: Question }>(`/api/questions/${id}?wait=5`, { headers: admin });
+    expect(after.body.question).toMatchObject({ answered: true, answer: "Ship it" });
+
+    expect((await call("/api/questions/nope", { headers: admin })).status).toBe(404);
+  });
+});
+
+describe("waitForAnswer", () => {
+  it("polls until the answer arrives", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask();
+    let polls = 0;
+    const state = await waitForAnswer(env.DB, id, 60_000, async () => {
+      polls++;
+      if (polls === 2) await answer(id, phone, "Hold");
+    });
+    expect(polls).toBe(2);
+    expect(state).toMatchObject({ answered: true, answer: "Hold" });
+  });
+});
+
+describe("ask_human MCP tool", () => {
+  it("asks, then returns the answer through get_answer", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+
+    const asked = await mcpTool("ask_human", {
+      question: "Drop the 3 duplicate rows?",
+      choices: ["Drop", "Keep"],
+      wait_seconds: 0,
+    });
+    expect(asked.isError).toBe(false);
+    expect(asked.data).toMatchObject({ answered: false });
+    const id = asked.data.question_id as string;
+
+    await answer(id, phone, "Drop");
+    const got = await mcpTool("get_answer", { question_id: id, wait_seconds: 0 });
+    expect(got.data).toMatchObject({ answered: true, answer: "Drop", answered_by: "Phone" });
+  });
+
+  it("defaults to Approve / Deny and fails when no device is reached", async () => {
+    const none = await mcpTool("ask_human", { question: "Anyone?", wait_seconds: 0 });
+    expect(none.isError).toBe(true);
+
+    await subscribe("https://push.example.com/phone", "Phone");
+    const asked = await mcpTool("ask_human", { question: "Proceed?", wait_seconds: 0 });
+    const row = await env.DB.prepare("SELECT choices, group_name, level FROM messages WHERE id = ?")
+      .bind(asked.data.question_id)
+      .first<{ choices: string; group_name: string; level: string }>();
+    expect(row).toEqual({ choices: '["Approve","Deny"]', group_name: "questions", level: "timeSensitive" });
+  });
+});
+
+describe("question deadlines", () => {
+  it("defaults to 24 hours and clamps answerWithin", async () => {
+    expect(normalizeAnswerWithin(undefined)).toBe(24 * 3600);
+    expect(normalizeAnswerWithin(5)).toBe(60);
+    expect(normalizeAnswerWithin(30 * 24 * 3600)).toBe(7 * 24 * 3600);
+    expect(normalizeMessage({ body: "plain" }).answerWithin).toBeUndefined();
+
+    await subscribe("https://push.example.com/phone", "Phone");
+    const before = Date.now();
+    const id = await ask(["Yes", "No"], { answerWithin: 600 });
+    const { body } = await jsonCall<{ question: Question }>(`/api/questions/${id}`, { headers: admin });
+    expect(body.question.deadlineAt).toBeGreaterThanOrEqual(before + 600_000);
+    expect(body.question.deadlineAt).toBeLessThan(before + 610_000);
+    expect(body.question.expired).toBe(false);
+  });
+
+  it("rejects an answer after the deadline with 410", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask();
+    await expire(id);
+
+    const late = await answer(id, phone, "Ship it");
+    expect(late.status).toBe(410);
+    expect(late.body.question).toMatchObject({ answered: false, expired: true });
+  });
+
+  it("stops waiting when the question expires", async () => {
+    await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask();
+    await expire(id);
+    const state = await waitForAnswer(env.DB, id, 60_000, async () => {
+      throw new Error("should not sleep");
+    });
+    expect(state).toMatchObject({ answered: false, expired: true });
+  });
+
+  it("gives ask_human a 1 hour default and reports expiry through get_answer", async () => {
+    await subscribe("https://push.example.com/phone", "Phone");
+    const before = Date.now();
+    const asked = await mcpTool("ask_human", { question: "Proceed?", wait_seconds: 0 });
+    const deadline = Date.parse(asked.data.deadline as string);
+    expect(deadline).toBeGreaterThanOrEqual(before + 3_599_000);
+    expect(deadline).toBeLessThan(before + 3_610_000);
+
+    await expire(asked.data.question_id as string);
+    const got = await mcpTool("get_answer", { question_id: asked.data.question_id, wait_seconds: 30 });
+    expect(got.data).toMatchObject({ answered: false, expired: true });
+  });
+});
+
+describe("closing a question on other devices", () => {
+  it("pushes an update to every other recipient once answered", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const laptop = await subscribe("https://push.example.com/laptop", "Laptop");
+    await subscribe("https://push.example.com/tablet", "Tablet");
+    const id = await ask();
+    pushed = [];
+
+    expect((await answer(id, phone, "Hold")).status).toBe(200);
+    expect(pushed.sort()).toEqual(["https://push.example.com/laptop", "https://push.example.com/tablet"]);
+
+    // A rejected (second) answer pushes nothing.
+    pushed = [];
+    expect((await answer(id, laptop, "Ship it")).status).toBe(409);
+    expect(pushed).toEqual([]);
+  });
+
+  it("closes expired questions once from the cron, and leaves answered ones alone", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    await subscribe("https://push.example.com/laptop", "Laptop");
+    const open = await ask();
+    const answered = await ask();
+    await answer(answered, phone, "Hold");
+    await expire(open);
+    await expire(answered);
+    pushed = [];
+
+    expect(await closeExpiredQuestions(env as unknown as Env)).toBe(1);
+    expect(pushed.sort()).toEqual(["https://push.example.com/laptop", "https://push.example.com/phone"]);
+
+    pushed = [];
+    expect(await closeExpiredQuestions(env as unknown as Env)).toBe(0);
+    expect(pushed).toEqual([]);
+  });
+
+  it("leaves questions before their deadline open", async () => {
+    await subscribe("https://push.example.com/phone", "Phone");
+    await ask();
+    expect(await closeExpiredQuestions(env as unknown as Env)).toBe(0);
+  });
+});

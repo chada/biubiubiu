@@ -3,7 +3,7 @@ import { api } from './api';
 import { barkEnvelope, handleBarkRequest } from './bark';
 import { PayloadTooLargeError } from './deliver';
 import { handleMcpRequest } from './mcp';
-import { runCleanup, runDueScheduled } from './scheduled';
+import { closeExpiredQuestions, runCleanup, runDueScheduled } from './scheduled';
 import type { Env } from './types';
 import { VapidKeyError } from './vapid';
 
@@ -42,5 +42,6 @@ export default {
       return;
     }
     ctx.waitUntil(runDueScheduled(env as unknown as Env));
+    ctx.waitUntil(closeExpiredQuestions(env as unknown as Env));
   },
 } satisfies ExportedHandler<Env>;

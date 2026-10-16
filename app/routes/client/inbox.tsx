@@ -4,6 +4,7 @@ import { BellIcon, CheckCheckIcon, SettingsIcon, ShareIcon } from "lucide-react"
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
 import { ClientCorner } from "@/components/client-corner";
+import { questionStatus } from "@/components/message-view";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError, apiMe } from "@/lib/api";
@@ -322,6 +323,7 @@ function MessageRow({ message, time }: { message: ApiMessage; time: string }) {
     ? message.title || t("messages.encryptedTitle")
     : message.title || message.body || t("common.untitled");
   const preview = encrypted ? t("messages.encryptedPreview") : message.title ? message.body : "";
+  const question = questionStatus(message);
 
   return (
     <Link to={`/messages/${message.id}`} className="flex min-h-16 gap-3 px-3 py-3 active:bg-muted hover:bg-muted/50">
@@ -338,10 +340,23 @@ function MessageRow({ message, time }: { message: ApiMessage; time: string }) {
           <time className="shrink-0 text-xs text-muted-foreground">{time}</time>
         </div>
         {preview && <p className="line-clamp-2 text-sm break-words text-muted-foreground">{preview}</p>}
-        {message.group_name !== "default" && (
-          <Badge variant="outline" className="text-xs">
-            {message.group_name}
-          </Badge>
+        {(message.group_name !== "default" || question) && (
+          <div className="flex flex-wrap gap-1.5">
+            {question && (
+              <Badge variant={question === "open" ? "default" : "secondary"} className="text-xs">
+                {question === "answered"
+                  ? t("question.answered", { answer: message.answer ?? "" })
+                  : question === "expired"
+                    ? t("question.expired")
+                    : t("question.needsAnswer")}
+              </Badge>
+            )}
+            {message.group_name !== "default" && (
+              <Badge variant="outline" className="text-xs">
+                {message.group_name}
+              </Badge>
+            )}
+          </div>
         )}
       </div>
     </Link>

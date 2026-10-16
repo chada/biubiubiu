@@ -17,6 +17,13 @@ export interface ApiMessage {
   iv: string | null;
   created_at: number;
   read: number;
+  /** JSON array of answer buttons when the message is a question. */
+  choices?: string | null;
+  answer?: string | null;
+  answered_at?: number | null;
+  answered_by?: string | null;
+  /** A question cannot be answered after this time. */
+  deadline_at?: number | null;
 }
 
 export interface ApiDevice {
