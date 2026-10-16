@@ -18,12 +18,23 @@ Create an API token with only the `send` scope in the admin dashboard
 (**API tokens**), or in accounts mode a personal token under
 **Settings → Send tokens**. Do not give an agent the master key.
 
-Export it where your agent runs, e.g. in `~/.zshrc`:
+Save it in `~/.config/biubiubiu/env`, readable only by you:
 
 ```bash
+mkdir -p ~/.config/biubiubiu
+cat > ~/.config/biubiubiu/env <<'EOF'
 export BIUBIU_URL="https://push.example.com"
 export BIUBIU_TOKEN="bb_…"
+EOF
+chmod 600 ~/.config/biubiubiu/env
 ```
+
+The skill and the hook script below read this file. Exporting the variables
+from `~/.zshrc` alone is not enough: an agent started from a desktop app
+(Claude Code in the Claude app, for example) does not load your shell profile,
+so it would never see them, and notifications would silently not be sent.
+Variables already set in the environment still work; the file is loaded on top
+of them.
 
 ## MCP server
 
@@ -74,6 +85,8 @@ Save the script as `~/.claude/hooks/biubiubiu.sh` and make it executable
 ```bash
 #!/usr/bin/env bash
 # Claude Code hook → biubiubiu. Reads the hook event as JSON on stdin.
+# GUI-launched Claude Code may not see shell exports, so also read a config file.
+[ -f "$HOME/.config/biubiubiu/env" ] && . "$HOME/.config/biubiubiu/env"
 [ -n "$BIUBIU_URL" ] && [ -n "$BIUBIU_TOKEN" ] || exit 0
 
 input=$(cat)
@@ -121,6 +134,8 @@ Then register it in `~/.claude/settings.json` (merge with any `hooks` you alread
 Notes:
 
 - The script always exits `0`, so a network problem never blocks Claude Code.
+  It also does nothing when it finds no credentials, so if no notification
+  arrives, check `~/.config/biubiubiu/env` first.
 - `Stop` fires at the end of every turn, including short ones. If that is too
   often, keep only the `Notification` hook, or rely on the skill, which
   notifies only for long tasks.

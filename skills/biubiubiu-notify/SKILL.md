@@ -20,6 +20,16 @@ Use the first option that is available:
    - `BIUBIU_URL`: the server's origin, e.g. `https://push.example.com`
    - `BIUBIU_TOKEN`: an API token with the `send` scope (or a personal send token)
 
+   If they are not set (an agent started from a desktop app often does not
+   see shell exports), load them from the config file first:
+
+   ```bash
+   [ -f "$HOME/.config/biubiubiu/env" ] && . "$HOME/.config/biubiubiu/env"
+   ```
+
+   Run this in the same command as the `curl`, since each command may start
+   a fresh shell.
+
 If neither is configured, tell the user once how to set it up (see
 `doc/agents.md` in the biubiubiu repository) and carry on without notifying.
 Never ask the user to paste a token into the chat, and never print, log or
@@ -65,6 +75,7 @@ short and put details behind `url` or in the message center.
 Build the JSON with `jq` so quotes and newlines in the text are escaped:
 
 ```bash
+[ -f "$HOME/.config/biubiubiu/env" ] && . "$HOME/.config/biubiubiu/env"
 jq -n \
   --arg title "Tests passed" \
   --arg body "All 412 tests passed on feature/login in 6m 12s." \
