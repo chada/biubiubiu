@@ -1,10 +1,11 @@
 export default {
   meta: {
+    og_alt: 'biubiubiu: 어디서든 휴대폰으로 바로 푸시 알림',
     title: 'biubiubiu: Cloudflare에서 동작하는 셀프 호스팅 Web Push',
     description:
       '스크립트, cron 작업, CI, AI 에이전트에서 HTTP 요청 한 번으로 푸시 알림을 보내세요. Cloudflare Workers와 D1에 직접 호스팅하며, Bark 호환이고 AI 에이전트용 MCP 서버를 제공합니다.',
   },
-  nav: { features: '기능', agents: 'AI 에이전트', bark: 'Bark', docs: '문서', github: 'GitHub' },
+  nav: { features: '기능', agents: 'AI 에이전트', bark: 'Bark', faq: 'FAQ', docs: '문서', github: 'GitHub' },
   hero: {
     badge: '오픈 소스 · MIT · Cloudflare에서 동작',
     title: '어디서 보내든, <span class="accent">휴대폰으로 곧장.</span>',
@@ -105,6 +106,19 @@ export default {
     ],
     readme: '한국어 README 읽기',
     note: '자세한 문서는 영어로 제공됩니다.',
+  },
+  faq: {
+    eyebrow: '자주 묻는 질문',
+    title: '자주 묻는 질문.',
+    items: [
+      { q: 'biubiubiu는 무엇인가요?', a: 'biubiubiu는 Cloudflare Workers와 D1에서 직접 호스팅하는 무료 오픈 소스(MIT) Web Push 알림 서버입니다. 스크립트, cron 작업, CI 파이프라인, AI 에이전트가 HTTP 요청 한 번을 보내면 표준 Web Push 프로토콜로 휴대폰, 태블릿, 데스크톱에 알림을 보냅니다.' },
+      { q: '비용이 드나요?', a: 'biubiubiu 자체는 무료입니다. 본인의 Cloudflare 계정에서 실행되며, 기본 마스터 키 모드는 Workers 무료 플랜으로 충분합니다. 선택 사항인 계정 모드만 비밀번호 해싱에 무료 플랜보다 많은 CPU 시간이 필요해서 Workers Paid가 필요합니다.' },
+      { q: '앱을 설치하지 않고 iPhone에서 쓸 수 있나요?', a: '네. iOS와 iPadOS 16.4 이상에서 Safari로 서버를 열고 홈 화면에 추가한 뒤 알림을 허용하면 됩니다. Android와 데스크톱에서는 Chrome, Edge, Firefox, Safari가 브라우저에서 바로 푸시를 받습니다.' },
+      { q: 'Android에서도 Bark 대신 쓸 수 있나요?', a: '네. biubiubiu는 Bark의 URL과 JSON API 스타일을 따르므로 서버 주소와 기기 키만 바꾸면 기존 Bark 스크립트와 iOS 단축어가 그대로 동작하고, 같은 메시지가 Android와 데스크톱에도 도착합니다. 사용자 지정 사운드나 중요 알림처럼 Web Push로는 불가능한 Bark 옵션도 일부 있습니다.' },
+      { q: 'Claude Code 같은 AI 에이전트는 어떻게 알림을 보내나요?', a: '<code>/mcp</code>의 MCP 서버를 아무 MCP 클라이언트에 추가하면(Claude Code는 명령 하나) 에이전트가 <code>send_notification</code> 도구와, 답변 버튼이 달린 질문을 보내고 탭한 결과를 돌려주는 <code>ask_human</code> 도구를 쓸 수 있습니다. Agent Skill과 Claude Code 훅도 함께 제공됩니다.' },
+      { q: 'ntfy, Gotify, Pushover와 무엇이 다른가요?', a: 'Pushover는 유료 호스팅 서비스이고, 직접 호스팅하는 ntfy나 Gotify는 계속 켜 두어야 하는 서버가 필요합니다. biubiubiu는 본인의 Cloudflare 계정에서 서버리스로 실행되므로 패치하거나 상시 운영할 것이 없습니다. 네이티브 앱 없이 표준 Web Push로 전달하며 AI 에이전트용 MCP 서버도 내장하고 있습니다.' },
+      { q: '내 알림은 누가 읽을 수 있나요?', a: '본인만 읽을 수 있습니다. 메시지는 본인 Cloudflare 계정의 D1 데이터베이스에 저장됩니다. 종단 간 암호화를 켜면 내용이 전송 전에 암호화되고 기기에서 복호화되므로 서버는 암호문만 봅니다.' },
+    ],
   },
   theme: { label: '테마', system: '시스템', light: '라이트', dark: '다크' },
   footer: {

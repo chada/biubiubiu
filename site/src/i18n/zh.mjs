@@ -1,10 +1,11 @@
 export default {
   meta: {
+    og_alt: 'biubiubiu：从任何地方，直接推送到你的手机',
     title: 'biubiubiu：运行在 Cloudflare 上的自托管 Web Push',
     description:
       '只需一个 HTTP 请求，就能从任意脚本、定时任务、CI 或 AI 智能体发送推送通知。自托管于 Cloudflare Workers 与 D1，兼容 Bark，并为 AI 智能体提供 MCP 服务。',
   },
-  nav: { features: '功能', agents: 'AI 智能体', bark: 'Bark', docs: '文档', github: 'GitHub' },
+  nav: { features: '功能', agents: 'AI 智能体', bark: 'Bark', faq: '常见问题', docs: '文档', github: 'GitHub' },
   hero: {
     badge: '开源 · MIT · 运行在 Cloudflare 上',
     title: '从任何地方发出，<span class="accent">直达你的手机。</span>',
@@ -105,6 +106,19 @@ export default {
     ],
     readme: '阅读中文 README',
     note: '详细文档为英文。',
+  },
+  faq: {
+    eyebrow: '常见问题',
+    title: '常见问题解答。',
+    items: [
+      { q: 'biubiubiu 是什么？', a: 'biubiubiu 是一个免费、开源（MIT）的 Web Push 通知服务器，自托管在 Cloudflare Workers 和 D1 上。脚本、cron 任务、CI 流水线或 AI 智能体只需发送一个 HTTP 请求，它就会通过标准 Web Push 协议把通知推送到你的手机、平板或电脑。' },
+      { q: '需要花钱吗？', a: 'biubiubiu 本身免费。它运行在你自己的 Cloudflare 账号上，默认的主密钥模式在 Workers 免费套餐内即可运行。只有可选的账号模式需要 Workers Paid，因为密码哈希所需的 CPU 时间超出了免费套餐的限制。' },
+      { q: '不装 App 也能在 iPhone 上用吗？', a: '可以。在 iOS 和 iPadOS 16.4 及以上版本，用 Safari 打开你的服务器，添加到主屏幕并允许通知即可。在 Android 和电脑上，Chrome、Edge、Firefox 和 Safari 可直接在浏览器中接收推送。' },
+      { q: '能替代 Bark 吗？Android 上也行吗？', a: '可以。biubiubiu 沿用 Bark 的 URL 和 JSON API 风格，只需换成你的服务器地址和设备密钥，现有的 Bark 脚本和 iOS 快捷指令就能继续使用，而且同样的消息还能送达 Android 和电脑。少数 Bark 选项（如自定义铃声和重要警报）无法通过 Web Push 实现。' },
+      { q: 'Claude Code 等 AI 智能体如何通知我？', a: '把 <code>/mcp</code> 上的 MCP 服务器添加到任意 MCP 客户端（Claude Code 只需一条命令），智能体就能使用 <code>send_notification</code> 工具，以及 <code>ask_human</code> 工具：推送一个带回答按钮的问题，并把你点选的答案返回给智能体。另附 Agent Skill 和 Claude Code 钩子。' },
+      { q: '和 ntfy、Gotify、Pushover 有什么不同？', a: 'Pushover 是付费的托管服务，自托管的 ntfy 或 Gotify 需要一台持续运行的服务器。biubiubiu 以无服务器方式运行在你自己的 Cloudflare 账号上，无需打补丁或保持在线；它通过标准 Web Push 送达，不需要原生 App，并内置面向 AI 智能体的 MCP 服务器。' },
+      { q: '谁能看到我的通知？', a: '只有你。消息保存在你自己 Cloudflare 账号的 D1 数据库中。开启端到端加密后，内容在发送前加密、在设备上解密，服务器只能看到密文。' },
+    ],
   },
   theme: { label: '主题', system: '跟随系统', light: '浅色', dark: '深色' },
   footer: {

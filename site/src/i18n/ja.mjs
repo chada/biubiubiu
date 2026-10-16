@@ -1,10 +1,11 @@
 export default {
   meta: {
+    og_alt: 'biubiubiu: あらゆる場所から、スマホへ直接プッシュ',
     title: 'biubiubiu: Cloudflare で動くセルフホスト型 Web Push',
     description:
       'スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエスト 1 本でプッシュ通知を送信。Cloudflare Workers と D1 でセルフホストでき、Bark 互換、AI エージェント向けの MCP サーバーも内蔵。',
   },
-  nav: { features: '機能', agents: 'AI エージェント', bark: 'Bark', docs: 'ドキュメント', github: 'GitHub' },
+  nav: { features: '機能', agents: 'AI エージェント', bark: 'Bark', faq: 'FAQ', docs: 'ドキュメント', github: 'GitHub' },
   hero: {
     badge: 'オープンソース · MIT · Cloudflare で動作',
     title: 'あらゆる場所から、<span class="accent">スマホへ直接プッシュ。</span>',
@@ -105,6 +106,19 @@ export default {
     ],
     readme: '日本語の README を読む',
     note: '詳細なドキュメントは英語です。',
+  },
+  faq: {
+    eyebrow: 'よくある質問',
+    title: 'よくある質問。',
+    items: [
+      { q: 'biubiubiu とは何ですか？', a: 'biubiubiu は、Cloudflare Workers と D1 でセルフホストする、無料でオープンソース（MIT）の Web Push 通知サーバーです。スクリプト、cron ジョブ、CI パイプライン、AI エージェントから HTTP リクエストを 1 本送ると、標準の Web Push プロトコルでスマホ、タブレット、デスクトップに通知を届けます。' },
+      { q: '費用はかかりますか？', a: 'biubiubiu 自体は無料です。ご自身の Cloudflare アカウントで動作し、デフォルトのマスターキーモードは Workers の無料プランに収まります。オプションのアカウントモードだけは、パスワードのハッシュ化に無料プランを超える CPU 時間が必要なため Workers Paid が必要です。' },
+      { q: 'アプリをインストールせずに iPhone で使えますか？', a: 'はい。iOS / iPadOS 16.4 以降では、Safari でサーバーを開いてホーム画面に追加し、通知を許可するだけです。Android とデスクトップでは、Chrome、Edge、Firefox、Safari がブラウザのままプッシュを受信できます。' },
+      { q: 'Bark の代わりに使えますか？Android でも？', a: 'はい。biubiubiu は Bark の URL と JSON API のスタイルに従っているので、サーバーアドレスとデバイスキーを差し替えるだけで既存の Bark スクリプトや iOS ショートカットがそのまま動き、Android やデスクトップにも届くようになります。カスタムサウンドや重大な通知など、Web Push では実現できない Bark のオプションもあります。' },
+      { q: 'Claude Code などの AI エージェントからどう通知されますか？', a: '<code>/mcp</code> の MCP サーバーを任意の MCP クライアントに追加すると（Claude Code ならコマンド 1 つ）、エージェントは <code>send_notification</code> ツールと、回答ボタン付きの質問を送ってタップ結果を返す <code>ask_human</code> ツールを使えるようになります。Agent Skill と Claude Code のフックも用意しています。' },
+      { q: 'ntfy、Gotify、Pushover との違いは？', a: 'Pushover は有料のホスティングサービスで、セルフホストの ntfy や Gotify は稼働させ続けるサーバーが必要です。biubiubiu はご自身の Cloudflare アカウント上でサーバーレスに動くため、パッチ適用や常時稼働の手間がありません。ネイティブアプリなしで標準の Web Push で届き、AI エージェント向けの MCP サーバーも内蔵しています。' },
+      { q: '通知の内容は誰が読めますか？', a: 'あなただけです。メッセージはご自身の Cloudflare アカウントの D1 データベースに保存されます。エンドツーエンド暗号化を有効にすると、内容は送信前に暗号化されデバイス上で復号されるため、サーバーには暗号文しか見えません。' },
+    ],
   },
   theme: { label: 'テーマ', system: 'システム', light: 'ライト', dark: 'ダーク' },
   footer: {

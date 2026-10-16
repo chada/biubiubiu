@@ -74,6 +74,53 @@ function codeBlock(label, lines, t) {
 </figure>`;
 }
 
+// Structured data for search engines and AI answer engines: the site, the software, and the FAQ.
+function jsonLd({ t, self, locales, origin }) {
+  const url = origin + self.path;
+  const text = (html) => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&');
+  const graph = [
+    {
+      '@type': 'WebSite',
+      '@id': origin + '/#website',
+      url: origin + '/',
+      name: 'biubiubiu',
+      inLanguage: locales.map((l) => l.tag),
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': origin + '/#software',
+      name: 'biubiubiu',
+      url,
+      description: t.meta.description,
+      applicationCategory: 'DeveloperApplication',
+      applicationSubCategory: 'Push notification server',
+      operatingSystem: 'Cloudflare Workers; iOS 16.4+, Android, Windows, macOS, Linux (web app)',
+      softwareHelp: DOCS.api,
+      downloadUrl: REPO,
+      installUrl: DEPLOY_URL,
+      license: REPO + '/blob/main/LICENSE',
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      image: origin + '/og.png',
+      screenshot: t.shots.items.map((s) => origin + `/img/${s.img}.webp`),
+      featureList: t.features.items.map((f) => text(f.t)),
+      sameAs: [REPO],
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': url + '#faq',
+      inLanguage: self.tag,
+      mainEntity: t.faq.items.map((f) => ({
+        '@type': 'Question',
+        name: text(f.q),
+        acceptedAnswer: { '@type': 'Answer', text: text(f.a) },
+      })),
+    },
+  ];
+  // Escape "<" so no string can close the script element.
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c');
+}
+
 export function renderPage({ t, lang, locales, origin }) {
   const self = locales.find((l) => l.code === lang);
   const prefix = self.path;
@@ -96,6 +143,7 @@ export function renderPage({ t, lang, locales, origin }) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${t.meta.title}</title>
     <meta name="description" content="${t.meta.description}">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
     <meta name="theme-color" content="#4F46E5">
     <link rel="canonical" href="${origin}${prefix}">
     ${alternates}
@@ -105,8 +153,21 @@ export function renderPage({ t, lang, locales, origin }) {
     <meta property="og:title" content="${t.meta.title}">
     <meta property="og:description" content="${t.meta.description}">
     <meta property="og:url" content="${origin}${prefix}">
+    <meta property="og:locale" content="${self.og}">
+    ${locales
+      .filter((l) => l !== self)
+      .map((l) => `<meta property="og:locale:alternate" content="${l.og}">`)
+      .join('\n    ')}
     <meta property="og:image" content="${origin}/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="${t.meta.og_alt}">
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${t.meta.title}">
+    <meta name="twitter:description" content="${t.meta.description}">
+    <meta name="twitter:image" content="${origin}/og.png">
+    <link rel="alternate" type="text/plain" title="llms.txt" href="${origin}/llms.txt">
+    <script type="application/ld+json">${jsonLd({ t, self, locales, origin })}</script>
     <link rel="icon" href="${asset('favicon.ico')}" sizes="48x48">
     <link rel="icon" href="${asset('favicon.svg')}" type="image/svg+xml">
     <link rel="apple-touch-icon" href="${asset('apple-touch-icon.png')}">
@@ -122,6 +183,7 @@ export function renderPage({ t, lang, locales, origin }) {
           <a href="#features">${t.nav.features}</a>
           <a href="#agents">${t.nav.agents}</a>
           <a href="#bark">${t.nav.bark}</a>
+          <a href="#faq">${t.nav.faq}</a>
           <a href="#docs">${t.nav.docs}</a>
         </nav>
         <div class="tools">
@@ -270,7 +332,17 @@ export function renderPage({ t, lang, locales, origin }) {
         </div>
       </section>
 
-      <section class="section" id="docs">
+      <section class="section" id="faq">
+        <div class="wrap">
+          <p class="eyebrow">${t.faq.eyebrow}</p>
+          <h2>${t.faq.title}</h2>
+          <div class="faq">
+            ${t.faq.items.map((f) => `<details><summary><h3>${f.q}</h3></summary><p>${f.a}</p></details>`).join('\n            ')}
+          </div>
+        </div>
+      </section>
+
+      <section class="section alt" id="docs">
         <div class="wrap">
           <p class="eyebrow">${t.docs.eyebrow}</p>
           <h2>${t.docs.title}</h2>
