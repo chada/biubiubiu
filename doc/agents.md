@@ -66,6 +66,12 @@ in Claude Code:
 
 > Before you run the migration, use ask_human to check with me on my phone.
 
+When buttons can't cover the answer, the agent can let you type one. The
+notification shows a **Reply…** button, and the result says `typed: true` so the
+agent knows it got free text rather than a choice.
+
+> Use ask_human with allow_text to ask me on my phone what to name the release.
+
 For destructive steps, ask the agent to require a passkey. The risky answer then
 counts only after Face ID or Touch ID, so an unlocked phone in someone else's hand
 can't approve it. Add a passkey first under **Settings → Passkeys**.

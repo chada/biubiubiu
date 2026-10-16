@@ -80,7 +80,7 @@ const RAW = 'https://raw.githubusercontent.com/chada/biubiubiu/main/';
 const docs = [
   ['doc/api.md', 'API reference', 'authentication, every endpoint and parameter, Bark-compatible endpoints, MCP, end-to-end encryption'],
   ['doc/deployment.md', 'Deployment', 'one-click and manual deploy, secrets, D1, custom domains, rate limits, accounts mode'],
-  ['doc/agents.md', 'AI agents', 'MCP server setup, ask_human, the notify Agent Skill, Claude Code hooks'],
+  ['doc/agents.md', 'AI agents', 'MCP server setup, ask_human (typed replies, passkeys for risky answers), the notify Agent Skill, Claude Code hooks'],
   ['doc/platforms.md', 'Platform notes', 'iOS 16.4+ setup, Android and desktop, Web Push limitations'],
 ];
 const summary = en.meta.description;
@@ -90,7 +90,7 @@ writeFileSync(
 
 > ${summary}
 
-biubiubiu is a free, open-source (MIT) Web Push notification server you deploy to your own Cloudflare account (Workers + D1). Clients are a web app (PWA) on iOS 16.4+, Android and desktop browsers; there is no native app and no hosted service. Send with \`curl https://<your-server>/<deviceKey>/<message>\` or \`POST /api/send\` with an API token. It follows the Bark URL/JSON API, and exposes an MCP server at \`/mcp\` with \`send_notification\` and \`ask_human\` tools for AI agents. The default master-key mode runs on the Cloudflare free plan; optional multi-user accounts mode needs Workers Paid.
+biubiubiu is a free, open-source (MIT) Web Push notification server you deploy to your own Cloudflare account (Workers + D1). Clients are a web app (PWA) on iOS 16.4+, Android and desktop browsers; there is no native app and no hosted service. Send with \`curl https://<your-server>/<deviceKey>/<message>\` or \`POST /api/send\` with an API token. It follows the Bark URL/JSON API, and exposes an MCP server at \`/mcp\` for AI agents, with tools including \`send_notification\`, \`schedule_notification\`, \`ask_human\` and \`get_answer\`; \`ask_human\` can also take a typed reply (\`allow_text\`) and require a passkey for risky answers (\`require_passkey\`). The default master-key mode runs on the Cloudflare free plan; optional multi-user accounts mode needs Workers Paid.
 
 ## Docs
 
