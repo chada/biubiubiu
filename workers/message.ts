@@ -70,6 +70,18 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
   };
 }
 
+/**
+ * True when a send has nothing to show: no title, subtitle, body/markdown or ciphertext.
+ * A delete (`delete` plus `id`) removes a notification instead of showing one, so it is never empty.
+ */
+export function isEmptyMessage(input: MessageInput): boolean {
+  if (input.delete && input.notifId) return false;
+  return !input.title && !input.subtitle && !input.body.trim() && !input.ciphertext;
+}
+
+/** Error for a send rejected by isEmptyMessage. */
+export const EMPTY_MESSAGE_ERROR = 'title or body is required';
+
 /** Picks one target from JSON API params: deviceKeys, then toGroup, then userId; empty means all devices. */
 export function normalizeTarget(params: Record<string, unknown>): SendTarget {
   const target: SendTarget = {};

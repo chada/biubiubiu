@@ -453,6 +453,52 @@ describe("targeting", () => {
   });
 });
 
+describe("empty sends", () => {
+  it("rejects /api/send and /api/schedule without a title, subtitle, body or ciphertext", async () => {
+    await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
+
+    for (const payload of [{}, { body: "" }, { body: "   ", url: "https://example.com" }, { markdown: "" }]) {
+      const send = await jsonCall<{ error: string }>("/api/send", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      expect(send.status).toBe(400);
+      expect(send.body.error).toBe("title or body is required");
+    }
+
+    const schedule = await jsonCall<{ error: string }>("/api/schedule", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ scheduledAt: Date.now() + 60_000 }),
+    });
+    expect(schedule.status).toBe(400);
+    expect(schedule.body.error).toBe("title or body is required");
+
+    for (const table of ["messages", "push_logs", "scheduled"]) {
+      const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first<{ count: number }>();
+      expect(row?.count).toBe(0);
+    }
+  });
+
+  it("accepts a title, subtitle or Markdown body alone, and a delete with only an id", async () => {
+    await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
+    for (const payload of [{ title: "T" }, { subtitle: "S" }, { markdown: "**m**" }, { delete: true, id: "x" }]) {
+      const res = await call("/api/send", { method: "POST", headers: authHeaders(), body: JSON.stringify(payload) });
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it("sends an empty Bark push with the body \"Empty Message\", like Bark", async () => {
+    const device = await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
+    const res = await jsonCall<{ code: number; data: { sent: number } }>(`/${device.deviceKey}`);
+    expect(res.body.code).toBe(200);
+    expect(res.body.data.sent).toBe(1);
+    const row = await env.DB.prepare("SELECT body FROM messages").first<{ body: string }>();
+    expect(row?.body).toBe("Empty Message");
+  });
+});
+
 describe("message center", () => {
   it("archives messages and dedupes by notification id", async () => {
     await subscribe(`${PUSH_HOST}/one`, { userId: "one" });

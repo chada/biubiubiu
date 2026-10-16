@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeMessage, normalizeTarget } from "../workers/message";
+import { isEmptyMessage, normalizeMessage, normalizeTarget } from "../workers/message";
 import { topicForId } from "../workers/util";
 
 describe("normalizeMessage", () => {
@@ -100,6 +100,28 @@ describe("normalizeTarget", () => {
     expect(normalizeTarget({ deviceKeys: [], toGroup: "g", userId: "u" })).toEqual({ toGroup: "g" });
     expect(normalizeTarget({ userId: "u" })).toEqual({ userId: "u" });
     expect(normalizeTarget({})).toEqual({});
+  });
+});
+
+describe("isEmptyMessage", () => {
+  it("flags a message with nothing to show", () => {
+    expect(isEmptyMessage(normalizeMessage({}))).toBe(true);
+    expect(isEmptyMessage(normalizeMessage({ body: " \n ", url: "https://example.com" }))).toBe(true);
+    // delete without an id is an ordinary (empty) send.
+    expect(isEmptyMessage(normalizeMessage({ delete: true }))).toBe(true);
+  });
+
+  it("accepts any of title, subtitle, body, markdown, ciphertext, or a delete by id", () => {
+    for (const params of [
+      { title: "t" },
+      { subtitle: "s" },
+      { body: "b" },
+      { markdown: "**m**" },
+      { ciphertext: "abc", iv: "1234567890123456" },
+      { delete: "1", id: "n1" },
+    ]) {
+      expect(isEmptyMessage(normalizeMessage(params))).toBe(false);
+    }
   });
 });
 

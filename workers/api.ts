@@ -78,7 +78,7 @@ import {
   updateDeviceFields,
   upsertDevice,
 } from './store';
-import { normalizeMessage, normalizeTarget } from './message';
+import { EMPTY_MESSAGE_ERROR, isEmptyMessage, normalizeMessage, normalizeTarget } from './message';
 import { decodeCursor } from './pagination';
 import type { ApiTokenRow, DeviceRow, Scope } from './types';
 import {
@@ -148,6 +148,7 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
   const target = scopedTarget(normalizeTarget(body), c.get('principal'));
   const scheduledAt = parseTime(body.scheduledAt);
 
+  if (isEmptyMessage(input)) return errorResponse(400, EMPTY_MESSAGE_ERROR);
   if (requireSchedule && !scheduledAt) return errorResponse(400, 'scheduledAt is required');
 
   // /api/send queues only future times; /api/schedule queues any time (a past one runs on the next cron).

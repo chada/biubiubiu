@@ -130,6 +130,24 @@ describe("mcp endpoint", () => {
   });
 });
 
+describe("mcp empty sends", () => {
+  it("rejects an empty body in send_notification and schedule_notification", async () => {
+    await registerDevice();
+    for (const [name, args] of [
+      ["send_notification", { body: "" }],
+      ["schedule_notification", { body: "  ", at: String(Date.now() + 60_000) }],
+    ] as const) {
+      const body = (await (await toolCall(name, args)).json()) as ToolResult;
+      expect(body.result?.isError).toBe(true);
+      expect(body.result?.content?.[0]?.text).toMatch(/title or body is required/);
+    }
+    for (const table of ["messages", "push_logs", "scheduled"]) {
+      const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first<{ count: number }>();
+      expect(row?.count).toBe(0);
+    }
+  });
+});
+
 describe("mcp scopes", () => {
   it("lets a send-only token send but not list", async () => {
     await registerDevice();

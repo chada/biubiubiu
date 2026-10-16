@@ -131,6 +131,8 @@ Supported parameters: `title`, `subtitle`, `body`, `markdown`, `url`, `group`,
 
 Responses use the envelope `{"code":200,"message":"success","timestamp":…,"data":{…}}`.
 `isArchive` accepts `1`/`true` and `0`/`false`, like the JSON API; it defaults to archiving.
+As in Bark, a push with no `title`, `subtitle` or `body` is not rejected: it is
+sent with the body `Empty Message`.
 
 \* `sound`/`call`/`volume` are accepted for compatibility but ignored — Web Push
 cannot control sounds or critical alerts. See [Platform notes](platforms.md) for
@@ -171,6 +173,11 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
 | `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
 | `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
+
+A send needs a `title`, `subtitle`, `body` (or Markdown `markdown`) or
+`ciphertext`; without one, `/api/send` and `/api/schedule` return `400`
+(`title or body is required`). A delete (`{"delete":true,"id":"…"}`) needs only
+the `id`.
 
 ### Device API
 
@@ -402,6 +409,8 @@ Tools: `send_notification`, `schedule_notification`, `ask_human`, `get_answer`
 (scope `send`) and `list_scheduled`, `list_devices`, `list_messages` (scope `read`).
 `send_notification`, `schedule_notification` and `ask_human` count toward the same
 60/minute send limit as the HTTP API.
+Both reject an empty (or whitespace-only) `body` with no `title` as an error
+result (`title or body is required`).
 
 `ask_human` sends a [question](#questions) (default choices `Approve` / `Deny`,
 group `questions`, level `timeSensitive`, `deadline_seconds` 3600) and waits up to

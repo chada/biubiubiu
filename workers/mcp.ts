@@ -12,7 +12,15 @@ import {
   type Principal,
 } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
-import { MAX_ANSWER_WITHIN_SECONDS, MAX_CHOICES, MAX_CHOICE_LENGTH, normalizeMessage, normalizeTarget } from './message';
+import {
+  EMPTY_MESSAGE_ERROR,
+  MAX_ANSWER_WITHIN_SECONDS,
+  MAX_CHOICES,
+  MAX_CHOICE_LENGTH,
+  isEmptyMessage,
+  normalizeMessage,
+  normalizeTarget,
+} from './message';
 import {
   deviceGroupNames,
   insertScheduled,
@@ -122,8 +130,10 @@ function createServer(env: Env, principal: Principal): McpServer {
     async (args) => {
       const blocked = await checkSend();
       if (blocked) return blocked;
+      const input = buildInput(args);
+      if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
       try {
-        const result = await deliverMessage(env, buildInput(args), scopedTarget(buildTarget(args), principal));
+        const result = await deliverMessage(env, input, scopedTarget(buildTarget(args), principal));
         return textResult(result);
       } catch (err) {
         if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
@@ -241,10 +251,11 @@ function createServer(env: Env, principal: Principal): McpServer {
     async (args) => {
       const blocked = await checkSend();
       if (blocked) return blocked;
+      const input = buildInput(args);
+      if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
       const scheduledAt = parseTime(args.at);
       if (scheduledAt === null) return textResult({ error: 'invalid "at" time' }, true);
       const id = crypto.randomUUID();
-      const input = buildInput(args);
       try {
         assertPayloadFits(input);
       } catch (err) {

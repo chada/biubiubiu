@@ -1,6 +1,6 @@
 import { authenticateBearer, getCredential, hasScope, overSendLimit, recordAuthFailure, scopedTarget } from './auth';
 import { deliverMessage } from './deliver';
-import { normalizeMessage } from './message';
+import { isEmptyMessage, normalizeMessage } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
 import { getDeviceByKey } from './store';
 
@@ -98,14 +98,18 @@ async function collectParams(request: Request, url: URL): Promise<RawParams> {
   return params;
 }
 
-/** Bark path segments (title/subtitle/body) override the same params; a `markdown` param still replaces the body. */
+/**
+ * Bark path segments (title/subtitle/body) override the same params; a `markdown` param still replaces the body.
+ * Like Bark, a push with no title, subtitle or body is sent with the body "Empty Message" rather than rejected.
+ */
 function barkMessage(params: RawParams, path: BarkPathInfo): MessageInput {
-  return normalizeMessage({
+  const input = normalizeMessage({
     ...params,
     title: path.pathTitle ?? params.title,
     subtitle: path.pathSubtitle ?? params.subtitle,
     body: path.pathBody ?? params.body,
   });
+  return isEmptyMessage(input) ? { ...input, body: 'Empty Message' } : input;
 }
 
 export function barkEnvelope(
