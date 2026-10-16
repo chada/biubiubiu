@@ -108,24 +108,56 @@ Save the script as `~/.claude/hooks/biubiubiu.sh` and make it executable
 
 input=$(cat)
 event=$(jq -r '.hook_event_name' <<<"$input")
-project=$(basename "$(jq -r '.cwd' <<<"$input")")
+cwd=$(jq -r '.cwd' <<<"$input")
+project=$(basename "$cwd")
 session=$(jq -r '.session_id' <<<"$input")
+transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
+where=$project${branch:+ ($branch)}
 
+# Last real prompt you typed (skips tool results and injected <system> text).
+prompt=""
+if [ -f "$transcript" ]; then
+  prompt=$(jq -rs '[.[] | select(.type=="user" and (.isMeta|not) and (.isSidechain|not))
+    | .message.content
+    | if type=="string" then . else (map(select(.type=="text").text) | join("\n")) end
+    | select(length > 0 and (startswith("<") | not))] | last // ""' "$transcript" 2>/dev/null)
+fi
+# Collapse whitespace and cut to n characters (jq is UTF-8 safe, unlike cut).
+squash() { jq -Rrs --argjson n "$1" 'gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")
+  | if length > $n then .[:$n] + "…" else . end'; }
+prompt=$(squash 80 <<<"$prompt")
+
+# Markdown → one plain line for the lock screen; the full text goes in `markdown`.
+plain() {
+  sed -E 's/!?\[([^]]*)\]\([^)]*\)/\1/g; s/[`*]//g; s/^[[:space:]]*(#+|>|[-+]) //' | squash 240
+}
+
+markdown=""
 case "$event" in
   Stop)
-    title="Claude finished"
-    body="Done in $project. Your turn."
+    reply=$(jq -r '.last_assistant_message // empty' <<<"$input")
+    if [ -z "$reply" ] && [ -f "$transcript" ]; then
+      reply=$(jq -rs '[.[] | select(.type=="assistant" and (.isSidechain|not))
+        | .message.content[]? | select(.type=="text").text] | last // ""' "$transcript" 2>/dev/null)
+    fi
+    title="✅ Claude finished · $where"
+    body=$(plain <<<"$reply")
+    [ -n "$body" ] || body="Done in $project. Your turn."
+    markdown=$reply
     level="active" ;;
   Notification)
-    title="Claude needs you"
+    title="🙋 Claude needs you · $where"
     body=$(jq -r '.message // "Waiting for your input."' <<<"$input")
     level="timeSensitive" ;;
   *) exit 0 ;;
 esac
 
-jq -n --arg title "$title" --arg body "$body" --arg group "$project" \
-  --arg id "claude-$session" --arg level "$level" \
-  '{title: $title, body: $body, group: $group, id: $id, level: $level}' |
+jq -n --arg title "$title" --arg subtitle "${prompt:+↳ $prompt}" --arg body "$body" \
+  --arg markdown "$markdown" --arg group "$project" --arg id "claude-$session" --arg level "$level" \
+  '{title: $title, body: $body, group: $group, id: $id, level: $level}
+   + (if $subtitle != "" then {subtitle: $subtitle} else {} end)
+   + (if $markdown != "" then {markdown: $markdown} else {} end)' |
   curl -sS --max-time 5 -o /dev/null -X POST "$BIUBIUBIU_URL/api/send" \
     -H "Authorization: Bearer $BIUBIUBIU_TOKEN" \
     -H "Content-Type: application/json" \
@@ -158,5 +190,8 @@ Notes:
   notifies only for long tasks.
 - The message is archived on your server with the project name as its `group`,
   so you can filter or mute per project in the app.
+- On `Stop`, the notification shows the project and branch, your last prompt as
+  the subtitle, and the start of Claude's reply. The full reply is saved as
+  `markdown`, so tapping the notification opens it in the message center.
 - To test without Claude Code:
   `echo '{"hook_event_name":"Stop","cwd":"'"$PWD"'","session_id":"test"}' | ~/.claude/hooks/biubiubiu.sh`
