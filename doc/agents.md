@@ -1,0 +1,130 @@
+# Using biubiubiu with AI agents
+
+[← Back to README](../README.md)
+
+Let a coding agent tell you when it finishes, fails or needs you, so you can
+walk away from the terminal. There are three pieces; use any combination.
+
+- [Credentials](#credentials)
+- [MCP server](#mcp-server): gives the agent a `send_notification` tool
+- [Agent skill](#agent-skill): teaches the agent *when* and *how* to notify
+- [Claude Code hooks](#claude-code-hooks): notifies on every stop or prompt, without relying on the model
+
+All examples use `https://push.example.com`; replace it with your own domain.
+
+## Credentials
+
+Create an API token with only the `send` scope in the admin dashboard
+(**API tokens**), or in accounts mode a personal token under
+**Settings → Send tokens**. Do not give an agent the master key.
+
+Export it where your agent runs, e.g. in `~/.zshrc`:
+
+```bash
+export BIUBIU_URL="https://push.example.com"
+export BIUBIU_TOKEN="bb_…"
+```
+
+## MCP server
+
+biubiubiu serves MCP over Streamable HTTP at `/mcp` (see [API reference](api.md#mcp)).
+For Claude Code:
+
+```bash
+claude mcp add --transport http biubiubiu https://push.example.com/mcp \
+  --header "Authorization: Bearer $BIUBIU_TOKEN"
+```
+
+Other MCP clients take the same URL and `Authorization` header. Add the `read`
+scope to the token if the agent should also list devices, messages or scheduled pushes.
+
+## Agent skill
+
+[`skills/biubiubiu-notify`](../skills/biubiubiu-notify/SKILL.md) is an
+[Agent Skill](https://agentskills.io): a short guide the agent loads when it is
+about to notify you. It covers when a notification is worth sending, how to word
+it, using `id` to update one notification instead of stacking many, and a curl
+fallback for agents without MCP.
+
+Install it for Claude Code, for all projects or for one:
+
+```bash
+cp -r skills/biubiubiu-notify ~/.claude/skills/
+```
+
+```bash
+cp -r skills/biubiubiu-notify /path/to/your-project/.claude/skills/
+```
+
+Other agents that support skills read the same `SKILL.md`; see their docs for
+the skills directory.
+
+## Claude Code hooks
+
+[Hooks](https://code.claude.com/docs/en/hooks) run a command on Claude Code
+events, so you are notified every time, whether or not the model thinks to.
+This example sends a notification when Claude finishes a turn (`Stop`) and when
+it is waiting for you (`Notification`: a permission prompt, or idle input).
+Each session reuses one notification `id`, so your lock screen shows the latest
+state per session instead of a pile of alerts.
+
+Save the script as `~/.claude/hooks/biubiubiu.sh` and make it executable
+(`chmod +x`). It needs `jq` and `curl`.
+
+```bash
+#!/usr/bin/env bash
+# Claude Code hook → biubiubiu. Reads the hook event as JSON on stdin.
+[ -n "$BIUBIU_URL" ] && [ -n "$BIUBIU_TOKEN" ] || exit 0
+
+input=$(cat)
+event=$(jq -r '.hook_event_name' <<<"$input")
+project=$(basename "$(jq -r '.cwd' <<<"$input")")
+session=$(jq -r '.session_id' <<<"$input")
+
+case "$event" in
+  Stop)
+    title="Claude finished"
+    body="Done in $project. Your turn."
+    level="active" ;;
+  Notification)
+    title="Claude needs you"
+    body=$(jq -r '.message // "Waiting for your input."' <<<"$input")
+    level="timeSensitive" ;;
+  *) exit 0 ;;
+esac
+
+jq -n --arg title "$title" --arg body "$body" --arg group "$project" \
+  --arg id "claude-$session" --arg level "$level" \
+  '{title: $title, body: $body, group: $group, id: $id, level: $level}' |
+  curl -sS --max-time 5 -o /dev/null -X POST "$BIUBIU_URL/api/send" \
+    -H "Authorization: Bearer $BIUBIU_TOKEN" \
+    -H "Content-Type: application/json" \
+    --data-binary @- || true
+exit 0
+```
+
+Then register it in `~/.claude/settings.json` (merge with any `hooks` you already have):
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu.sh" }] }
+    ],
+    "Notification": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu.sh" }] }
+    ]
+  }
+}
+```
+
+Notes:
+
+- The script always exits `0`, so a network problem never blocks Claude Code.
+- `Stop` fires at the end of every turn, including short ones. If that is too
+  often, keep only the `Notification` hook, or rely on the skill, which
+  notifies only for long tasks.
+- The message is archived on your server with the project name as its `group`,
+  so you can filter or mute per project in the app.
+- To test without Claude Code:
+  `echo '{"hook_event_name":"Stop","cwd":"'"$PWD"'","session_id":"test"}' | ~/.claude/hooks/biubiubiu.sh`

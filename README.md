@@ -23,7 +23,9 @@ notifications.
 - **Scheduled delivery** — queue messages with `scheduledAt` and let the per-minute cron deliver them.
 - **End-to-end encryption** — AES-CBC payloads decrypted locally on-device;
   the server only ever sees ciphertext.
-- **MCP for AI agents** — native Model Context Protocol support via `POST /mcp` to send and query alerts.
+- **Built for AI agents** — native Model Context Protocol support via `POST /mcp`, an
+  [agent skill](skills/biubiubiu-notify/SKILL.md) and Claude Code hooks, so agents ping you when
+  they finish or need you (see [AI agents](doc/agents.md)).
 - **Optional user accounts** — share one server with family or a team: invites, email + password
   sign-in, each person's own devices and inbox, and personal send tokens (Workers Paid; see
   [Deployment](doc/deployment.md#user-accounts-workers-paid)).
@@ -80,6 +82,7 @@ supported parameters and Web Push limitations.
 
 - [API reference](doc/api.md) — authentication, endpoints, MCP, encryption
 - [Deployment](doc/deployment.md) — local development, secrets, D1, custom domain
+- [AI agents](doc/agents.md) — MCP setup, the notify skill, Claude Code hooks
 - [Platform notes](doc/platforms.md) — iOS setup and Web Push limitations
 
 ## Tech stack
