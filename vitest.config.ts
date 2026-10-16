@@ -1,5 +1,5 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { FIXTURES } from "./test/fixtures";
 
 export default defineConfig({
@@ -30,6 +30,8 @@ export default defineConfig({
     }),
   ],
   test: {
+    // Session worktrees under .claude/ hold their own copies of the tests.
+    exclude: [...configDefaults.exclude, ".claude/**"],
     setupFiles: ["./test/apply-migrations.ts"],
     // The workers pool reports a rejected promise returned from an async function (promise
     // adoption) as unhandled before its handler attaches. Better Auth's error paths do that,
