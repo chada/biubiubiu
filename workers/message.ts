@@ -3,6 +3,8 @@ import { isTrue, normalizeLevel, toInt } from './util';
 
 export const MAX_CHOICES = 4;
 export const MAX_CHOICE_LENGTH = 40;
+/** Longest typed answer, in characters. */
+export const MAX_TEXT_ANSWER_LENGTH = 1000;
 /** How long a question stays answerable unless the sender says otherwise. */
 export const DEFAULT_ANSWER_WITHIN_SECONDS = 24 * 3600;
 export const MAX_ANSWER_WITHIN_SECONDS = 7 * 24 * 3600;
@@ -27,6 +29,12 @@ export function normalizeChoices(value: unknown): string[] | undefined {
   return choices.length > 0 ? choices : undefined;
 }
 
+/** A typed answer, trimmed and capped at MAX_TEXT_ANSWER_LENGTH characters; '' when blank. */
+export function normalizeTextAnswer(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return Array.from(value.trim()).slice(0, MAX_TEXT_ANSWER_LENGTH).join('').trim();
+}
+
 /**
  * Normalizes message params from any transport (JSON API, Bark params, MCP arguments).
  * Values may be JSON booleans/numbers or Bark-style strings.
@@ -44,7 +52,9 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
   const markdown = mdIsContent ? true : isTrue(typeof md === 'string' ? md.trim().toLowerCase() : md);
   const body = mdIsContent ? (md as string) : String(params.body ?? md ?? '');
   const id = params.id;
-  const choices = normalizeChoices(params.choices);
+  const allowText = isTrue(params.allowText);
+  // A question that takes a typed answer may have no buttons at all.
+  const choices = normalizeChoices(params.choices) ?? (allowText ? [] : undefined);
   return {
     title: String(params.title ?? '').trim(),
     subtitle: String(params.subtitle ?? '').trim(),
@@ -67,6 +77,7 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
     delete: isTrue(params.delete),
     choices,
     answerWithin: choices ? normalizeAnswerWithin(params.answerWithin) : undefined,
+    allowText: allowText || undefined,
   };
 }
 

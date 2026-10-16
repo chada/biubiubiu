@@ -98,6 +98,7 @@ async function decryptPayload(ciphertext, ivText) {
 const TEXTS = {
   en: {
     question: {
+      reply: "Reply…",
       answeredOn: "Answered “{answer}” on {device}",
       answered: "Answered “{answer}”",
       expired: "Expired without an answer",
@@ -110,6 +111,7 @@ const TEXTS = {
   },
   zh: {
     question: {
+      reply: "回复…",
       answeredOn: "已在 {device} 上回答“{answer}”",
       answered: "已回答“{answer}”",
       expired: "已过期，未回答",
@@ -119,6 +121,7 @@ const TEXTS = {
   },
   ja: {
     question: {
+      reply: "返信…",
       answeredOn: "{device} で「{answer}」と回答",
       answered: "「{answer}」と回答",
       expired: "回答されないまま期限切れ",
@@ -131,6 +134,7 @@ const TEXTS = {
   },
   ko: {
     question: {
+      reply: "답장…",
       answeredOn: "{device}에서 “{answer}”(으)로 답변",
       answered: "“{answer}”(으)로 답변",
       expired: "답변 없이 만료됨",
@@ -143,6 +147,7 @@ const TEXTS = {
   },
   es: {
     question: {
+      reply: "Responder…",
       answeredOn: "Respondido «{answer}» en {device}",
       answered: "Respondido «{answer}»",
       expired: "Caducó sin respuesta",
@@ -194,7 +199,8 @@ async function handlePush(event) {
   if (data.ciphertext) {
     try {
       const plain = JSON.parse(await decryptPayload(data.ciphertext, data.iv));
-      data = { ...plain, id: data.id, messageId: data.messageId };
+      // Question fields travel outside the ciphertext.
+      data = { ...plain, id: data.id, messageId: data.messageId, choices: data.choices ?? plain.choices, allowText: data.allowText ?? plain.allowText };
     } catch {
       data = texts.undecryptable;
     }
@@ -228,7 +234,8 @@ async function handlePush(event) {
   await setBadge(typeof data.badge === "number" ? data.badge : undefined);
 
   // A question gets a stable tag so its answered / expired update replaces it.
-  const isQuestion = Array.isArray(data.choices) && data.choices.length > 0 && data.messageId;
+  // A question has choices, or none when it takes only a typed reply.
+  const isQuestion = Boolean(data.messageId) && (Array.isArray(data.choices) && data.choices.length > 0 || data.allowText === true);
   const tag = isQuestion ? "q-" + data.messageId : data.id ? "msg-" + data.id : undefined;
   const options = {
     body: data.body || "",
@@ -241,15 +248,20 @@ async function handlePush(event) {
       id: data.id || "",
       messageId: data.messageId || "",
       choices: Array.isArray(data.choices) ? data.choices : [],
+      question: Boolean(isQuestion),
     },
   };
   // A question: answer buttons where supported (not iOS); tapping the body opens the
   // message, which has the buttons too. It stays on screen until answered.
   if (isQuestion) {
     const max = (self.Notification && self.Notification.maxActions) || 2;
-    options.actions = options.data.choices
-      .slice(0, max)
-      .map((choice, i) => ({ action: "choice-" + i, title: choice }));
+    const actions = options.data.choices.map((choice, i) => ({ action: "choice-" + i, title: choice }));
+    // A typed reply needs the app; keep the first choice and put Reply next to it.
+    if (data.allowText === true) {
+      const q = texts.question || TEXTS.en.question;
+      actions.splice(Math.min(actions.length, max - 1), 0, { action: "reply", title: q.reply || TEXTS.en.question.reply });
+    }
+    options.actions = actions.slice(0, max);
     options.requireInteraction = true;
   }
   if (tag) {
@@ -308,10 +320,14 @@ self.addEventListener("notificationclick", (event) => {
     );
     return;
   }
+  if (event.action === "reply" && notificationData.messageId) {
+    event.waitUntil(openUrl("/messages/" + encodeURIComponent(notificationData.messageId) + "?reply=1"));
+    return;
+  }
   // A question opens its message (where the buttons are); otherwise the explicit url
   // first, then the archived message, then the app root.
   const data = notificationData;
-  const isQuestion = (data.choices || []).length > 0;
+  const isQuestion = data.question === true || (data.choices || []).length > 0;
   const target = data.url && !isQuestion
     ? data.url
     : data.messageId

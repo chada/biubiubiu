@@ -82,6 +82,9 @@ export const zh = {
   "question.expired": "已过期，未回答",
   "question.answerBy": "请在 {time} 前回答",
   "question.expiredNow": "这个问题已过期。",
+  "question.reply": "回复",
+  "question.replyPlaceholder": "输入回复…",
+  "question.sendReply": "发送回复",
 
   "activity.description": "全部投递记录（每条消息 × 每台设备一行，最新在前）。",
   "activity.empty": "暂无投递记录。",

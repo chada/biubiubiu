@@ -81,7 +81,7 @@ import {
   updateDeviceFields,
   upsertDevice,
 } from './store';
-import { EMPTY_MESSAGE_ERROR, isEmptyMessage, normalizeMessage, normalizeTarget } from './message';
+import { EMPTY_MESSAGE_ERROR, isEmptyMessage, normalizeMessage, normalizeTarget, normalizeTextAnswer } from './message';
 import { decodeCursor } from './pagination';
 import type { ApiTokenRow, DeviceRow, Scope } from './types';
 import {
@@ -513,16 +513,26 @@ api.delete('/api/me/messages/:id', async (c) => {
   return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
 });
 
-// Answers a question message. The first answer from any device wins.
+// Answers a question message with one of its `choice`s, or with `text` when it allows a typed
+// answer. The first answer from any device wins.
 api.post('/api/me/messages/:id/answer', async (c) => {
   const device = c.get('device');
   const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
   if (!message) return errorResponse(404, 'Message not found');
+  if (message.choices === null) return errorResponse(400, 'This message is not a question');
   const choices = parseJsonArray(message.choices);
-  if (choices.length === 0) return errorResponse(400, 'This message is not a question');
-  const body = await c.req.json<{ choice?: unknown }>().catch(() => null);
-  const choice = typeof body?.choice === 'string' ? body.choice : '';
-  if (!choices.includes(choice)) return errorResponse(400, `choice must be one of: ${choices.join(', ')}`);
+  const body = await c.req.json<{ choice?: unknown; text?: unknown }>().catch(() => null);
+  let choice: string;
+  if (body?.text !== undefined) {
+    if (!message.allow_text) return errorResponse(400, 'This question takes one of its choices, not text');
+    choice = normalizeTextAnswer(body.text);
+    if (!choice) return errorResponse(400, 'text must not be empty');
+  } else {
+    choice = typeof body?.choice === 'string' ? body.choice : '';
+    if (!choices.includes(choice)) {
+      return errorResponse(400, choices.length ? `choice must be one of: ${choices.join(', ')}` : 'text is required');
+    }
+  }
 
   const recorded = await answerQuestion(c.env.DB, message.id, choice, device.name);
   await markDeviceMessageRead(c.env.DB, device.id, message.id);

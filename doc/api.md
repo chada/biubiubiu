@@ -205,6 +205,12 @@ tapping the notification opens the message with all the buttons. The first answe
 from any device is recorded; read it with `GET /api/questions/:id`, or let an agent
 use the `ask_human` MCP tool.
 
+Add `"allowText": true` to also take a typed reply (up to 1000 characters); `choices`
+then become optional, so a question can be text-only. The notification gets a
+**Reply…** button that opens the message with a text box (on iOS, tap the
+notification). A device answers with `{"text": "…"}` instead of `{"choice": "…"}`,
+and `answer` holds the text.
+
 A question stays answerable for `answerWithin` seconds after delivery (default 24 hours,
 1 minute to 7 days); after that it is `expired` and answers are rejected. Once it is
 answered or expires, the other devices' notifications are replaced with the outcome
@@ -417,7 +423,9 @@ group `questions`, level `timeSensitive`, `deadline_seconds` 3600) and waits up 
 `wait_seconds` (default 120, max 300) for the answer. It returns
 `{question_id, answered, answer, answered_by}`; when nobody has answered yet,
 `get_answer` with the `question_id` keeps waiting; it only finds questions the
-same token asked. Past its deadline it returns
+same token asked. With `allow_text`, the user can type a reply instead (with no
+`choices`, only a typed reply); the result's `typed` says the answer is free text
+rather than one of the choices. Past its deadline it returns
 `expired: true`, and the agent should take the safe path.
 
 ## End-to-end encryption

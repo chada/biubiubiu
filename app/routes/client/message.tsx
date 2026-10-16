@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, Trash2Icon } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { ChevronLeftIcon, CopyIcon, ExternalLinkIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader } from "@/components/brand";
 import {
@@ -24,6 +24,11 @@ import type { Route } from "./+types/message";
 export function meta({ params, matches }: Route.MetaArgs) {
   return [{ title: `${metaTranslator(matches)("meta.message", { id: params.id })} - biubiubiu` }];
 }
+
+/** Matches the server's MAX_TEXT_ANSWER_LENGTH. */
+const MAX_REPLY_LENGTH = 1000;
+/** `answering` while a typed reply is in flight (never a real choice: choices are trimmed). */
+const TYPED = " typed";
 
 export default function Message() {
   const { id } = useParams();
@@ -111,17 +116,22 @@ export default function Message() {
   }, [message, navigate, setUnread, t]);
 
   const [answering, setAnswering] = useState("");
+  const [reply, setReply] = useState("");
+  // The notification's Reply button opens the message with ?reply=1.
+  const [searchParams] = useSearchParams();
+  const focusReply = searchParams.get("reply") === "1";
 
+  /** Sends a button's `choice`, or with `typed` the reply text. */
   const answer = useCallback(
-    async (choice: string) => {
+    async (choice: string, typed = false) => {
       if (!message) return;
-      setAnswering(choice);
+      setAnswering(typed ? TYPED : choice);
       setError("");
       try {
         const res = await fetch(`/api/me/messages/${encodeURIComponent(message.id)}/answer`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Device ${getDeviceSecret()}` },
-          body: JSON.stringify({ choice }),
+          body: JSON.stringify(typed ? { text: choice } : { choice }),
         });
         const data = (await res.json().catch(() => ({}))) as {
           question?: {
@@ -146,6 +156,7 @@ export default function Message() {
         else if (res.status === 410) setError(t("question.expiredNow"));
         else if (!res.ok) setError(t("question.answerFailed"));
         else {
+          if (typed) setReply("");
           if (typeof data.unread === "number") setUnread(data.unread);
           closeNotification(notificationTag(message));
         }
@@ -159,7 +170,9 @@ export default function Message() {
   );
 
   const url = message ? messageUrl(message, decrypted) : null;
-  const choices = message && questionStatus(message) === "open" ? choicesOf(message) : [];
+  const open = message !== null && questionStatus(message) === "open";
+  const choices = open ? choicesOf(message) : [];
+  const takesText = open && message.allow_text === 1;
 
   // Opened from a notification while signed out: sign in here, then the message loads.
   if (status === "locked") return <AccountPrompt />;
@@ -195,6 +208,36 @@ export default function Message() {
                 </Button>
               ))}
             </div>
+          )}
+          {takesText && (
+            <form
+              className="space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (reply.trim()) answer(reply.trim(), true);
+              }}
+            >
+              <textarea
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                maxLength={MAX_REPLY_LENGTH}
+                rows={3}
+                autoFocus={focusReply}
+                placeholder={t("question.replyPlaceholder")}
+                aria-label={t("question.reply")}
+                disabled={Boolean(answering)}
+                className="w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30"
+              />
+              <Button
+                type="submit"
+                variant={choices.length > 0 ? "outline" : "default"}
+                className="h-12 w-full text-base"
+                disabled={Boolean(answering) || !reply.trim()}
+              >
+                <SendIcon className="size-5" />
+                {answering === TYPED ? t("common.loading") : t("question.sendReply")}
+              </Button>
+            </form>
           )}
           <div className="flex gap-2">
             {url && (

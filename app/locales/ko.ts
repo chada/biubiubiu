@@ -83,6 +83,9 @@ export const ko = {
   "question.expired": "답변 없이 만료됨",
   "question.answerBy": "{time}까지 답변",
   "question.expiredNow": "이 질문은 만료되었습니다.",
+  "question.reply": "답장",
+  "question.replyPlaceholder": "답장을 입력하세요…",
+  "question.sendReply": "답장 보내기",
 
   "activity.description": "모든 전송 기록 (메시지 × 기기마다 한 행, 최신순).",
   "activity.empty": "아직 전송 기록이 없습니다.",

@@ -332,8 +332,8 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
     .prepare(
       `INSERT INTO messages (id, notif_id, title, subtitle, body, body_type, url, group_name, icon, image,
          level, badge, copy_text, action, is_archive, encrypted, ciphertext, iv, ttl_seconds, created_at,
-         expires_at, read, choices, deadline_at, asked_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         expires_at, read, choices, deadline_at, asked_by, allow_text)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       row.id,
@@ -360,7 +360,8 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
       row.read,
       row.choices,
       row.deadline_at,
-      row.asked_by
+      row.asked_by,
+      row.allow_text
     )
     .run();
 }
@@ -569,7 +570,7 @@ export function pruneScheduled(db: D1Database, before: number): Promise<number> 
 const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
   m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted, m.ciphertext,
   m.iv, m.ttl_seconds, m.created_at, m.expires_at, m.choices, m.answer, m.answered_at, m.answered_by,
-  m.deadline_at`;
+  m.deadline_at, m.allow_text`;
 const INBOX_FROM = `FROM push_logs l JOIN messages m ON m.id = l.message_id
   WHERE l.device_id = ? AND l.status = 'sent' AND l.hidden = 0
     AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
@@ -938,6 +939,8 @@ export interface QuestionState {
   title: string;
   group: string;
   choices: string[];
+  /** Also takes a typed answer. */
+  allowText: boolean;
   answered: boolean;
   answer: string | null;
   answeredAt: number | null;
@@ -949,7 +952,7 @@ export interface QuestionState {
 
 type QuestionRow = Pick<
   MessageRow,
-  'id' | 'title' | 'group_name' | 'choices' | 'answer' | 'answered_at' | 'answered_by' | 'deadline_at'
+  'id' | 'title' | 'group_name' | 'choices' | 'allow_text' | 'answer' | 'answered_at' | 'answered_by' | 'deadline_at'
 >;
 
 function toQuestion(row: QuestionRow, now = Date.now()): QuestionState {
@@ -958,6 +961,7 @@ function toQuestion(row: QuestionRow, now = Date.now()): QuestionState {
     title: row.title,
     group: row.group_name,
     choices: parseJsonArray(row.choices),
+    allowText: row.allow_text === 1,
     answered: row.answer !== null,
     answer: row.answer,
     answeredAt: row.answered_at,
@@ -967,7 +971,7 @@ function toQuestion(row: QuestionRow, now = Date.now()): QuestionState {
   };
 }
 
-const QUESTION_FIELDS = 'id, title, group_name, choices, answer, answered_at, answered_by, deadline_at';
+const QUESTION_FIELDS = 'id, title, group_name, choices, allow_text, answer, answered_at, answered_by, deadline_at';
 
 /** Null when the message does not exist or is not a question. */
 export async function getQuestion(db: D1Database, id: string): Promise<QuestionState | null> {

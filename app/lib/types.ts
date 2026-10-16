@@ -19,6 +19,8 @@ export interface ApiMessage {
   read: number;
   /** JSON array of answer buttons when the message is a question. */
   choices?: string | null;
+  /** 1 when the question also takes a typed answer. */
+  allow_text?: number;
   answer?: string | null;
   answered_at?: number | null;
   answered_by?: string | null;

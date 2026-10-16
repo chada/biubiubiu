@@ -86,6 +86,9 @@ export const en = {
   "question.expired": "Expired without an answer",
   "question.answerBy": "Answer by {time}",
   "question.expiredNow": "This question has expired.",
+  "question.reply": "Reply",
+  "question.replyPlaceholder": "Type a reply…",
+  "question.sendReply": "Send reply",
 
   "activity.description": "Every delivery, one row per message × device, newest first.",
   "activity.empty": "No deliveries yet.",

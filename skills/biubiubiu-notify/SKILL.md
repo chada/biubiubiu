@@ -70,6 +70,10 @@ that sent it.
   buttons may show only the first two.
 - Set `deadline_seconds` to how long the answer stays valid (default 1 hour). A
   question about "the current deploy" should not be answerable tomorrow.
+- When the answer is open-ended (a branch name, which rows to keep, what to
+  change), set `allow_text` (`"allowText": true` over HTTP) so the user can type
+  a reply. A `typed: true` answer is free text: read it, and if it is not a
+  clear approval, don't treat it as one.
 - If it comes back `answered: false`, keep waiting with `get_answer`. If it comes
   back `expired: true`, take the safe path. Never treat silence as approval.
 - Act on the answer, then send one notification with the outcome.

@@ -86,6 +86,8 @@ function questionResult(question: QuestionState) {
       question_id: question.id,
       answered: true,
       answer: question.answer,
+      // Typed answers are free text; buttons give exactly one of `choices`.
+      typed: !question.choices.includes(question.answer ?? ''),
       answered_by: question.answeredBy,
       answered_at: iso(question.answeredAt),
     });
@@ -154,7 +156,9 @@ function createServer(env: Env, principal: Principal): McpServer {
         'Use it for approvals and decisions that should not wait for the user to return to the terminal: ' +
         'before a destructive or irreversible step, when results look surprising, or to pick between options. ' +
         'Returns the chosen answer, or answered=false after wait_seconds; then call get_answer to keep waiting. ' +
-        'After deadline_seconds the question expires (expired=true) and can no longer be answered.',
+        'After deadline_seconds the question expires (expired=true) and can no longer be answered. ' +
+        'With allow_text the user can also type a reply (up to 1000 characters), so answer may be free text ' +
+        'rather than one of the choices; treat anything that is not clearly approval as not approved.',
       inputSchema: {
         question: z.string().describe('The question, with enough context to decide from a lock screen'),
         title: z.string().optional().describe('Short headline, e.g. "Approve deploy?"'),
@@ -165,6 +169,10 @@ function createServer(env: Env, principal: Principal): McpServer {
           .optional()
           .describe(`2-${MAX_CHOICES} short answer buttons (default ${DEFAULT_CHOICES.join(' / ')}). ` +
             'Put the safe or expected answer first: notifications may show only the first two.'),
+        allow_text: z
+          .boolean()
+          .optional()
+          .describe('Also let the user type a reply in the app. With no choices, the question takes only typed text.'),
         markdown: z.boolean().optional().describe('Render the question as Markdown in the message center'),
         url: z.string().optional().describe('Link with more detail (a PR, dashboard or report)'),
         group: z.string().optional().describe('Display group (default "questions")'),
@@ -194,7 +202,8 @@ function createServer(env: Env, principal: Principal): McpServer {
         url: args.url,
         group: args.group ?? 'questions',
         level: args.level ?? 'timeSensitive',
-        choices: args.choices ?? DEFAULT_CHOICES,
+        choices: args.choices ?? (args.allow_text ? undefined : DEFAULT_CHOICES),
+        allowText: args.allow_text,
         answerWithin: args.deadline_seconds ?? DEFAULT_DEADLINE_SECONDS,
       });
       input.askedBy = askerKey(principal);

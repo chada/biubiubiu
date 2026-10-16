@@ -106,6 +106,8 @@ export interface MessageRow {
   /** When other devices were told the question is answered or expired. */
   closed_at: number | null;
   asked_by: string | null;
+  /** 1 when the question also takes a typed answer. */
+  allow_text: number;
 }
 
 export interface PushLogRow {
@@ -165,6 +167,8 @@ export interface MessageInput {
   choices?: string[];
   /** Seconds after delivery that a question stays answerable; set whenever `choices` is. */
   answerWithin?: number;
+  /** The question also takes a typed answer; `choices` may then be empty. */
+  allowText?: boolean;
   /** Set by the server, never from the request: who asked, so only they can read the answer. */
   askedBy?: string;
 }
@@ -209,6 +213,8 @@ export interface PushPayload {
   type?: 'delete' | 'question-closed';
   /** Answer buttons, shown as notification actions where the platform supports them. */
   choices?: string[];
+  /** The question also takes a typed answer: the SW adds a Reply button that opens the app. */
+  allowText?: boolean;
   /** `question-closed`: the answer, or absent when the question expired unanswered. */
   answer?: string;
   /** `question-closed`: the device that answered. */

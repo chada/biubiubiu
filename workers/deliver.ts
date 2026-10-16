@@ -33,6 +33,8 @@ const RETRY_DELAY_MS = 300;
 /** Longest 429 Retry-After we wait out inline before giving up on a device. */
 const MAX_RETRY_AFTER_MS = 2000;
 const SEND_CONCURRENCY = 6;
+/** Characters of the answer shown in a closed question's notification. */
+const CLOSED_ANSWER_PREVIEW = 120;
 /**
  * Max UTF-8 bytes of the JSON payload. Web Push allows ~4 KB after encryption
  * (pushforge rejects plaintext over 4076 bytes); this leaves headroom.
@@ -97,6 +99,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
     if (input.notifId) payload.id = input.notifId;
     if (messageId) payload.messageId = messageId;
     if (input.choices) payload.choices = input.choices;
+    if (input.allowText) payload.allowText = true;
     const bytes = payloadBytes(payload);
     if (bytes > PAYLOAD_BUDGET_BYTES) {
       throw new PayloadTooLargeError(
@@ -121,6 +124,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
   if (input.action) payload.action = input.action;
   if (messageId) payload.messageId = messageId;
   if (input.choices) payload.choices = input.choices;
+  if (input.allowText) payload.allowText = true;
 
   if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) return payload;
   delete payload.copy;
@@ -327,6 +331,7 @@ export async function deliverMessage(
       deadline_at: input.choices ? now + normalizeAnswerWithin(input.answerWithin) * 1000 : null,
       closed_at: null,
       asked_by: input.choices ? input.askedBy ?? null : null,
+      allow_text: input.choices && input.allowText ? 1 : 0,
     });
   }
 
@@ -390,7 +395,8 @@ export async function notifyQuestionClosed(
     group: question.group,
     messageId: question.id,
   };
-  if (question.answer !== null) payload.answer = question.answer;
+  // A typed answer can be long; the notification only needs its start.
+  if (question.answer !== null) payload.answer = truncate(question.answer, CLOSED_ANSWER_PREVIEW);
   if (question.answeredBy) payload.answeredBy = question.answeredBy;
   const input: MessageInput = {
     title: question.title,

@@ -83,6 +83,9 @@ export const ja = {
   "question.expired": "回答されないまま期限切れ",
   "question.answerBy": "回答期限：{time}",
   "question.expiredNow": "この質問は期限切れです。",
+  "question.reply": "返信",
+  "question.replyPlaceholder": "返信を入力…",
+  "question.sendReply": "返信を送信",
 
   "activity.description": "すべての配信記録（メッセージ × デバイスごとに 1 行、新しい順）。",
   "activity.empty": "配信記録はまだありません。",

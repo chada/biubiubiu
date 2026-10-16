@@ -46,6 +46,7 @@ async function subscribe(endpoint: string, name: string): Promise<string> {
 interface Question {
   id: string;
   choices: string[];
+  allowText: boolean;
   answered: boolean;
   answer: string | null;
   answeredBy: string | null;
@@ -89,6 +90,14 @@ async function tokenHeaders(scopes: string[] = ["send"]): Promise<Record<string,
     body: JSON.stringify({ name: "agent", scopes }),
   });
   return { Authorization: `Bearer ${body.token}`, "Content-Type": "application/json" };
+}
+
+function reply(id: string, secret: string, text: unknown) {
+  return jsonCall<{ success: boolean; question?: Question; error?: string }>(`/api/me/messages/${id}/answer`, {
+    method: "POST",
+    headers: deviceHeaders(secret),
+    body: JSON.stringify({ text }),
+  });
 }
 
 function mcpTool(name: string, args: Record<string, unknown>, headers: Record<string, string> = admin) {
@@ -220,6 +229,51 @@ describe("answering a question", () => {
   });
 });
 
+describe("typed replies", () => {
+  it("takes text, trimmed and capped, only when the question allows it", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const buttonsOnly = await ask();
+    expect((await reply(buttonsOnly, phone, "use staging")).status).toBe(400);
+
+    const id = await ask(["Ship it", "Hold"], { allowText: true });
+    expect((await reply(id, phone, "   ")).status).toBe(400);
+    const res = await reply(id, phone, `  ${"x".repeat(1200)}  `);
+    expect(res.status).toBe(200);
+    expect(res.body.question?.answer).toBe("x".repeat(1000));
+    expect(res.body.question).toMatchObject({ answered: true, allowText: true, answeredBy: "Phone" });
+  });
+
+  it("allows a text-only question with no buttons", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask(undefined, { choices: undefined, allowText: true });
+    const row = await env.DB.prepare("SELECT choices, allow_text FROM messages WHERE id = ?").bind(id).first();
+    expect(row).toEqual({ choices: "[]", allow_text: 1 });
+    expect((await answer(id, phone, "anything")).status).toBe(400);
+    expect((await reply(id, phone, "release/2.4")).body.question?.answer).toBe("release/2.4");
+  });
+
+  it("closes a typed answer on the other devices", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    await subscribe("https://push.example.com/laptop", "Laptop");
+    const id = await ask(["Ship it"], { allowText: true });
+    pushed = [];
+    expect((await reply(id, phone, "y".repeat(800))).status).toBe(200);
+    expect(pushed).toEqual(["https://push.example.com/laptop"]);
+  });
+
+  it("lets ask_human take a typed reply and flags it as typed", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const asked = await mcpTool("ask_human", { question: "Which branch?", allow_text: true, wait_seconds: 0 });
+    const id = asked.data.question_id as string;
+    const row = await env.DB.prepare("SELECT choices, allow_text FROM messages WHERE id = ?").bind(id).first();
+    expect(row).toEqual({ choices: "[]", allow_text: 1 });
+
+    await reply(id, phone, "release/2.4");
+    const got = await mcpTool("get_answer", { question_id: id, wait_seconds: 0 });
+    expect(got.data).toMatchObject({ answered: true, answer: "release/2.4", typed: true });
+  });
+});
+
 describe("waitForAnswer", () => {
   it("polls until the answer arrives", async () => {
     const phone = await subscribe("https://push.example.com/phone", "Phone");
@@ -249,7 +303,7 @@ describe("ask_human MCP tool", () => {
 
     await answer(id, phone, "Drop");
     const got = await mcpTool("get_answer", { question_id: id, wait_seconds: 0 });
-    expect(got.data).toMatchObject({ answered: true, answer: "Drop", answered_by: "Phone" });
+    expect(got.data).toMatchObject({ answered: true, answer: "Drop", typed: false, answered_by: "Phone" });
   });
 
   it("answers get_answer only for the token that asked", async () => {

@@ -87,6 +87,9 @@ export const es = {
   "question.expired": "Caducó sin respuesta",
   "question.answerBy": "Responde antes de {time}",
   "question.expiredNow": "Esta pregunta ha caducado.",
+  "question.reply": "Responder",
+  "question.replyPlaceholder": "Escribe una respuesta…",
+  "question.sendReply": "Enviar respuesta",
 
   "activity.description": "Cada entrega, una fila por mensaje × dispositivo, de la más reciente a la más antigua.",
   "activity.empty": "Aún no hay entregas.",
