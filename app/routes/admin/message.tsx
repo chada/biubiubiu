@@ -56,7 +56,7 @@ export default function AdminMessage() {
   }, [message, navigate, t]);
 
   return (
-    <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
         <Link to="/admin/messages">
           <Button variant="ghost" size="sm">

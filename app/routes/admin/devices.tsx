@@ -296,7 +296,7 @@ export default function Devices() {
   const openDevice = devices?.find((d) => d.id === openId) ?? null;
 
   return (
-    <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">{t("admin.nav.devices")}</h1>
         <Button variant="outline" size="sm" onClick={load}>

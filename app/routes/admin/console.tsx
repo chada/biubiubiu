@@ -268,7 +268,7 @@ export default function Console() {
       : t(later ? "send.scheduleTo" : "send.sendTo", { recipients: countLabel(recipientCount) });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
+    <div className="space-y-6">
       <h1 className="text-2xl font-bold">{t("admin.nav.console")}</h1>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
