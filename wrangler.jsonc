@@ -45,7 +45,12 @@
 			"namespace_id": "4104",
 			"simple": { "limit": 3, "period": 60 }
 		}
-	]
+	],
+	// Wakes calls waiting for a question's answer the moment it arrives (see workers/waiter.ts).
+	"durable_objects": {
+		"bindings": [{ "name": "QUESTION_WAITER", "class_name": "QuestionWaiter" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["QuestionWaiter"] }]
 	// Optional, accounts mode: email invites and password resets through Cloudflare Email
 	// Service (Workers Paid). Also set EMAIL_FROM to an address on an onboarded domain.
 	// "send_email": [{ "name": "EMAIL" }]

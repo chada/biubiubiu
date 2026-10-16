@@ -7,6 +7,9 @@ import { closeExpiredQuestions, runCleanup, runDueScheduled } from './scheduled'
 import type { Env } from './types';
 import { VapidKeyError } from './vapid';
 
+// Durable Object classes must be exported from the entry module.
+export { QuestionWaiter } from './waiter';
+
 const requestHandler = createRequestHandler(
   () => import('virtual:react-router/server-build'),
   import.meta.env.MODE

@@ -91,6 +91,20 @@ the send limit, `RATE_LIMIT_PER_MINUTE` in `workers/auth.ts` so error messages
 match. If a binding is missing, requests are allowed and the Worker logs a
 warning once.
 
+## Answer wake-ups
+
+Agents wait for a question's answer (`ask_human`, `get_answer`, or
+`GET /api/questions/:id?wait=`) by holding the request open. `wrangler.jsonc`
+binds a `QuestionWaiter` [Durable Object](https://developers.cloudflare.com/durable-objects/)
+as `QUESTION_WAITER`, one per question. Each waiting call parks there, and the
+answer wakes them all at once, so the agent gets the answer immediately and
+D1 is re-read only every 30 seconds as a safety net. It uses SQLite-backed
+Durable Objects, which the free plan includes.
+
+If you keep your own `wrangler.local.jsonc`, copy the `durable_objects` and
+`migrations` blocks into it. Without the binding, waiting calls fall back to
+polling D1 every 1.5 seconds.
+
 ## Device approval
 
 Anyone who opens the app can subscribe, so new devices start out **pending**

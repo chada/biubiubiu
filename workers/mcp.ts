@@ -35,6 +35,7 @@ import {
 } from './store';
 import type { Env, MessageInput, Scope, SendTarget } from './types';
 import { groupFields, parseTime } from './util';
+import { answerPause } from './waiter';
 
 const levelSchema = z.enum(['active', 'timeSensitive', 'passive', 'critical']);
 
@@ -218,7 +219,9 @@ function createServer(env: Env, principal: Principal): McpServer {
         if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
         throw err;
       }
-      const question = messageId ? await waitForAnswer(env.DB, messageId, waitMs(args.wait_seconds)) : null;
+      const question = messageId
+        ? await waitForAnswer(env.DB, messageId, waitMs(args.wait_seconds), answerPause(env, messageId))
+        : null;
       if (!question) return textResult({ error: 'question was not archived' }, true);
       return questionResult(question);
     }
@@ -244,7 +247,12 @@ function createServer(env: Env, principal: Principal): McpServer {
       if (askedBy === undefined || !mayReadAnswer(principal, askedBy)) {
         return textResult({ error: 'question not found' }, true);
       }
-      const question = await waitForAnswer(env.DB, args.question_id, waitMs(args.wait_seconds));
+      const question = await waitForAnswer(
+        env.DB,
+        args.question_id,
+        waitMs(args.wait_seconds),
+        answerPause(env, args.question_id)
+      );
       if (!question) return textResult({ error: 'question not found' }, true);
       return questionResult(question);
     }

@@ -1037,14 +1037,15 @@ export async function recipientsOf(db: D1Database, messageId: string, excludeDev
 }
 
 /**
- * Polls until the question is answered, expires, or `waitMs` passes. Returns null for an
- * unknown id. `sleep` is injectable for tests.
+ * Waits until the question is answered, expires, or `waitMs` passes, re-reading it from D1
+ * after each `pause` (at most `pollMs`). Returns null for an unknown id. By default it sleeps
+ * between reads; `answerPause` parks in the question's Durable Object, which an answer wakes.
  */
 export async function waitForAnswer(
   db: D1Database,
   id: string,
   waitMs: number,
-  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))
+  { pause = sleepMs, pollMs = QUESTION_POLL_MS }: { pause?: (ms: number) => Promise<unknown>; pollMs?: number } = {}
 ): Promise<QuestionState | null> {
   const deadline = Date.now() + waitMs;
   for (;;) {
@@ -1052,6 +1053,8 @@ export async function waitForAnswer(
     if (!state || state.answered || state.expired || Date.now() >= deadline) return state;
     // Wake up at the question's own deadline if that comes first.
     const until = Math.min(deadline, state.deadlineAt ?? deadline);
-    await sleep(Math.min(QUESTION_POLL_MS, Math.max(0, until - Date.now())));
+    await pause(Math.min(pollMs, Math.max(0, until - Date.now())));
   }
 }
+
+const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -97,6 +97,7 @@ import {
   toInt,
 } from './util';
 import { VapidKeyError, getVapidKeys } from './vapid';
+import { answerPause, wakeAnswerWaiters } from './waiter';
 
 export const api = new Hono<AppEnv>();
 api.onError((err) => {
@@ -541,6 +542,8 @@ api.post('/api/me/messages/:id/answer', async (c) => {
     if (question?.expired) return c.json({ success: false, error: 'This question has expired', question }, 410);
     return c.json({ success: false, error: 'Already answered', question }, 409);
   }
+  // Anyone long-polling for this answer gets it now.
+  c.executionCtx.waitUntil(wakeAnswerWaiters(c.env, message.id));
   // The answering device already closed its notification; update everyone else's.
   if (question) c.executionCtx.waitUntil(notifyQuestionClosed(c.env, question, device.id).catch(() => 0));
   return c.json({ success: true, question, unread: await countDeviceUnread(c.env.DB, device.id) });
@@ -559,7 +562,7 @@ api.get('/api/questions/:id', requireScope('send'), async (c) => {
     return errorResponse(404, 'Question not found');
   }
   const wait = Math.min(Math.max(toInt(c.req.query('wait')) ?? 0, 0), MAX_QUESTION_WAIT_SECONDS);
-  const question = await waitForAnswer(c.env.DB, c.req.param('id'), wait * 1000);
+  const question = await waitForAnswer(c.env.DB, c.req.param('id'), wait * 1000, answerPause(c.env, c.req.param('id')));
   if (!question) return errorResponse(404, 'Question not found');
   return c.json({ success: true, question });
 });

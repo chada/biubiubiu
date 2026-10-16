@@ -279,12 +279,53 @@ describe("waitForAnswer", () => {
     const phone = await subscribe("https://push.example.com/phone", "Phone");
     const id = await ask();
     let polls = 0;
-    const state = await waitForAnswer(env.DB, id, 60_000, async () => {
-      polls++;
-      if (polls === 2) await answer(id, phone, "Hold");
+    const state = await waitForAnswer(env.DB, id, 60_000, {
+      pause: async () => {
+        polls++;
+        if (polls === 2) await answer(id, phone, "Hold");
+      },
     });
     expect(polls).toBe(2);
     expect(state).toMatchObject({ answered: true, answer: "Hold" });
+  });
+});
+
+describe("instant wake-ups", () => {
+  it("returns a long-poll as soon as the answer lands, not at the next poll", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const id = await ask();
+    const started = Date.now();
+    const waiting = jsonCall<{ question: Question }>(`/api/questions/${id}?wait=60`, { headers: admin });
+    await new Promise((r) => setTimeout(r, 300));
+    await answer(id, phone, "Ship it");
+    const { body } = await waiting;
+    expect(body.question).toMatchObject({ answered: true, answer: "Ship it" });
+    // The waiter re-checks D1 only every WAKE_POLL_MS (30 s); only a wake-up gets here this fast.
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("wakes ask_human while it waits", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const asking = mcpTool("ask_human", { question: "Deploy?", wait_seconds: 60 });
+    // Find the question once it is archived, then answer it.
+    let id: string | undefined;
+    for (let i = 0; i < 50 && !id; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      id = (await env.DB.prepare("SELECT id FROM messages WHERE choices IS NOT NULL").first<{ id: string }>())?.id;
+    }
+    await answer(id!, phone, "Approve");
+    expect((await asking).data).toMatchObject({ answered: true, answer: "Approve" });
+  });
+
+  it("remembers an answer for a waiter that arrives after the wake-up", async () => {
+    const stub = env.QUESTION_WAITER.get(env.QUESTION_WAITER.idFromName("late-waiter"));
+    await stub.notify();
+    expect(await stub.wait(10_000)).toBe(true);
+  });
+
+  it("times out without a wake-up", async () => {
+    const stub = env.QUESTION_WAITER.get(env.QUESTION_WAITER.idFromName("nobody-answers"));
+    expect(await stub.wait(50)).toBe(false);
   });
 });
 
@@ -362,8 +403,10 @@ describe("question deadlines", () => {
     await subscribe("https://push.example.com/phone", "Phone");
     const id = await ask();
     await expire(id);
-    const state = await waitForAnswer(env.DB, id, 60_000, async () => {
-      throw new Error("should not sleep");
+    const state = await waitForAnswer(env.DB, id, 60_000, {
+      pause: async () => {
+        throw new Error("should not sleep");
+      },
     });
     expect(state).toMatchObject({ answered: false, expired: true });
   });
