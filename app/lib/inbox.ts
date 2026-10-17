@@ -84,6 +84,19 @@ export interface TimeLeft {
   urgent: boolean;
 }
 
+/** How loudly to show a deadline: red in the last five minutes, amber within the hour. */
+export function deadlineTone(left: TimeLeft): "urgent" | "soon" | "later" {
+  if (left.urgent) return "urgent";
+  return left.unit === "minute" ? "soon" : "later";
+}
+
+/** Text colour classes for each deadline tone. */
+export const DEADLINE_TEXT = {
+  urgent: "text-destructive",
+  soon: "text-amber-600 dark:text-amber-400",
+  later: "text-muted-foreground",
+} as const;
+
 /** Time until a deadline, rounded up to whole minutes, hours or days; null when passed. */
 export function timeLeft(deadline: number, now = Date.now()): TimeLeft | null {
   const ms = deadline - now;

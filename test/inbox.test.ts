@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayKey, groupHue, groupInitial, sectionInbox, timeLeft, GROUP_HUES } from "../app/lib/inbox";
+import { dayKey, deadlineTone, groupHue, groupInitial, sectionInbox, timeLeft, GROUP_HUES } from "../app/lib/inbox";
 import type { ApiMessage } from "../app/lib/types";
 
 // Local-calendar times, so the tests hold in any time zone.
@@ -99,5 +99,12 @@ describe("timeLeft", () => {
     expect(timeLeft(NOW + 90 * 60_000, NOW)).toEqual({ value: 2, unit: "hour", urgent: false });
     expect(timeLeft(NOW + 3 * 86_400_000, NOW)).toEqual({ value: 3, unit: "day", urgent: false });
     expect(timeLeft(NOW, NOW)).toBeNull();
+  });
+
+  it("is loud only close to the deadline", () => {
+    const tone = (ms: number) => deadlineTone(timeLeft(NOW + ms, NOW)!);
+    expect(tone(3 * 60_000)).toBe("urgent");
+    expect(tone(40 * 60_000)).toBe("soon");
+    expect(tone(3 * 3_600_000)).toBe("later");
   });
 });

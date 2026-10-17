@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import {
   BellIcon,
   CheckCheckIcon,
@@ -15,6 +15,7 @@ import {
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
 import { ClientCorner } from "@/components/client-corner";
+import type { DeleteRequest } from "@/components/message-detail";
 import { choicesOf, needsPasskey, notificationTag } from "@/components/message-view";
 import { SwipeRow } from "@/components/swipe-row";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -22,9 +23,10 @@ import { useToast } from "@/components/ui/toast";
 import { ApiError, apiMe } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { formatListTime, formatTimeLeft } from "@/lib/format";
-import { dayKey, groupHue, groupInitial, sectionInbox, timeLeft, type DayKey } from "@/lib/inbox";
+import { DEADLINE_TEXT, dayKey, deadlineTone, groupHue, groupInitial, sectionInbox, timeLeft, type DayKey } from "@/lib/inbox";
 import { stripMarkdown } from "@/lib/markdown-text";
 import { metaTranslator, useI18n, type Locale, type MessageKey } from "@/lib/i18n";
+import { scheduleDelete, undoDelete, usePendingDeletes } from "@/lib/deferred-deletes";
 import { closeNotification, getPermissionState, isIos, isPushSupported, isStandalone } from "@/lib/push";
 import { questionStatus } from "@/lib/questions";
 import type { ApiMessage, ApiMessageList } from "@/lib/types";
@@ -234,11 +236,11 @@ function MessageList() {
     return () => observer.disconnect();
   }, []);
 
-  const deletions = useDeferredDeletes(setUnread);
+  const pendingDeletes = usePendingDeletes();
   const sections = useMemo(() => {
-    const visible = (list: ApiMessage[]) => list.filter((m) => !deletions.pending.has(m.id));
+    const visible = (list: ApiMessage[]) => list.filter((m) => !pendingDeletes.has(m.id));
     return sectionInbox(visible(messages), visible(openQuestions));
-  }, [messages, openQuestions, deletions.pending]);
+  }, [messages, openQuestions, pendingDeletes]);
   // Re-render on the minute so countdowns stay current and expired questions leave "Needs you".
   useTick(sections.needsYou.some((m) => m.deadline_at) ? 30_000 : null);
 
@@ -273,14 +275,42 @@ function MessageList() {
 
   const remove = useCallback(
     (message: ApiMessage) => {
-      deletions.schedule(message, () => toast(t("common.deleteFailed"), { tone: "error" }));
+      // The row hides now; the server hears about it once Undo has expired.
+      scheduleDelete(
+        message.id,
+        () =>
+          apiMe<{ unread: number }>(`/messages/${encodeURIComponent(message.id)}`, { method: "DELETE" })
+            .then((data) => {
+              setUnread(data.unread);
+              closeNotification(notificationTag(message));
+              return true;
+            })
+            // The row comes back, so the user can see it wasn't removed.
+            .catch(() => {
+              toast(t("common.deleteFailed"), { tone: "error" });
+              return false;
+            }),
+        UNDO_MS
+      );
       toast(t("inbox.deleted"), {
         duration: UNDO_MS,
-        action: { label: t("common.undo"), onClick: () => deletions.undo(message.id) },
+        action: { label: t("common.undo"), onClick: () => undoDelete(message.id) },
       });
     },
-    [deletions, toast, t]
+    [setUnread, toast, t]
   );
+
+  // Delete from the message screen lands here, so it gets the same Undo.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handledDelete = useRef<string | null>(null);
+  useEffect(() => {
+    const deleted = (location.state as Partial<DeleteRequest> | null)?.deleted;
+    if (!deleted || handledDelete.current === deleted.id) return;
+    handledDelete.current = deleted.id;
+    navigate(location.pathname, { replace: true, state: null });
+    remove(deleted);
+  }, [location.state, location.pathname, navigate, remove]);
 
   const needCount = sections.needsYou.length;
   const empty = sections.needsYou.length === 0 && sections.days.length === 0;
@@ -447,68 +477,6 @@ const GROUP_COLORS = [
 
 /** How long Undo stays offered before a delete is sent. */
 const UNDO_MS = 5000;
-
-/**
- * Deletes that wait for the Undo window: the row disappears at once, the server call runs
- * when the window closes (or right away when the inbox unmounts).
- */
-function useDeferredDeletes(setUnread: (unread: number) => void) {
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const timers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; commit: () => void }>());
-
-  const drop = useCallback((id: string) => {
-    timers.current.delete(id);
-    setPending((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-  }, []);
-
-  const schedule = useCallback(
-    (message: ApiMessage, onFail: () => void) => {
-      const commit = () => {
-        timers.current.delete(message.id);
-        apiMe<{ unread: number }>(`/messages/${encodeURIComponent(message.id)}`, { method: "DELETE" })
-          .then((data) => {
-            setUnread(data.unread);
-            closeNotification(notificationTag(message));
-          })
-          // The row comes back so the user can see it wasn't removed.
-          .catch(() => {
-            drop(message.id);
-            onFail();
-          });
-      };
-      timers.current.set(message.id, { timer: setTimeout(commit, UNDO_MS), commit });
-      setPending((prev) => new Set(prev).add(message.id));
-    },
-    [drop, setUnread]
-  );
-
-  const undo = useCallback(
-    (id: string) => {
-      const entry = timers.current.get(id);
-      if (!entry) return;
-      clearTimeout(entry.timer);
-      drop(id);
-    },
-    [drop]
-  );
-
-  // Leaving the inbox sends what is still waiting.
-  useEffect(() => {
-    const map = timers.current;
-    return () => {
-      for (const { timer, commit } of [...map.values()]) {
-        clearTimeout(timer);
-        commit();
-      }
-    };
-  }, []);
-
-  return useMemo(() => ({ pending, schedule, undo }), [pending, schedule, undo]);
-}
 
 /** Re-renders every `ms` milliseconds while `ms` is set. */
 function useTick(ms: number | null) {
@@ -691,7 +659,7 @@ function MessageRow({
             </p>
             <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
               {left ? (
-                <span className={cn("font-semibold", left.urgent ? "text-destructive" : "text-amber-600 dark:text-amber-400")}>
+                <span className={cn("font-semibold", DEADLINE_TEXT[deadlineTone(left)])}>
                   {formatTimeLeft(left, locale)}
                 </span>
               ) : (

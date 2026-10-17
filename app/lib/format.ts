@@ -29,6 +29,16 @@ export function formatListTime(timestamp: number, locale: Locale, day: DayKey): 
   );
 }
 
+/** The time alone for today, otherwise a short date and time ("Oct 16, 5:20 PM"). */
+export function formatShortDateTime(timestamp: number, locale: Locale): string {
+  const tag = LOCALE_TAGS[locale];
+  const today = new Date().toDateString() === new Date(timestamp).toDateString();
+  return new Intl.DateTimeFormat(
+    tag,
+    today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+  ).format(timestamp);
+}
+
 /** A countdown such as "8 min" or "2 hr", in the locale's short unit style. */
 export function formatTimeLeft(left: TimeLeft, locale: Locale): string {
   return new Intl.NumberFormat(LOCALE_TAGS[locale], { style: "unit", unit: left.unit, unitDisplay: "short" }).format(

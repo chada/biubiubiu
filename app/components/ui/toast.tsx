@@ -49,7 +49,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-90 flex flex-col items-center gap-2 px-4"
-        style={{ paddingBottom: "calc(max(1rem, env(safe-area-inset-bottom)) + 0.5rem)" }}
+        // Above a page's bottom bar (answer bar, toolbar) when one sets --bottom-bar.
+        style={{
+          paddingBottom:
+            "max(calc(max(1rem, env(safe-area-inset-bottom)) + 0.5rem), calc(var(--bottom-bar, 0px) + 0.5rem))",
+        }}
       >
         {items.map((item) => (
           <Toast key={item.id} item={item} onClose={() => dismiss(item.id)} />
