@@ -4,10 +4,12 @@ import { ChevronLeftIcon, PlusIcon, XIcon } from "lucide-react";
 import { AccountCard } from "@/components/account-card";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { PasskeysCard } from "@/components/passkeys-card";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useToast } from "@/components/ui/toast";
 import { apiMe, signOutClient } from "@/lib/api";
 import { useClient } from "@/lib/client";
 import { clearEncryptionKey, getEncryptionKey, setEncryptionKey } from "@/lib/crypto";
@@ -22,21 +24,13 @@ export function meta({ matches }: Route.MetaArgs) {
 
 export default function Me() {
   const { device, refreshDevice } = useClient();
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const { toast } = useToast();
   const { t } = useI18n();
 
-  const report = useCallback((message: string, failed = false) => {
-    setNotice(failed ? "" : message);
-    setError(failed ? message : "");
-  }, []);
-
-  // Confirmations fade on their own; errors stay until the next action.
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(""), 2500);
-    return () => clearTimeout(timer);
-  }, [notice]);
+  const report = useCallback(
+    (message: string, failed = false) => toast(message, { tone: failed ? "error" : "success" }),
+    [toast]
+  );
 
   return (
     <div className="space-y-4">
@@ -45,13 +39,6 @@ export default function Me() {
         {t("nav.inbox")}
       </Link>
       <h1 className="text-2xl font-bold">{t("nav.me")}</h1>
-
-      {notice && <div className="rounded-lg border border-green-500/50 bg-green-500/10 p-3 text-sm">{notice}</div>}
-      {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
 
       {device?.account && <AccountCard account={device.account} report={report} />}
       {device?.account?.signedIn && (
@@ -85,6 +72,16 @@ export default function Me() {
         </CardHeader>
         <CardContent>
           <LanguageSwitcher className="data-[size=default]:h-11" />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{t("settings.theme.title")}</CardTitle>
+          <CardDescription>{t("settings.theme.description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ThemeSwitcher className="data-[size=default]:h-11" />
         </CardContent>
       </Card>
     </div>

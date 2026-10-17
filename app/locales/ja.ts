@@ -215,6 +215,11 @@ export const ja = {
 
   "settings.language.title": "言語",
   "settings.language.description": "このブラウザの表示言語。",
+  "settings.theme.title": "テーマ",
+  "settings.theme.description": "ライト、ダーク、またはデバイスの設定に合わせます。",
+  "settings.theme.system": "システム",
+  "settings.theme.light": "ライト",
+  "settings.theme.dark": "ダーク",
   "settings.session.title": "管理者セッション",
   "settings.session.description":
     "このブラウザは 12 時間で期限切れになる安全な Cookie でサインインしています。MASTER_KEY を変更するとすべてのブラウザがサインアウトされます。",

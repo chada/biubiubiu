@@ -215,6 +215,11 @@ export const ko = {
 
   "settings.language.title": "언어",
   "settings.language.description": "이 브라우저의 화면 언어입니다.",
+  "settings.theme.title": "테마",
+  "settings.theme.description": "라이트, 다크 또는 기기 설정을 따릅니다.",
+  "settings.theme.system": "시스템",
+  "settings.theme.light": "라이트",
+  "settings.theme.dark": "다크",
   "settings.session.title": "관리자 세션",
   "settings.session.description": "이 브라우저는 12시간 후 만료되는 보안 쿠키로 로그인되어 있습니다. MASTER_KEY를 바꾸면 모든 브라우저가 로그아웃됩니다.",
   "settings.session.signOut": "로그아웃",

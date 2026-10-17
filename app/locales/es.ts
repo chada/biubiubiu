@@ -221,6 +221,11 @@ export const es = {
 
   "settings.language.title": "Idioma",
   "settings.language.description": "Idioma de la interfaz en este navegador.",
+  "settings.theme.title": "Tema",
+  "settings.theme.description": "Claro, oscuro o según el ajuste del dispositivo.",
+  "settings.theme.system": "Sistema",
+  "settings.theme.light": "Claro",
+  "settings.theme.dark": "Oscuro",
   "settings.session.title": "Sesión de administrador",
   "settings.session.description":
     "Este navegador ha iniciado sesión con una cookie segura que caduca a las 12 horas. Cambiar la MASTER_KEY cierra la sesión en todos los navegadores.",

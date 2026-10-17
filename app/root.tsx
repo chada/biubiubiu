@@ -10,6 +10,8 @@ import {
 
 import { DEFAULT_LOCALE, I18nProvider, LOCALE_TAGS, resolveLocale, useI18n } from "@/lib/i18n";
 import splashScreens from "@/lib/splash-screens.json";
+import { THEME_SCRIPT } from "@/lib/theme";
+import { ToastProvider } from "@/components/ui/toast";
 import type { Route } from "./+types/root";
 // Self-hosted Inter (weight + optical size axes, upright and italic).
 import "@fontsource-variable/inter/opsz.css";
@@ -36,10 +38,12 @@ export function loader({ request }: Route.LoaderArgs) {
 export function Layout({ children }: { children: React.ReactNode }) {
   const locale = useRouteLoaderData<typeof loader>("root")?.locale ?? DEFAULT_LOCALE;
   return (
-    <html lang={LOCALE_TAGS[locale]}>
+    // The theme script sets the `dark` class before hydration, so React must not flag it.
+    <html lang={LOCALE_TAGS[locale]} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <meta name="theme-color" content="#4F46E5" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="biubiubiu" />
@@ -52,7 +56,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body>
-        <I18nProvider initialLocale={locale}>{children}</I18nProvider>
+        <I18nProvider initialLocale={locale}>
+          <ToastProvider>{children}</ToastProvider>
+        </I18nProvider>
         <ScrollRestoration />
         <Scripts />
         <script

@@ -218,6 +218,11 @@ export const en = {
 
   "settings.language.title": "Language",
   "settings.language.description": "Interface language for this browser.",
+  "settings.theme.title": "Theme",
+  "settings.theme.description": "Light, dark, or follow this device's setting.",
+  "settings.theme.system": "System",
+  "settings.theme.light": "Light",
+  "settings.theme.dark": "Dark",
   "settings.session.title": "Admin session",
   "settings.session.description":
     "This browser is signed in with a secure cookie that expires after 12 hours. Rotating MASTER_KEY signs out every browser.",

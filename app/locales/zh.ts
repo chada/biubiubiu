@@ -214,6 +214,11 @@ export const zh = {
 
   "settings.language.title": "语言",
   "settings.language.description": "本浏览器的界面语言。",
+  "settings.theme.title": "主题",
+  "settings.theme.description": "浅色、深色，或跟随设备设置。",
+  "settings.theme.system": "跟随系统",
+  "settings.theme.light": "浅色",
+  "settings.theme.dark": "深色",
   "settings.session.title": "管理员会话",
   "settings.session.description": "本浏览器通过安全 Cookie 登录，12 小时后过期。更换 MASTER_KEY 会让所有浏览器退出登录。",
   "settings.session.signOut": "退出登录",

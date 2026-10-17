@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAdminAuth } from "@/components/auth-gate";
 import { signOutAdmin } from "@/lib/api";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { PasskeysCard } from "@/components/passkeys-card";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/settings";
@@ -86,6 +87,16 @@ export default function Settings() {
         </CardHeader>
         <CardContent>
           <LanguageSwitcher />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{t("settings.theme.title")}</CardTitle>
+          <CardDescription>{t("settings.theme.description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ThemeSwitcher />
         </CardContent>
       </Card>
     </div>
