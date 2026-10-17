@@ -184,13 +184,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
     <link rel="apple-touch-icon" href="${asset('apple-touch-icon.png')}">
     <link rel="preload" href="${asset('fonts/inter-latin-wght-normal.woff2')}" as="font" type="font/woff2" crossorigin>
     <script src="${asset('theme.js')}"></script>
-    ${[
-      gaId || gtmId ? `<script src="${asset('ga.js')}"${gaId ? ` data-ga="${gaId}"` : ''}${gtmId ? ` data-gtm="${gtmId}"` : ''} async></script>` : '',
-      gaId ? `<script src="https://www.googletagmanager.com/gtag/js?id=${gaId}" async></script>` : '',
-      gtmId ? `<script src="https://www.googletagmanager.com/gtm.js?id=${gtmId}" async></script>` : '',
-    ]
-      .filter(Boolean)
-      .join('\n    ')}
+    ${gaId || gtmId ? `<script src="${asset('ga.js')}"${gaId ? ` data-ga="${gaId}"` : ''}${gtmId ? ` data-gtm="${gtmId}"` : ''} async></script>` : ''}
     <link rel="stylesheet" href="${asset('styles.css')}">
     <link rel="preload" href="${asset('app.css')}" as="style">
   </head>

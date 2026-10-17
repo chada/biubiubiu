@@ -21,10 +21,9 @@ origins in the CSP (`_headers`); with neither, no analytics code ships. A malfor
 build. If the site is ever deployed through Cloudflare Workers Builds, set the same names as build
 variables there.
 
-**Set only one of them for GA4.** Container `GTM-5Q7HRQTM` already has a Google tag for
-`G-QB51YX6RHY`, so with both set the page loads that tag twice. Use `GTM_ID` alone to manage tags in
-the Tag Manager UI, or `GA_ID` alone for the lighter direct setup (then remove the Google tag from
-the container, if you keep the container for anything else).
+**Set only one of them for GA4**, or every page view loads the Google tag twice. Use `GTM_ID` alone
+to manage tags in the Tag Manager UI (the current setup), or `GA_ID` alone for the lighter direct
+setup. With `GTM_ID`, nothing reaches GA until the container has a published Google tag.
 
 To set up GA4 from scratch: [analytics.google.com](https://analytics.google.com) → Admin → Create →
 Property, add a **Web** data stream for `https://biubiubiu.app`, and copy its Measurement ID. For
