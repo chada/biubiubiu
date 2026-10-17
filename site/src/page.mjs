@@ -128,7 +128,7 @@ function appShot(html, alt, href) {
   return `<div class="phone phone-app"><div class="app-shot" role="img" aria-label="${alt}" inert><template shadowrootmode="open"><link rel="stylesheet" href="${href}">${html}</template></div></div>`;
 }
 
-export function renderPage({ t, lang, locales, origin, shots }) {
+export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verify = {} }) {
   const self = locales.find((l) => l.code === lang);
   const prefix = self.path;
   const asset = (p) => '/' + p;
@@ -152,6 +152,10 @@ export function renderPage({ t, lang, locales, origin, shots }) {
     <meta name="description" content="${t.meta.description}">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
     <meta name="theme-color" content="#4F46E5">
+    ${Object.entries(verify)
+      .filter(([, token]) => token)
+      .map(([name, token]) => `<meta name="${name}" content="${token}">`)
+      .join('\n    ')}
     <link rel="canonical" href="${origin}${prefix}">
     ${alternates}
     <link rel="alternate" hreflang="x-default" href="${origin}/">
@@ -180,6 +184,13 @@ export function renderPage({ t, lang, locales, origin, shots }) {
     <link rel="apple-touch-icon" href="${asset('apple-touch-icon.png')}">
     <link rel="preload" href="${asset('fonts/inter-latin-wght-normal.woff2')}" as="font" type="font/woff2" crossorigin>
     <script src="${asset('theme.js')}"></script>
+    ${[
+      gaId || gtmId ? `<script src="${asset('ga.js')}"${gaId ? ` data-ga="${gaId}"` : ''}${gtmId ? ` data-gtm="${gtmId}"` : ''} async></script>` : '',
+      gaId ? `<script src="https://www.googletagmanager.com/gtag/js?id=${gaId}" async></script>` : '',
+      gtmId ? `<script src="https://www.googletagmanager.com/gtm.js?id=${gtmId}" async></script>` : '',
+    ]
+      .filter(Boolean)
+      .join('\n    ')}
     <link rel="stylesheet" href="${asset('styles.css')}">
     <link rel="preload" href="${asset('app.css')}" as="style">
   </head>

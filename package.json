@@ -23,7 +23,8 @@
     "test:watch": "vitest",
     "site:build": "node site/build.mjs",
     "site:dev": "node site/build.mjs && wrangler dev -c site/wrangler.jsonc",
-    "site:deploy": "node site/build.mjs && wrangler deploy -c site/wrangler.jsonc"
+    "site:deploy": "node site/build.mjs && wrangler deploy -c site/wrangler.jsonc && node site/indexnow.mjs",
+    "site:indexnow": "node site/indexnow.mjs"
   },
   "cloudflare": {
     "bindings": {

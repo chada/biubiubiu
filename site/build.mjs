@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { build } from 'vite';
+import { INDEXNOW_KEY } from './indexnow.mjs';
 import { renderPage } from './src/page.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -14,6 +15,26 @@ const root = join(here, '..');
 const src = join(here, 'src');
 const dist = join(here, 'dist');
 const origin = 'https://biubiubiu.app';
+
+// Analytics IDs come from the environment, or from site/.env (gitignored; see site/.env.example).
+// GA_ID is a GA4 measurement ID (G-XXXXXXXXXX), GTM_ID a Tag Manager container (GTM-XXXXXXX).
+// Each is optional; with neither set, no analytics code ships.
+try {
+  process.loadEnvFile(join(here, '.env'));
+} catch {}
+const GA_ID = process.env.GA_ID?.trim() ?? '';
+const GTM_ID = process.env.GTM_ID?.trim() ?? '';
+for (const [name, value, pattern] of [['GA_ID', GA_ID, /^G-[A-Z0-9]+$/], ['GTM_ID', GTM_ID, /^GTM-[A-Z0-9]+$/]])
+  if (value && !pattern.test(value)) throw new Error(`${name} looks wrong: ${value}`);
+// Site-ownership tokens: the content="…" value each webmaster tool's "HTML tag" method gives.
+// Empty ones are left out. A DNS TXT record on the Cloudflare zone works instead for Google and Bing.
+const VERIFY = {
+  'google-site-verification': '', // Google Search Console
+  'msvalidate.01': '', // Bing Webmaster Tools (also serves Yahoo, DuckDuckGo and Ecosia)
+  'yandex-verification': '', // Yandex Webmaster
+  'naver-site-verification': '', // Naver Search Advisor
+  'baidu-site-verification': '', // Baidu Search Resource Platform
+};
 
 const locales = [
   { code: 'en', og: 'en_US', tag: 'en', name: 'English', short: 'EN', path: '/', readme: '' },
@@ -61,10 +82,22 @@ for (const locale of locales) {
   const dir = join(dist, locale.path);
   mkdirSync(dir, { recursive: true });
   const shots = renderShots(locale.code, t.shots.demo);
-  writeFileSync(join(dir, 'index.html'), renderPage({ t, lang: locale.code, locales, origin, shots }));
+  writeFileSync(join(dir, 'index.html'), renderPage({ t, lang: locale.code, locales, origin, shots, gaId: GA_ID, gtmId: GTM_ID, verify: VERIFY }));
 }
 
-for (const file of ['site.js', 'theme.js', '_headers', '404.html']) cpSync(join(src, file), join(dist, file), { recursive: true });
+for (const file of ['site.js', 'theme.js', 'ga.js', '404.html']) cpSync(join(src, file), join(dist, file), { recursive: true });
+// gtm.js / gtag.js load from Google and report to it, so the CSP opens those origins only when GA is on.
+let headers = readFileSync(join(src, '_headers'), 'utf8');
+if (GA_ID || GTM_ID) {
+  const google = 'https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com';
+  headers = headers
+    .replace(/(script-src [^;]+)/, '$1 https://www.googletagmanager.com')
+    .replace(/(connect-src [^;]+)/, `$1 ${google}`)
+    .replace(/(img-src [^;]+)/, `$1 ${google}`);
+}
+writeFileSync(join(dist, '_headers'), headers);
+// IndexNow (Bing, Yandex, Naver, Seznam…) checks this file before accepting a submission.
+writeFileSync(join(dist, `${INDEXNOW_KEY}.txt`), INDEXNOW_KEY);
 const siteCss = readFileSync(join(src, 'styles.css'), 'utf8');
 writeFileSync(join(dist, 'styles.css'), siteCss + hostCss(siteCss));
 
