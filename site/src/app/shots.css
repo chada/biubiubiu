@@ -1,0 +1,16 @@
+/* Styles inside each app screen's shadow root: the client's own Tailwind build. The theme
+   tokens (--background, …) are inherited from the host, set in the page's styles.css. */
+@import "../../../app/app.css";
+@source "./";
+
+
+/* site.js lays the screen out at phone width and zooms it to fit the frame, setting the
+   height to match. The top padding stands in for the status bar. Containment keeps the
+   app's fixed bottom bars inside the screen. */
+.shot-root.scaled {
+  width: 390px;
+  height: 844px;
+  padding-top: 40px;
+  overflow: hidden;
+  contain: layout paint;
+}

@@ -5,7 +5,7 @@ export default {
     description:
       'Envía notificaciones push desde cualquier script, tarea cron, CI o agente de IA con una sola petición HTTP. Autoalojado en Cloudflare Workers y D1, compatible con Bark y con un servidor MCP para agentes de IA.',
   },
-  nav: { features: 'Funciones', agents: 'Agentes de IA', bark: 'Bark', faq: 'Preguntas', docs: 'Documentación', github: 'GitHub' },
+  nav: { features: 'Funciones', agents: 'Agentes de IA', faq: 'Preguntas', docs: 'Documentación', github: 'GitHub' },
   hero: {
     badge: 'Código abierto · MIT · funciona en Cloudflare',
     title: 'Notificaciones push desde cualquier sitio, <span class="accent">directas a tu móvil.</span>',
@@ -60,14 +60,6 @@ export default {
     hooks_d: 'Una Agent Skill enseña al agente cuándo avisarte; los hooks de Claude Code te avisan en cada parada o petición de permiso.',
     cta: 'Configura tu agente',
   },
-  bark: {
-    eyebrow: 'Compatible con Bark',
-    title: '¿Ya usas Bark? Conserva tus atajos.',
-    body:
-      'biubiubiu sigue el estilo de URL y API JSON de <a href="https://github.com/Finb/Bark">Bark</a>. Cambia la dirección del servidor y usa una clave de dispositivo de biubiubiu: tus clientes, Atajos de iOS y scripts siguen funcionando, ahora también en Android y escritorio.',
-    tribute: 'biubiubiu se inspira en Bark y es un homenaje a él. Gracias, @Finb y a todos los colaboradores de Bark.',
-    link: 'Endpoints compatibles con Bark',
-  },
   accounts: {
     eyebrow: 'Opcional',
     title: 'Comparte un servidor con tu familia o tu equipo.',
@@ -80,10 +72,19 @@ export default {
     eyebrow: 'La app',
     title: 'Una bandeja de entrada en tu pantalla de inicio.',
     items: [
-      { img: 'inbox', alt: 'La bandeja de entrada de biubiubiu con cinco mensajes filtrados por categoría', cap: 'Bandeja de entrada con filtros por categoría y no leídos' },
-      { img: 'question', alt: 'Una pregunta de un agente con los botones Ship it, Hold y Roll back', cap: 'Una pregunta de un agente, respondida con un toque' },
-      { img: 'markdown', alt: 'Un mensaje de CI en Markdown con una lista', cap: 'Mensajes en Markdown, actualizados en el sitio por id' },
+      { alt: 'La bandeja de entrada de biubiubiu: una pregunta de despliegue en Te necesita y los mensajes de hoy y de ayer', cap: 'Bandeja de entrada con Te necesita, secciones por día y filtros por grupo' },
+      { alt: 'Una pregunta de despliegue de un agente con los botones Publicar, Esperar y Revertir; Revertir requiere una llave de acceso', cap: 'Una pregunta de un agente, respondida con un toque' },
+      { alt: 'Un mensaje de CI en Markdown con una lista y un enlace', cap: 'Mensajes en Markdown, actualizados en el sitio por id' },
     ],
+    // Sample messages for the app screens (src/app/shots.tsx). Group names stay in English.
+    demo: {
+      deploy: { title: '¿Desplegar v2.4.0 en producción?', body: 'Todas las comprobaciones pasaron en main: 3 commits desde v2.3.1.', choices: ['Publicar', 'Esperar', 'Revertir'] },
+      ci: { title: 'CI correcto en main', body: '**412 pruebas** superadas en 3 min 08 s.\n\n- Cobertura 91 % (+0,4)\n- Bundle de 182 kB, sin cambios\n- Vista previa en `pr-52.example.dev`' },
+      backup: { title: 'Copia de seguridad lista', body: 'nas-01: 214 GB en 18 min, sin errores.' },
+      disk: { title: 'Disco al 87 %', body: '/var en web-02 se está llenando.' },
+      agent: { title: 'Claude Code terminó', body: 'Refactoricé la bandeja de entrada y actualicé las pruebas. Te toca.' },
+      merge: { title: '¿Fusionar el PR #49?', choices: ['Fusionar', 'Esperar'] },
+    },
   },
   deploy: {
     eyebrow: 'Empieza',
@@ -120,6 +121,7 @@ export default {
       { q: '¿Quién puede leer mis notificaciones?', a: 'Solo tú. Los mensajes se guardan en la base de datos D1 de tu propia cuenta de Cloudflare. Con el cifrado de extremo a extremo activado, el contenido se cifra antes de enviarse y se descifra en el dispositivo, así que el servidor solo ve texto cifrado.' },
     ],
   },
+  closing: { title: 'Tu móvil, a una petición de distancia.', lede: 'Despliega tu propio servidor push en un minuto. Gratis, de código abierto y tuyo.' },
   theme: { label: 'Tema', system: 'Sistema', light: 'Claro', dark: 'Oscuro' },
   footer: {
     license: 'Licencia MIT',

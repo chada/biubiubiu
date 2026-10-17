@@ -667,15 +667,22 @@ p {
   margin-top: 0;
 }
 
-/* Screenshots */
+/* App screens: the client's components in the hero's phone frame (see appShot in page.mjs).
+   Containment makes the screen, not the viewport, hold the app's fixed bottom bars. */
 .shot {
   margin: 0;
 }
-.shot img {
-  border-radius: 28px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-  background: #fff;
+.phone-app {
+  width: 100%;
+}
+.app-shot {
+  height: 100%;
+  overflow: hidden;
+  contain: layout paint;
+  border-radius: 38px;
+  background: var(--background);
+  color: var(--foreground);
+  user-select: none;
 }
 .shot figcaption {
   text-align: center;
@@ -683,12 +690,13 @@ p {
   font-size: 0.92rem;
   margin-top: 14px;
 }
+/* Phones keep their size and spread across the column: first and last flush with its edges. */
 .shots {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 320px));
+  justify-content: space-between;
   gap: 28px;
   margin-top: 40px;
-  max-width: 1000px;
 }
 
 /* Lists and steps */
@@ -707,11 +715,8 @@ p {
 .ticks .icon {
   color: var(--accent);
 }
-.split .muted + .more,
-.split .lede + .muted {
-  margin-top: 14px;
-}
-.split .muted {
+.split .muted,
+.solo .muted {
   margin-top: 14px;
 }
 .steps {
@@ -753,24 +758,85 @@ p {
   align-items: center;
   gap: 16px 28px;
 }
-.footer-langs {
+/* Closing call to action above the footer, echoing the hero's glow. */
+.closing {
+  padding: 112px 0;
+  text-align: center;
+  background: radial-gradient(700px 320px at 50% 115%, color-mix(in srgb, var(--brand) 18%, transparent), transparent 70%),
+    radial-gradient(500px 260px at 85% 110%, color-mix(in srgb, var(--trail) 14%, transparent), transparent 70%);
+}
+.closing .glyph {
+  display: block;
+  width: 56px;
+  margin: 0 auto 24px;
+}
+.closing h2 {
+  margin: 0 auto;
+  font-size: clamp(2rem, 5vw, 3.25rem);
+}
+.closing .lede {
+  margin: 16px auto 0;
+}
+.closing .cta {
+  justify-content: center;
+}
+
+/* Theme switch and language menu, after cursor.com's footer. */
+.footer-tools {
   margin-left: auto;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: 0.9rem;
+  align-items: center;
+  gap: 10px;
 }
-.footer-langs a {
+.theme-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-alt);
+}
+.theme-switch button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
   color: var(--muted);
+  cursor: pointer;
 }
-.footer-langs a[aria-current] {
+.theme-switch button:hover {
   color: var(--fg);
-  font-weight: 600;
+}
+.theme-switch button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+}
+.theme-switch .icon,
+.footer-lang summary .icon {
+  width: 16px;
+  height: 16px;
+}
+.footer-lang summary {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.dropdown-up .dropdown-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
 }
 
 /* Responsive */
+/* The FAQ keeps its reading width, centred in the section with its heading. */
+.wrap-faq {
+  max-width: calc(820px + 40px);
+}
 .faq {
-  max-width: 820px;
   margin-top: 28px;
   border-top: 1px solid var(--border);
 }
@@ -871,8 +937,12 @@ p {
     width: 100%;
     justify-content: center;
   }
-  .footer-langs {
+  .footer-tools {
     margin-left: 0;
+  }
+  .footer-lang .dropdown-menu {
+    left: 0;
+    right: auto;
   }
 }
 

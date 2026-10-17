@@ -1,5 +1,14 @@
 // Copy buttons on code blocks, the theme menu, and closing open menus on outside clicks.
 const THEME_KEY = 'biubiubiu-site-theme';
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+
+// The app screens take their colours from the page; .dark is only for their dark: variants.
+function markAppShots() {
+  const theme = document.documentElement.dataset.theme;
+  const dark = theme ? theme === 'dark' : systemDark.matches;
+  for (const shot of document.querySelectorAll('.app-shot'))
+    shot.shadowRoot?.querySelector('.shot-root')?.classList.toggle('dark', dark);
+}
 
 function markTheme() {
   const current = document.documentElement.dataset.theme || 'system';
@@ -15,9 +24,26 @@ function setTheme(choice) {
     else localStorage.setItem(THEME_KEY, choice);
   } catch {}
   markTheme();
+  markAppShots();
 }
 
 markTheme();
+markAppShots();
+systemDark.addEventListener('change', markAppShots);
+
+// Each app screen is laid out at phone width and zoomed to its frame, like a screenshot.
+const PHONE_WIDTH = 390;
+const fitShots = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const root = entry.target.shadowRoot?.querySelector('.shot-root');
+    if (!root) continue;
+    const zoom = entry.contentRect.width / PHONE_WIDTH;
+    root.classList.add('scaled');
+    root.style.zoom = zoom;
+    root.style.height = `${entry.contentRect.height / zoom}px`;
+  }
+});
+for (const shot of document.querySelectorAll('.app-shot')) fitShots.observe(shot);
 
 document.addEventListener('click', (event) => {
   const copy = event.target.closest('.copy');
@@ -33,7 +59,7 @@ document.addEventListener('click', (event) => {
   const choice = event.target.closest('[data-theme-choice]');
   if (choice) {
     setTheme(choice.dataset.themeChoice);
-    choice.closest('details').removeAttribute('open');
+    choice.closest('details')?.removeAttribute('open');
     return;
   }
   for (const menu of document.querySelectorAll('details.dropdown[open]'))

@@ -5,7 +5,7 @@ export default {
     description:
       'スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエスト 1 本でプッシュ通知を送信。Cloudflare Workers と D1 でセルフホストでき、Bark 互換、AI エージェント向けの MCP サーバーも内蔵。',
   },
-  nav: { features: '機能', agents: 'AI エージェント', bark: 'Bark', faq: 'FAQ', docs: 'ドキュメント', github: 'GitHub' },
+  nav: { features: '機能', agents: 'AI エージェント', faq: 'FAQ', docs: 'ドキュメント', github: 'GitHub' },
   hero: {
     badge: 'オープンソース · MIT · Cloudflare で動作',
     title: 'あらゆる場所から、<span class="accent">スマホへ直接プッシュ。</span>',
@@ -60,14 +60,6 @@ export default {
     hooks_d: 'Agent Skill がいつ通知すべきかをエージェントに教え、Claude Code のフックは停止や権限確認のたびに通知します。',
     cta: 'エージェントを設定する',
   },
-  bark: {
-    eyebrow: 'Bark 互換',
-    title: 'Bark をお使いですか？ショートカットはそのまま使えます。',
-    body:
-      'biubiubiu は <a href="https://github.com/Finb/Bark">Bark</a> の URL と JSON API のスタイルに準拠しています。サーバーのアドレスと biubiubiu のデバイスキーに差し替えるだけで、既存のクライアント、iOS ショートカット、スクリプトがそのまま動き、Android やデスクトップでも使えるようになります。',
-    tribute: 'biubiubiu は Bark に着想を得た、Bark へのオマージュです。@Finb と Bark のコントリビューターの皆さんに感謝します。',
-    link: 'Bark 互換エンドポイント',
-  },
   accounts: {
     eyebrow: 'オプション',
     title: '家族やチームで 1 台のサーバーを共有。',
@@ -80,10 +72,19 @@ export default {
     eyebrow: 'アプリ',
     title: 'ホーム画面に置ける受信箱。',
     items: [
-      { img: 'inbox', alt: 'カテゴリで絞り込める 5 件のメッセージが並ぶ biubiubiu の受信箱', cap: 'カテゴリ絞り込みと未読バッジ付きの受信箱' },
-      { img: 'question', alt: 'Ship it、Hold、Roll back のボタンが付いたエージェントからの質問', cap: 'エージェントからの質問にワンタップで回答' },
-      { img: 'markdown', alt: '箇条書きを含む Markdown で表示された CI のメッセージ', cap: 'Markdown のメッセージを id でその場で更新' },
+      { alt: 'biubiubiu の受信箱：「要対応」にデプロイの質問、その下に今日と昨日のメッセージ', cap: '「要対応」、日付ごとのセクション、グループ絞り込み付きの受信箱' },
+      { alt: 'リリース、保留、ロールバックのボタンが付いたエージェントからのデプロイの質問。ロールバックにはパスキーが必要', cap: 'エージェントからの質問にワンタップで回答' },
+      { alt: '箇条書きとリンクを含む Markdown で表示された CI のメッセージ', cap: 'Markdown のメッセージを id でその場で更新' },
     ],
+    // Sample messages for the app screens (src/app/shots.tsx). Group names stay in English.
+    demo: {
+      deploy: { title: 'v2.4.0 を本番にデプロイしますか？', body: 'main のチェックはすべて成功。v2.3.1 から 3 コミット。', choices: ['リリース', '保留', 'ロールバック'] },
+      ci: { title: 'main の CI が成功', body: '**412 件のテスト**が 3 分 08 秒で成功。\n\n- カバレッジ 91%（+0.4）\n- バンドル 182 kB、変化なし\n- プレビュー `pr-52.example.dev`' },
+      backup: { title: 'バックアップ完了', body: 'nas-01：214 GB を 18 分で、エラーなし。' },
+      disk: { title: 'ディスク使用率 87%', body: 'web-02 の /var の空きが少なくなっています。' },
+      agent: { title: 'Claude Code が完了', body: '受信箱をリファクタリングし、テストを更新しました。あなたの番です。' },
+      merge: { title: 'PR #49 をマージしますか？', choices: ['マージ', '待つ'] },
+    },
   },
   deploy: {
     eyebrow: 'はじめる',
@@ -120,6 +121,7 @@ export default {
       { q: '通知の内容は誰が読めますか？', a: 'あなただけです。メッセージはご自身の Cloudflare アカウントの D1 データベースに保存されます。エンドツーエンド暗号化を有効にすると、内容は送信前に暗号化されデバイス上で復号されるため、サーバーには暗号文しか見えません。' },
     ],
   },
+  closing: { title: 'リクエスト 1 本で、スマホに届く。', lede: '自分だけのプッシュサーバーを約 1 分でデプロイ。無料でオープンソース、そしてあなたのものです。' },
   theme: { label: 'テーマ', system: 'システム', light: 'ライト', dark: 'ダーク' },
   footer: {
     license: 'MIT ライセンス',

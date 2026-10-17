@@ -19,6 +19,7 @@ wrangler.*.local.jsonc
 
 # Marketing site build (site/build.mjs)
 /site/dist/
+/site/.cache/
 
 # Claude Code: per-machine state (launch.json is shared)
 /.claude/worktrees/

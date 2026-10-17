@@ -5,7 +5,7 @@ export default {
     description:
       '只需一个 HTTP 请求，就能从任意脚本、定时任务、CI 或 AI 智能体发送推送通知。自托管于 Cloudflare Workers 与 D1，兼容 Bark，并为 AI 智能体提供 MCP 服务。',
   },
-  nav: { features: '功能', agents: 'AI 智能体', bark: 'Bark', faq: '常见问题', docs: '文档', github: 'GitHub' },
+  nav: { features: '功能', agents: 'AI 智能体', faq: '常见问题', docs: '文档', github: 'GitHub' },
   hero: {
     badge: '开源 · MIT · 运行在 Cloudflare 上',
     title: '从任何地方发出，<span class="accent">直达你的手机。</span>',
@@ -60,14 +60,6 @@ export default {
     hooks_d: 'Agent Skill 告诉智能体何时该通知你；Claude Code 钩子会在每次停止或请求权限时提醒你。',
     cta: '配置你的智能体',
   },
-  bark: {
-    eyebrow: '兼容 Bark',
-    title: '已经在用 Bark？快捷指令照常可用。',
-    body:
-      'biubiubiu 遵循 <a href="https://github.com/Finb/Bark">Bark</a> 的 URL 与 JSON API 风格。只需换成你的服务器地址和 biubiubiu 设备密钥，现有的客户端、iOS 快捷指令和脚本就能继续工作，而且现在也能用在 Android 和桌面端。',
-    tribute: 'biubiubiu 的灵感来自 Bark，也是对它的致敬。感谢 @Finb 和所有 Bark 贡献者。',
-    link: 'Bark 兼容接口',
-  },
   accounts: {
     eyebrow: '可选',
     title: '与家人或团队共享一台服务器。',
@@ -80,10 +72,19 @@ export default {
     eyebrow: '应用',
     title: '放在主屏幕上的收件箱。',
     items: [
-      { img: 'inbox', alt: 'biubiubiu 收件箱，显示按分类筛选的五条消息', cap: '支持分类筛选和未读角标的收件箱' },
-      { img: 'question', alt: '来自智能体的提问，带有 Ship it、Hold 和 Roll back 按钮', cap: '智能体的提问，点一下即可回答' },
-      { img: 'markdown', alt: '以 Markdown 渲染、带列表的 CI 消息', cap: 'Markdown 消息，可按 id 原地更新' },
+      { alt: 'biubiubiu 收件箱：“待你处理”中有一条部署提问，下面是今天和昨天的消息', cap: '带“待你处理”、按天分组和分组筛选的收件箱' },
+      { alt: '来自智能体的部署提问，带有发布、暂缓和回滚按钮，回滚需要通行密钥', cap: '智能体的提问，点一下即可回答' },
+      { alt: '以 Markdown 渲染、带列表和链接的 CI 消息', cap: 'Markdown 消息，可按 id 原地更新' },
     ],
+    // Sample messages for the app screens (src/app/shots.tsx). Group names stay in English.
+    demo: {
+      deploy: { title: '把 v2.4.0 部署到生产环境？', body: 'main 分支检查全部通过，距 v2.3.1 有 3 个提交。', choices: ['发布', '暂缓', '回滚'] },
+      ci: { title: 'main 分支 CI 通过', body: '**412 个测试**通过，用时 3 分 08 秒。\n\n- 覆盖率 91%（+0.4）\n- 包体积 182 kB，无变化\n- 预览地址 `pr-52.example.dev`' },
+      backup: { title: '备份完成', body: 'nas-01：18 分钟备份 214 GB，无错误。' },
+      disk: { title: '磁盘已用 87%', body: 'web-02 上的 /var 快满了。' },
+      agent: { title: 'Claude Code 已完成', body: '已重构收件箱并更新测试，轮到你了。' },
+      merge: { title: '合并 PR #49？', choices: ['合并', '等等'] },
+    },
   },
   deploy: {
     eyebrow: '开始使用',
@@ -120,6 +121,7 @@ export default {
       { q: '谁能看到我的通知？', a: '只有你。消息保存在你自己 Cloudflare 账号的 D1 数据库中。开启端到端加密后，内容在发送前加密、在设备上解密，服务器只能看到密文。' },
     ],
   },
+  closing: { title: '一个请求，直达你的手机。', lede: '大约一分钟部署属于你自己的推送服务。免费、开源，完全由你掌控。' },
   theme: { label: '主题', system: '跟随系统', light: '浅色', dark: '深色' },
   footer: {
     license: 'MIT 许可证',

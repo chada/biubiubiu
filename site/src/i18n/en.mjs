@@ -6,7 +6,7 @@ export default {
     description:
       'Send push notifications from any script, cron job, CI pipeline or AI agent with one HTTP request. Self-hosted on Cloudflare Workers and D1, Bark-compatible, with an MCP server for AI agents.',
   },
-  nav: { features: 'Features', agents: 'AI agents', bark: 'Bark', faq: 'FAQ', docs: 'Docs', github: 'GitHub' },
+  nav: { features: 'Features', agents: 'AI agents', faq: 'FAQ', docs: 'Docs', github: 'GitHub' },
   hero: {
     badge: 'Open source · MIT · runs on Cloudflare',
     title: 'Push notifications from anything, <span class="accent">straight to your phone.</span>',
@@ -64,14 +64,6 @@ export default {
     hooks_d: 'An Agent Skill teaches the agent when to notify; Claude Code hooks ping you on every stop or permission prompt.',
     cta: 'Set up your agent',
   },
-  bark: {
-    eyebrow: 'Bark-compatible',
-    title: 'Already using Bark? Keep your shortcuts.',
-    body:
-      'biubiubiu follows the URL and JSON API style of <a href="https://github.com/Finb/Bark">Bark</a>. Swap in your server address and a biubiubiu device key, and existing clients, iOS Shortcuts and scripts keep working, now on Android and desktop too.',
-    tribute: 'biubiubiu is inspired by Bark and is a tribute to it. Thank you, @Finb and the Bark contributors.',
-    link: 'Bark-compatible endpoints',
-  },
   accounts: {
     eyebrow: 'Optional',
     title: 'Share one server with family or a team.',
@@ -84,10 +76,19 @@ export default {
     eyebrow: 'The app',
     title: 'An inbox that lives on your home screen.',
     items: [
-      { img: 'inbox', alt: 'The biubiubiu inbox with five messages filtered by category', cap: 'Inbox with category filters and unread badges' },
-      { img: 'question', alt: 'A question from an agent with Ship it, Hold and Roll back buttons', cap: 'A question from an agent, answered with one tap' },
-      { img: 'markdown', alt: 'A CI message rendered as Markdown with a bulleted list', cap: 'Markdown messages, updated in place by id' },
+      { id: 'inbox', alt: 'The biubiubiu inbox: a deploy question under Needs you, then today\'s and yesterday\'s messages', cap: 'Inbox with Needs you, day sections and group filters' },
+      { id: 'question', alt: 'A deploy question from an agent with Ship it, Hold and Roll back buttons; Roll back needs a passkey', cap: 'A question from an agent, answered with one tap' },
+      { id: 'markdown', alt: 'A CI message rendered as Markdown with a bulleted list and a link', cap: 'Markdown messages, updated in place by id' },
     ],
+    // Sample messages for the app screens (src/app/shots.tsx). Group names stay in English.
+    demo: {
+      deploy: { title: 'Deploy v2.4.0 to production?', body: 'All checks passed on main: 3 commits since v2.3.1.', choices: ['Ship it', 'Hold', 'Roll back'] },
+      ci: { title: 'CI passed on main', body: '**412 tests** passed in 3m 08s.\n\n- Coverage 91% (+0.4)\n- Bundle 182 kB, unchanged\n- Preview at `pr-52.example.dev`' },
+      backup: { title: 'Backup done', body: 'nas-01: 214 GB in 18 min, no errors.' },
+      disk: { title: 'Disk 87% full', body: '/var on web-02 is filling up.' },
+      agent: { title: 'Claude Code finished', body: 'Refactored the inbox and updated the tests. Your turn.' },
+      merge: { title: 'Merge PR #49?', choices: ['Merge', 'Wait'] },
+    },
   },
   deploy: {
     eyebrow: 'Get started',
@@ -124,6 +125,7 @@ export default {
       { q: 'Who can read my notifications?', a: 'Only you. Messages are stored in the D1 database in your own Cloudflare account. With end-to-end encryption turned on, payloads are encrypted before they are sent and decrypted on the device, so the server only ever sees ciphertext.' },
     ],
   },
+  closing: { title: 'Your phone, one request away.', lede: 'Deploy your own push server in about a minute. Free, open source, and yours.' },
   theme: { label: 'Theme', system: 'System', light: 'Light', dark: 'Dark' },
   footer: {
     tagline: 'biu~ biu~ biu~',

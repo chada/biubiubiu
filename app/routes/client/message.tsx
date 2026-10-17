@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { ChevronLeftIcon, EllipsisIcon } from "lucide-react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader } from "@/components/brand";
 import {
@@ -8,6 +7,7 @@ import {
   ActionToolbar,
   AnswerBar,
   AnswerReceipt,
+  DetailHeader,
   DetailsDisclosure,
   MessageArticle,
   QuestionCard,
@@ -17,7 +17,6 @@ import {
   type DetailAction,
 } from "@/components/message-detail";
 import { copyText, needsPasskey, notificationTag, useDecrypted } from "@/components/message-view";
-import { Button, buttonVariants } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
 import { useClient } from "@/lib/client";
@@ -26,7 +25,6 @@ import { confirmAnswer, isPasskeyCancel, passkeysSupported } from "@/lib/passkey
 import { closeNotification } from "@/lib/push";
 import { isQuestion, questionStatus } from "@/lib/questions";
 import type { ApiMessage } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import type { Route } from "./+types/message";
 
 export function meta({ params, matches }: Route.MetaArgs) {
@@ -240,24 +238,7 @@ export default function Message() {
 
   return (
     <div style={{ paddingBottom: barHeight ? barHeight + 16 : undefined }}>
-      <div className="-mx-2 mb-2 flex items-center justify-between">
-        <Link to="/" className={cn(buttonVariants({ variant: "ghost" }), "h-11 px-2 text-base text-primary")}>
-          <ChevronLeftIcon className="size-5" />
-          {t("nav.inbox")}
-        </Link>
-        {message && open && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 text-primary"
-            aria-label={t("detail.more")}
-            title={t("detail.more")}
-            onClick={() => setSheetOpen(true)}
-          >
-            <EllipsisIcon className="size-5" />
-          </Button>
-        )}
-      </div>
+      <DetailHeader onMore={message && open ? () => setSheetOpen(true) : undefined} />
 
       {error && (
         <div className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</div>

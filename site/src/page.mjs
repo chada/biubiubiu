@@ -8,7 +8,6 @@ const DOCS = {
   deployment: BLOB + 'doc/deployment.md',
   agents: BLOB + 'doc/agents.md',
   platforms: BLOB + 'doc/platforms.md',
-  bark: BLOB + 'doc/api.md#bark-compatible-endpoints',
   accounts: BLOB + 'doc/deployment.md#user-accounts-workers-paid',
   manual: BLOB + 'doc/deployment.md#manually',
 };
@@ -30,6 +29,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
 };
 
@@ -102,7 +102,6 @@ function jsonLd({ t, self, locales, origin }) {
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       image: origin + '/og.png',
-      screenshot: t.shots.items.map((s) => origin + `/img/${s.img}.webp`),
       featureList: t.features.items.map((f) => text(f.t)),
       sameAs: [REPO],
     },
@@ -121,7 +120,14 @@ function jsonLd({ t, self, locales, origin }) {
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c');
 }
 
-export function renderPage({ t, lang, locales, origin }) {
+// One app screen from src/app/shots.tsx in the hero's phone frame, in a shadow root so the
+// app's Tailwind styles and the site's styles stay apart. Inert, and read as one image by
+// assistive technology.
+function appShot(html, alt, href) {
+  return `<div class="phone phone-app"><div class="app-shot" role="img" aria-label="${alt}" inert><template shadowrootmode="open"><link rel="stylesheet" href="${href}">${html}</template></div></div>`;
+}
+
+export function renderPage({ t, lang, locales, origin, shots }) {
   const self = locales.find((l) => l.code === lang);
   const prefix = self.path;
   const asset = (p) => '/' + p;
@@ -174,6 +180,7 @@ export function renderPage({ t, lang, locales, origin }) {
     <link rel="preload" href="${asset('fonts/inter-latin-wght-normal.woff2')}" as="font" type="font/woff2" crossorigin>
     <script src="${asset('theme.js')}"></script>
     <link rel="stylesheet" href="${asset('styles.css')}">
+    <link rel="preload" href="${asset('app.css')}" as="style">
   </head>
   <body>
     <header class="topbar">
@@ -182,7 +189,6 @@ export function renderPage({ t, lang, locales, origin }) {
         <nav class="nav" aria-label="Main">
           <a href="#features">${t.nav.features}</a>
           <a href="#agents">${t.nav.agents}</a>
-          <a href="#bark">${t.nav.bark}</a>
           <a href="#faq">${t.nav.faq}</a>
           <a href="#docs">${t.nav.docs}</a>
         </nav>
@@ -278,29 +284,20 @@ export function renderPage({ t, lang, locales, origin }) {
               <a class="more" href="${DOCS.agents}">${t.agents.cta}${icon('arrow')}</a>
             </div>
             <figure class="shot shot-lg">
-              <img src="${asset('img/question.webp')}" width="390" height="645" alt="${t.shots.items[1].alt}" loading="lazy">
+              ${appShot(shots.question, t.shots.items[1].alt, asset('app.css'))}
             </figure>
           </div>
         </div>
       </section>
 
-      <section class="section alt" id="bark">
-        <div class="wrap split">
-          <div>
-            <p class="eyebrow">${t.bark.eyebrow}</p>
-            <h2>${t.bark.title}</h2>
-            <p class="lede">${t.bark.body}</p>
-            <p class="muted">${t.bark.tribute}</p>
-            <a class="more" href="${DOCS.bark}">${t.bark.link}${icon('arrow')}</a>
-          </div>
-          <div>
-            <p class="eyebrow">${t.accounts.eyebrow}</p>
-            <h2>${t.accounts.title}</h2>
-            <p class="lede">${t.accounts.body}</p>
-            <ul class="ticks">${t.accounts.items.map((i) => `<li>${icon('check')}${i}</li>`).join('')}</ul>
-            <p class="muted">${t.accounts.note}</p>
-            <a class="more" href="${DOCS.accounts}">${t.accounts.link}${icon('arrow')}</a>
-          </div>
+      <section class="section alt" id="accounts">
+        <div class="wrap solo">
+          <p class="eyebrow">${t.accounts.eyebrow}</p>
+          <h2>${t.accounts.title}</h2>
+          <p class="lede">${t.accounts.body}</p>
+          <ul class="ticks">${t.accounts.items.map((i) => `<li>${icon('check')}${i}</li>`).join('')}</ul>
+          <p class="muted">${t.accounts.note}</p>
+          <a class="more" href="${DOCS.accounts}">${t.accounts.link}${icon('arrow')}</a>
         </div>
       </section>
 
@@ -311,7 +308,7 @@ export function renderPage({ t, lang, locales, origin }) {
           <div class="shots">
             ${t.shots.items
               .map(
-                (s) => `<figure class="shot"><img src="${asset(`img/${s.img}.webp`)}" width="390" height="645" alt="${s.alt}" loading="lazy"><figcaption>${s.cap}</figcaption></figure>`
+                (s) => `<figure class="shot">${appShot(shots[s.id], s.alt, asset('app.css'))}<figcaption>${s.cap}</figcaption></figure>`
               )
               .join('\n            ')}
           </div>
@@ -333,7 +330,7 @@ export function renderPage({ t, lang, locales, origin }) {
       </section>
 
       <section class="section" id="faq">
-        <div class="wrap">
+        <div class="wrap wrap-faq">
           <p class="eyebrow">${t.faq.eyebrow}</p>
           <h2>${t.faq.title}</h2>
           <div class="faq">
@@ -354,13 +351,38 @@ export function renderPage({ t, lang, locales, origin }) {
           <p class="muted">${lang === 'en' ? '' : t.docs.note + ' '}<a href="${readme}">${t.docs.readme}</a></p>
         </div>
       </section>
+
+      <section class="section closing" id="get-started">
+        <div class="wrap">
+          ${GLYPH}
+          <h2>${t.closing.title}</h2>
+          <p class="lede">${t.closing.lede}</p>
+          <div class="cta">
+            <a class="btn btn-primary" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
+            <a class="btn btn-ghost" href="${REPO}">${icon('github')}${t.hero.github}</a>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
       <div class="wrap footer-inner">
         <a class="brand" href="${prefix}">${GLYPH}<span>biubiubiu</span></a>
         <p class="muted">${t.footer.tagline} · <a href="${REPO}/blob/main/LICENSE">${t.footer.license}</a> · <a href="${REPO}">GitHub</a></p>
-        <nav class="footer-langs" aria-label="${t.footer.language}">${langLinks}</nav>
+        <div class="footer-tools">
+          <div class="theme-switch" role="group" aria-label="${t.theme.label}">
+            ${['system', 'light', 'dark']
+              .map(
+                (c, i) =>
+                  `<button type="button" data-theme-choice="${c}" aria-pressed="${i === 0}" aria-label="${t.theme[c]}" title="${t.theme[c]}">${icon(['monitor', 'sun', 'moon'][i])}</button>`
+              )
+              .join('')}
+          </div>
+          <details class="dropdown dropdown-up footer-lang">
+            <summary aria-label="${t.footer.language}">${icon('globe')}<span>${self.name}</span>${icon('chevron')}</summary>
+            <nav class="dropdown-menu" aria-label="${t.footer.language}">${langLinks}</nav>
+          </details>
+        </div>
       </div>
     </footer>
     <script src="${asset('site.js')}" defer></script>

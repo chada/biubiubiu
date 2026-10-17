@@ -2,10 +2,13 @@
 // messages, the answer bar, and the actions (toolbar or sheet). The admin page keeps
 // MessageView.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import {
+  ChevronLeftIcon,
   CircleCheckIcon,
   ClockIcon,
   CopyIcon,
+  EllipsisIcon,
   ExternalLinkIcon,
   KeyRoundIcon,
   LockIcon,
@@ -15,6 +18,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { choicesOf, needsPasskey, type Decrypted } from "@/components/message-view";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { formatDateTime, formatShortDateTime, formatTimeLeft } from "@/lib/format";
 import { DEADLINE_TEXT, deadlineTone, groupHue, groupInitial, timeLeft } from "@/lib/inbox";
@@ -185,6 +189,31 @@ export function DetailsDisclosure({ message }: { message: ApiMessage }) {
         ))}
       </dl>
     </details>
+  );
+}
+
+/** Back to the inbox, and ⋯ for the actions when `onMore` is set (the answer bar hides the toolbar). */
+export function DetailHeader({ onMore }: { onMore?: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="-mx-2 mb-2 flex items-center justify-between">
+      <Link to="/" className={cn(buttonVariants({ variant: "ghost" }), "h-11 px-2 text-base text-primary")}>
+        <ChevronLeftIcon className="size-5" />
+        {t("nav.inbox")}
+      </Link>
+      {onMore && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-11 text-primary"
+          aria-label={t("detail.more")}
+          title={t("detail.more")}
+          onClick={onMore}
+        >
+          <EllipsisIcon className="size-5" />
+        </Button>
+      )}
+    </div>
   );
 }
 

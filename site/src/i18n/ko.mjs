@@ -5,7 +5,7 @@ export default {
     description:
       '스크립트, cron 작업, CI, AI 에이전트에서 HTTP 요청 한 번으로 푸시 알림을 보내세요. Cloudflare Workers와 D1에 직접 호스팅하며, Bark 호환이고 AI 에이전트용 MCP 서버를 제공합니다.',
   },
-  nav: { features: '기능', agents: 'AI 에이전트', bark: 'Bark', faq: 'FAQ', docs: '문서', github: 'GitHub' },
+  nav: { features: '기능', agents: 'AI 에이전트', faq: 'FAQ', docs: '문서', github: 'GitHub' },
   hero: {
     badge: '오픈 소스 · MIT · Cloudflare에서 동작',
     title: '어디서 보내든, <span class="accent">휴대폰으로 곧장.</span>',
@@ -60,14 +60,6 @@ export default {
     hooks_d: 'Agent Skill은 에이전트에게 언제 알릴지 알려 주고, Claude Code 훅은 작업이 멈추거나 권한을 요청할 때마다 알림을 보냅니다.',
     cta: '에이전트 설정하기',
   },
-  bark: {
-    eyebrow: 'Bark 호환',
-    title: '이미 Bark를 쓰고 있나요? 단축어는 그대로 쓰세요.',
-    body:
-      'biubiubiu는 <a href="https://github.com/Finb/Bark">Bark</a>의 URL 및 JSON API 스타일을 따릅니다. 서버 주소와 biubiubiu 디바이스 키만 바꾸면 기존 클라이언트, iOS 단축어, 스크립트가 그대로 동작하며 이제 Android와 데스크톱에서도 쓸 수 있습니다.',
-    tribute: 'biubiubiu는 Bark에서 영감을 받았으며 Bark에 대한 헌사입니다. @Finb와 Bark 기여자 여러분께 감사드립니다.',
-    link: 'Bark 호환 엔드포인트',
-  },
   accounts: {
     eyebrow: '선택 사항',
     title: '가족이나 팀과 서버 하나를 함께 쓰세요.',
@@ -80,10 +72,19 @@ export default {
     eyebrow: '앱',
     title: '홈 화면에 두는 받은 편지함.',
     items: [
-      { img: 'inbox', alt: '카테고리로 필터링된 다섯 개의 메시지가 있는 biubiubiu 받은 편지함', cap: '카테고리 필터와 읽지 않음 배지가 있는 받은 편지함' },
-      { img: 'question', alt: 'Ship it, Hold, Roll back 버튼이 있는 에이전트의 질문', cap: '에이전트의 질문에 탭 한 번으로 답하기' },
-      { img: 'markdown', alt: '목록이 포함된 Markdown으로 표시된 CI 메시지', cap: 'id로 갱신되는 Markdown 메시지' },
+      { alt: 'biubiubiu 받은 편지함: \'응답 필요\'에 배포 질문, 그 아래 오늘과 어제의 메시지', cap: '\'응답 필요\', 날짜별 섹션, 그룹 필터가 있는 받은 편지함' },
+      { alt: '배포, 보류, 롤백 버튼이 있는 에이전트의 배포 질문. 롤백은 패스키가 필요', cap: '에이전트의 질문에 탭 한 번으로 답하기' },
+      { alt: '목록과 링크가 포함된 Markdown으로 표시된 CI 메시지', cap: 'id로 갱신되는 Markdown 메시지' },
     ],
+    // Sample messages for the app screens (src/app/shots.tsx). Group names stay in English.
+    demo: {
+      deploy: { title: 'v2.4.0을 프로덕션에 배포할까요?', body: 'main의 모든 검사를 통과했습니다. v2.3.1 이후 커밋 3개.', choices: ['배포', '보류', '롤백'] },
+      ci: { title: 'main CI 통과', body: '**테스트 412개**가 3분 08초 만에 통과했습니다.\n\n- 커버리지 91% (+0.4)\n- 번들 182 kB, 변화 없음\n- 미리보기 `pr-52.example.dev`' },
+      backup: { title: '백업 완료', body: 'nas-01: 18분 동안 214 GB, 오류 없음.' },
+      disk: { title: '디스크 87% 사용', body: 'web-02의 /var가 거의 찼습니다.' },
+      agent: { title: 'Claude Code 작업 완료', body: '받은 편지함을 리팩터링하고 테스트를 업데이트했습니다. 확인해 주세요.' },
+      merge: { title: 'PR #49를 병합할까요?', choices: ['병합', '대기'] },
+    },
   },
   deploy: {
     eyebrow: '시작하기',
@@ -120,6 +121,7 @@ export default {
       { q: '내 알림은 누가 읽을 수 있나요?', a: '본인만 읽을 수 있습니다. 메시지는 본인 Cloudflare 계정의 D1 데이터베이스에 저장됩니다. 종단 간 암호화를 켜면 내용이 전송 전에 암호화되고 기기에서 복호화되므로 서버는 암호문만 봅니다.' },
     ],
   },
+  closing: { title: '요청 한 번이면, 휴대폰으로.', lede: '나만의 푸시 서버를 약 1분 만에 배포하세요. 무료이고 오픈 소스이며, 온전히 당신의 것입니다.' },
   theme: { label: '테마', system: '시스템', light: '라이트', dark: '다크' },
   footer: {
     license: 'MIT 라이선스',
