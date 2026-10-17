@@ -1,4 +1,5 @@
 import { LOCALE_TAGS, type Locale } from "./i18n";
+import type { DayKey, TimeLeft } from "./inbox";
 
 export function formatRelative(timestamp: number, locale: Locale): string {
   const rtf = new Intl.RelativeTimeFormat(LOCALE_TAGS[locale], { numeric: "auto" });
@@ -10,6 +11,29 @@ export function formatRelative(timestamp: number, locale: Locale): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return rtf.format(-days, "day");
   return formatDateTime(timestamp);
+}
+
+/**
+ * A list row's time: the clock time for today and yesterday (their section says which day),
+ * the weekday within a week, then the date.
+ */
+export function formatListTime(timestamp: number, locale: Locale, day: DayKey): string {
+  const tag = LOCALE_TAGS[locale];
+  if (day === "today" || day === "yesterday") {
+    return new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit" }).format(timestamp);
+  }
+  if (day === "week") return new Intl.DateTimeFormat(tag, { weekday: "short" }).format(timestamp);
+  const sameYear = new Date(timestamp).getFullYear() === new Date().getFullYear();
+  return new Intl.DateTimeFormat(tag, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" }).format(
+    timestamp
+  );
+}
+
+/** A countdown such as "8 min" or "2 hr", in the locale's short unit style. */
+export function formatTimeLeft(left: TimeLeft, locale: Locale): string {
+  return new Intl.NumberFormat(LOCALE_TAGS[locale], { style: "unit", unit: left.unit, unitDisplay: "short" }).format(
+    left.value
+  );
 }
 
 export function formatDateTime(timestamp: number): string {

@@ -33,6 +33,9 @@ export default defineConfig({
     // Session worktrees under .claude/ hold their own copies of the tests.
     exclude: [...configDefaults.exclude, ".claude/**"],
     setupFiles: ["./test/apply-migrations.ts"],
+    // Tests that walk every route or run WebAuthn take ~1 s alone but several times that
+    // when all files run in parallel on a busy machine; 5 s was too tight.
+    testTimeout: 15_000,
     // The workers pool reports a rejected promise returned from an async function (promise
     // adoption) as unhandled before its handler attaches. Better Auth's error paths do that,
     // e.g. a wrong password; production logs no exception for them. Ignore only those.

@@ -73,6 +73,7 @@ import {
   markAllDeviceMessagesRead,
   markAllMessagesRead,
   markDeviceMessageRead,
+  markDeviceMessageUnread,
   markMessageRead,
   pushLogStats,
   revokeApiToken,
@@ -498,6 +499,8 @@ api.get('/api/me/messages', async (c) => {
   if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
   const result = await listDeviceMessages(c.env.DB, device.id, {
     group: c.req.query('group') || undefined,
+    // Questions still waiting for an answer, however old: the inbox pins them on top.
+    open: c.req.query('open') === '1',
     limit: toInt(c.req.query('limit')),
     before: toInt(c.req.query('before')),
     cursor,
@@ -523,6 +526,14 @@ api.post('/api/me/messages/:id/read', async (c) => {
   const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
   if (!message) return errorResponse(404, 'Message not found');
   await markDeviceMessageRead(c.env.DB, device.id, message.id);
+  return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
+});
+
+api.post('/api/me/messages/:id/unread', async (c) => {
+  const device = c.get('device');
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  if (!message) return errorResponse(404, 'Message not found');
+  await markDeviceMessageUnread(c.env.DB, device.id, message.id);
   return c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
 });
 

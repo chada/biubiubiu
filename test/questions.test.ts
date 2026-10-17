@@ -174,6 +174,22 @@ describe("answering a question", () => {
     expect(second.body.question?.answer).toBe("Hold");
   });
 
+  it("lists only open questions with open=1", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    const open = await ask();
+    const answered = await ask();
+    const expired = await ask();
+    await jsonCall("/api/send", { method: "POST", headers: admin, body: JSON.stringify({ body: "plain" }) });
+    await answer(answered, phone, "Hold");
+    await expire(expired);
+
+    const list = await jsonCall<{ messages: Array<{ id: string }> }>("/api/me/messages?open=1", {
+      headers: deviceHeaders(phone),
+    });
+    expect(list.status).toBe(200);
+    expect(list.body.messages.map((m) => m.id)).toEqual([open]);
+  });
+
   it("rejects a choice that is not offered, and plain messages", async () => {
     const phone = await subscribe("https://push.example.com/phone", "Phone");
     const id = await ask();

@@ -188,8 +188,8 @@ device secret is not accepted anywhere else.
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
-| `GET /api/me/messages` (`?group=&limit=&cursor=`) | Messages delivered to this device (sent, not hidden, unexpired), newest first, with this device's `unread` count and `nextCursor` for the next page (`before=` still works) |
-| `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/read-all` | Detail and per-device read state |
+| `GET /api/me/messages` (`?group=&limit=&cursor=&open=`) | Messages delivered to this device (sent, not hidden, unexpired), newest first, with this device's `unread` count and `nextCursor` for the next page (`before=` still works). `open=1` lists only questions still waiting for an answer |
+| `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/:id/unread` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
 | `POST /api/me/messages/:id/answer` | Answer a question with `{"choice": "…"}`; the first answer from any device wins, a later one gets `409`, one after the deadline `410` |
 

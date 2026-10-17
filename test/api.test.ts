@@ -1342,6 +1342,30 @@ describe("device API", () => {
     expect((await inbox(a.deviceSecret)).unread).toBe(1);
   });
 
+  it("marks a read message unread again, for this device only", async () => {
+    const a = await subscribe(`${PUSH_HOST}/a`);
+    const b = await subscribe(`${PUSH_HOST}/b`);
+    const id = await send({ body: "again" });
+    for (const device of [a, b]) {
+      await call(`/api/me/messages/${id}/read`, { method: "POST", headers: deviceHeaders(device.deviceSecret) });
+    }
+
+    const unread = await jsonCall<{ unread: number }>(`/api/me/messages/${id}/unread`, {
+      method: "POST",
+      headers: deviceHeaders(a.deviceSecret),
+    });
+    expect(unread.status).toBe(200);
+    expect(unread.body.unread).toBe(1);
+    expect((await inbox(a.deviceSecret)).messages.find((m) => m.id === id)?.read).toBe(0);
+    expect((await inbox(b.deviceSecret)).unread).toBe(0);
+
+    const missing = await call("/api/me/messages/nope/unread", {
+      method: "POST",
+      headers: deviceHeaders(a.deviceSecret),
+    });
+    expect(missing.status).toBe(404);
+  });
+
   it("hides a message for one device without deleting it", async () => {
     const a = await subscribe(`${PUSH_HOST}/a`);
     const b = await subscribe(`${PUSH_HOST}/b`);

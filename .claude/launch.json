@@ -12,6 +12,16 @@
       "autoPort": true
     },
     {
+      "name": "dev-default",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "BIUBIUBIU_CONFIG=wrangler.jsonc npm run dev -- --port ${PORT:-5175}"
+      ],
+      "port": 5175,
+      "autoPort": true
+    },
+    {
       "name": "site",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

@@ -6,6 +6,7 @@ import { decryptMessage, getEncryptionKey } from "@/lib/crypto";
 import { formatDateTime } from "@/lib/format";
 import { type MessageKey, useI18n } from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown";
+import { isQuestion, questionStatus, type QuestionStatus } from "@/lib/questions";
 import type { ApiMessage } from "@/lib/types";
 
 export interface Decrypted {
@@ -76,19 +77,7 @@ export function needsPasskey(message: ApiMessage, answer: string, typed: boolean
   }
 }
 
-/** A question has choices (possibly none, when it takes only a typed answer). */
-export function isQuestion(message: ApiMessage): boolean {
-  return message.choices !== null && message.choices !== undefined;
-}
-
-export type QuestionStatus = "open" | "answered" | "expired";
-
-/** Where a question stands; null for a plain message. */
-export function questionStatus(message: ApiMessage, now = Date.now()): QuestionStatus | null {
-  if (!isQuestion(message)) return null;
-  if (message.answer) return "answered";
-  return message.deadline_at && message.deadline_at <= now ? "expired" : "open";
-}
+export { isQuestion, questionStatus, type QuestionStatus };
 
 /** Badge labels for non-default interruption levels; reuses the send form's names. */
 const LEVEL_LABELS: Record<string, MessageKey> = {

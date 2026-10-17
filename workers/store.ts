@@ -406,6 +406,8 @@ export interface MessageListOptions {
   since?: number;
   /** Exclusive upper bound on `created_at` (ms). */
   until?: number;
+  /** Only questions still waiting for an answer (device inbox). */
+  open?: boolean;
 }
 
 export interface MessageListResult {
@@ -590,6 +592,10 @@ export async function listDeviceMessages(
     conditions.push('m.group_name = ?');
     bindings.push(options.group);
   }
+  if (options.open) {
+    conditions.push('m.choices IS NOT NULL AND m.answer IS NULL AND (m.deadline_at IS NULL OR m.deadline_at > ?)');
+    bindings.push(now);
+  }
   if (options.before) {
     conditions.push('m.created_at < ?');
     bindings.push(options.before);
@@ -647,6 +653,16 @@ export async function markDeviceMessageRead(db: D1Database, deviceId: string, id
        WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NULL`
     )
     .bind(Date.now(), deviceId, id)
+    .run();
+}
+
+export async function markDeviceMessageUnread(db: D1Database, deviceId: string, id: string): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE push_logs SET read_at = NULL
+       WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NOT NULL`
+    )
+    .bind(deviceId, id)
     .run();
 }
 
