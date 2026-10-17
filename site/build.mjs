@@ -31,7 +31,7 @@ for (const [name, value, pattern] of [['GA_ID', GA_ID, /^G-[A-Z0-9]+$/], ['GTM_I
 const VERIFY = {
   'google-site-verification': '', // Google Search Console
   'msvalidate.01': '', // Bing Webmaster Tools (also serves Yahoo, DuckDuckGo and Ecosia)
-  'yandex-verification': '', // Yandex Webmaster
+  'yandex-verification': 'f247ffce08156db0', // Yandex Webmaster
   'naver-site-verification': '', // Naver Search Advisor
   'baidu-site-verification': '', // Baidu Search Resource Platform
 };
