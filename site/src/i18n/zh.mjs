@@ -5,9 +5,9 @@ export default {
     description:
       '只需一个 HTTP 请求，就能从任意脚本、定时任务、CI 或 AI 智能体发送推送通知。自托管于 Cloudflare Workers 与 D1，兼容 Bark，并为 AI 智能体提供 MCP 服务。',
   },
-  nav: { features: '功能', agents: 'AI 智能体', faq: '常见问题', docs: '文档', github: 'GitHub' },
+  nav: { features: '功能', agents: 'AI 智能体', faq: '常见问题', docs: '文档', github: 'GitHub', deploy: '部署' },
   hero: {
-    badge: '开源 · MIT · 运行在 Cloudflare 上',
+    badge: '开源 · 运行在 Cloudflare 上',
     title: '从任何地方发出，<span class="accent">直达你的手机。</span>',
     lede:
       'biubiubiu 是一个运行在 Cloudflare Workers 与 D1 上的轻量自托管 Web Push 服务。脚本、定时任务、CI 或 AI 智能体只需发出一个 HTTP 请求，你的手机就会响起。无需维护服务器，也无需安装原生 App。',
@@ -59,14 +59,16 @@ export default {
     hooks_t: '技能与钩子',
     hooks_d: 'Agent Skill 告诉智能体何时该通知你；Claude Code 钩子会在每次停止或请求权限时提醒你。',
     cta: '配置你的智能体',
+    shot_alt: '来自 Claude Code 的问题，带两个分支按钮和一个文字回复框',
   },
   accounts: {
-    eyebrow: '可选',
+    eyebrow: '账户模式',
     title: '与家人或团队共享一台服务器。',
-    body: '开启账户模式后，每个人用邮箱和密码登录，并拥有：',
+    body: '开启账户模式后，每个人都有自己的登录账户，并拥有：',
     items: ['邀请制，由你决定谁能加入', '各自的设备和收件箱', '供脚本使用的个人发送令牌', '通过推送或邮件重置密码'],
-    note: '账户模式需要 Workers 付费套餐。默认的主密钥模式在免费套餐上即可运行。',
+    note: '可选功能，默认关闭。需要 Workers 付费套餐；不开启时，biubiubiu 使用一个主密钥在免费套餐上运行。',
     link: '了解账户模式',
+    panel: { title: '成员', you: '你', owner: '所有者', member: '成员', invited: '已邀请', devices: '{n} 台设备', invite: '邀请' },
   },
   shots: {
     eyebrow: '应用',
@@ -84,6 +86,7 @@ export default {
       disk: { title: '磁盘已用 87%', body: 'web-02 上的 /var 快满了。' },
       agent: { title: 'Claude Code 已完成', body: '已重构收件箱并更新测试，轮到你了。' },
       merge: { title: '合并 PR #49？', choices: ['合并', '等等'] },
+      ask: { title: '修复要放在哪个分支？', body: '这个 bug 在 main 和 release/2.4 上都有。我可以先修一个并开 PR。', choices: ['main', 'release/2.4'] },
     },
   },
   deploy: {
@@ -111,8 +114,9 @@ export default {
   faq: {
     eyebrow: '常见问题',
     title: '常见问题解答。',
+    more: '还有疑问？<a href="{issues}">在 GitHub 上提问</a>。',
     items: [
-      { q: 'biubiubiu 是什么？', a: 'biubiubiu 是一个免费、开源（MIT）的 Web Push 通知服务器，自托管在 Cloudflare Workers 和 D1 上。脚本、cron 任务、CI 流水线或 AI 智能体只需发送一个 HTTP 请求，它就会通过标准 Web Push 协议把通知推送到你的手机、平板或电脑。' },
+      { q: 'biubiubiu 是什么？', a: 'biubiubiu 是一个免费、开源的 Web Push 通知服务器，自托管在 Cloudflare Workers 和 D1 上。脚本、cron 任务、CI 流水线或 AI 智能体只需发送一个 HTTP 请求，它就会通过标准 Web Push 协议把通知推送到你的手机、平板或电脑。' },
       { q: '需要花钱吗？', a: 'biubiubiu 本身免费。它运行在你自己的 Cloudflare 账号上，默认的主密钥模式在 Workers 免费套餐内即可运行。只有可选的账号模式需要 Workers Paid，因为密码哈希所需的 CPU 时间超出了免费套餐的限制。' },
       { q: '不装 App 也能在 iPhone 上用吗？', a: '可以。在 iOS 和 iPadOS 16.4 及以上版本，用 Safari 打开你的服务器，添加到主屏幕并允许通知即可。在 Android 和电脑上，Chrome、Edge、Firefox 和 Safari 可直接在浏览器中接收推送。' },
       { q: '能替代 Bark 吗？Android 上也行吗？', a: '可以。biubiubiu 沿用 Bark 的 URL 和 JSON API 风格，只需换成你的服务器地址和设备密钥，现有的 Bark 脚本和 iOS 快捷指令就能继续使用，而且同样的消息还能送达 Android 和电脑。少数 Bark 选项（如自定义铃声和重要警报）无法通过 Web Push 实现。' },
@@ -121,7 +125,7 @@ export default {
       { q: '谁能看到我的通知？', a: '只有你。消息保存在你自己 Cloudflare 账号的 D1 数据库中。开启端到端加密后，内容在发送前加密、在设备上解密，服务器只能看到密文。' },
     ],
   },
-  closing: { title: '一个请求，直达你的手机。', lede: '大约一分钟部署属于你自己的推送服务。免费、开源，完全由你掌控。' },
+  closing: { title: '一个请求，直达你的手机。', lede: '大约一分钟部署属于你自己的推送服务。免费、开源，完全由你掌控。', notif: '你的服务器已上线，这是你的第一条推送。' },
   theme: { label: '主题', system: '跟随系统', light: '浅色', dark: '深色' },
   footer: {
     license: 'MIT 许可证',

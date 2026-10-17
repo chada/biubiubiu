@@ -5,9 +5,9 @@ export default {
     description:
       '스크립트, cron 작업, CI, AI 에이전트에서 HTTP 요청 한 번으로 푸시 알림을 보내세요. Cloudflare Workers와 D1에 직접 호스팅하며, Bark 호환이고 AI 에이전트용 MCP 서버를 제공합니다.',
   },
-  nav: { features: '기능', agents: 'AI 에이전트', faq: 'FAQ', docs: '문서', github: 'GitHub' },
+  nav: { features: '기능', agents: 'AI 에이전트', faq: 'FAQ', docs: '문서', github: 'GitHub', deploy: '배포' },
   hero: {
-    badge: '오픈 소스 · MIT · Cloudflare에서 동작',
+    badge: '오픈 소스 · Cloudflare에서 동작',
     title: '어디서 보내든, <span class="accent">휴대폰으로 곧장.</span>',
     lede:
       'biubiubiu는 Cloudflare Workers와 D1에서 동작하는 가벼운 셀프 호스팅 Web Push 서버입니다. 스크립트, cron 작업, CI, AI 에이전트에서 HTTP 요청 한 번이면 휴대폰이 울립니다. 관리할 서버도, 설치할 네이티브 앱도 없습니다.',
@@ -59,14 +59,16 @@ export default {
     hooks_t: '스킬과 훅',
     hooks_d: 'Agent Skill은 에이전트에게 언제 알릴지 알려 주고, Claude Code 훅은 작업이 멈추거나 권한을 요청할 때마다 알림을 보냅니다.',
     cta: '에이전트 설정하기',
+    shot_alt: '브랜치 버튼 두 개와 직접 입력할 수 있는 답장 칸이 있는 Claude Code의 질문',
   },
   accounts: {
-    eyebrow: '선택 사항',
+    eyebrow: '계정 모드',
     title: '가족이나 팀과 서버 하나를 함께 쓰세요.',
-    body: '계정 모드를 켜면 각자 이메일과 비밀번호로 로그인하고 다음을 사용할 수 있습니다.',
+    body: '계정 모드를 켜면 각자 자신의 계정으로 로그인하고 다음을 사용할 수 있습니다.',
     items: ['초대로 참여자를 직접 관리', '각자의 디바이스와 받은 편지함', '스크립트용 개인 전송 토큰', '푸시 또는 이메일로 비밀번호 재설정'],
-    note: '계정 모드에는 Workers 유료 플랜이 필요합니다. 기본 마스터 키 모드는 무료 플랜에서 동작합니다.',
+    note: '선택 기능이며 기본값은 꺼짐입니다. Workers 유료 플랜이 필요하며, 끄면 마스터 키 하나로 무료 플랜에서 동작합니다.',
     link: '계정 모드 알아보기',
+    panel: { title: '멤버', you: '나', owner: '소유자', member: '멤버', invited: '초대됨', devices: '디바이스 {n}대', invite: '초대' },
   },
   shots: {
     eyebrow: '앱',
@@ -84,6 +86,7 @@ export default {
       disk: { title: '디스크 87% 사용', body: 'web-02의 /var가 거의 찼습니다.' },
       agent: { title: 'Claude Code 작업 완료', body: '받은 편지함을 리팩터링하고 테스트를 업데이트했습니다. 확인해 주세요.' },
       merge: { title: 'PR #49를 병합할까요?', choices: ['병합', '대기'] },
+      ask: { title: '수정은 어느 브랜치에 넣을까요?', body: '이 버그는 main과 release/2.4 모두에 있습니다. 하나를 바로 고치고 PR을 열 수 있어요.', choices: ['main', 'release/2.4'] },
     },
   },
   deploy: {
@@ -111,8 +114,9 @@ export default {
   faq: {
     eyebrow: '자주 묻는 질문',
     title: '자주 묻는 질문.',
+    more: '더 궁금한 점이 있다면 <a href="{issues}">GitHub에서 물어보세요</a>.',
     items: [
-      { q: 'biubiubiu는 무엇인가요?', a: 'biubiubiu는 Cloudflare Workers와 D1에서 직접 호스팅하는 무료 오픈 소스(MIT) Web Push 알림 서버입니다. 스크립트, cron 작업, CI 파이프라인, AI 에이전트가 HTTP 요청 한 번을 보내면 표준 Web Push 프로토콜로 휴대폰, 태블릿, 데스크톱에 알림을 보냅니다.' },
+      { q: 'biubiubiu는 무엇인가요?', a: 'biubiubiu는 Cloudflare Workers와 D1에서 직접 호스팅하는 무료 오픈 소스 Web Push 알림 서버입니다. 스크립트, cron 작업, CI 파이프라인, AI 에이전트가 HTTP 요청 한 번을 보내면 표준 Web Push 프로토콜로 휴대폰, 태블릿, 데스크톱에 알림을 보냅니다.' },
       { q: '비용이 드나요?', a: 'biubiubiu 자체는 무료입니다. 본인의 Cloudflare 계정에서 실행되며, 기본 마스터 키 모드는 Workers 무료 플랜으로 충분합니다. 선택 사항인 계정 모드만 비밀번호 해싱에 무료 플랜보다 많은 CPU 시간이 필요해서 Workers Paid가 필요합니다.' },
       { q: '앱을 설치하지 않고 iPhone에서 쓸 수 있나요?', a: '네. iOS와 iPadOS 16.4 이상에서 Safari로 서버를 열고 홈 화면에 추가한 뒤 알림을 허용하면 됩니다. Android와 데스크톱에서는 Chrome, Edge, Firefox, Safari가 브라우저에서 바로 푸시를 받습니다.' },
       { q: 'Android에서도 Bark 대신 쓸 수 있나요?', a: '네. biubiubiu는 Bark의 URL과 JSON API 스타일을 따르므로 서버 주소와 기기 키만 바꾸면 기존 Bark 스크립트와 iOS 단축어가 그대로 동작하고, 같은 메시지가 Android와 데스크톱에도 도착합니다. 사용자 지정 사운드나 중요 알림처럼 Web Push로는 불가능한 Bark 옵션도 일부 있습니다.' },
@@ -121,7 +125,7 @@ export default {
       { q: '내 알림은 누가 읽을 수 있나요?', a: '본인만 읽을 수 있습니다. 메시지는 본인 Cloudflare 계정의 D1 데이터베이스에 저장됩니다. 종단 간 암호화를 켜면 내용이 전송 전에 암호화되고 기기에서 복호화되므로 서버는 암호문만 봅니다.' },
     ],
   },
-  closing: { title: '요청 한 번이면, 휴대폰으로.', lede: '나만의 푸시 서버를 약 1분 만에 배포하세요. 무료이고 오픈 소스이며, 온전히 당신의 것입니다.' },
+  closing: { title: '요청 한 번이면, 휴대폰으로.', lede: '나만의 푸시 서버를 약 1분 만에 배포하세요. 무료이고 오픈 소스이며, 온전히 당신의 것입니다.', notif: '서버가 실행 중입니다. 첫 번째 푸시예요.' },
   theme: { label: '테마', system: '시스템', light: '라이트', dark: '다크' },
   footer: {
     license: 'MIT 라이선스',

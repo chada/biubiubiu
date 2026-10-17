@@ -37,7 +37,7 @@ const icon = (name, cls = 'icon') =>
   `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // The brand glyph from public/glyph.svg, recoloured through CSS variables.
-const GLYPH = `<svg class="glyph" viewBox="0 0 447 259" aria-hidden="true"><path fill="var(--bubble)" d="M346.38 0C401.95 0 447 44.86 447 100.2s-45.05 100.2-100.62 100.2h-64.1l-68.18 58.17c-3.84 3.28-9.77.56-9.77-4.48v-53.7h-7.1c-15.03 0-27.23-12.13-27.23-27.11V27.11C170 12.14 182.19 0 197.23 0Z"/><g fill="var(--trail)" transform="translate(0 10)"><rect x="68.42" width="82.58" height="35.26" rx="17.63"/><rect y="72.87" width="151" height="35.26" rx="17.63"/><rect x="56.63" y="145.74" width="94.37" height="35.26" rx="17.63"/></g></svg>`;
+const GLYPH = `<svg class="glyph" viewBox="0 0 447 259" aria-hidden="true"><path fill="var(--glyph-bubble)" d="M346.38 0C401.95 0 447 44.86 447 100.2s-45.05 100.2-100.62 100.2h-64.1l-68.18 58.17c-3.84 3.28-9.77.56-9.77-4.48v-53.7h-7.1c-15.03 0-27.23-12.13-27.23-27.11V27.11C170 12.14 182.19 0 197.23 0Z"/><g fill="var(--trail)" transform="translate(0 10)"><rect x="68.42" width="82.58" height="35.26" rx="17.63"/><rect y="72.87" width="151" height="35.26" rx="17.63"/><rect x="56.63" y="145.74" width="94.37" height="35.26" rx="17.63"/></g></svg>`;
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -73,6 +73,117 @@ function codeBlock(label, lines, t) {
   <figcaption><span>${label}</span><button class="copy" type="button" data-copied="${t.footer.copied}">${t.footer.copy}</button></figcaption>
   <pre><code>${code(lines)}</code></pre>
 </figure>`;
+}
+
+// A small product mock for each feature card, keyed by the feature's icon name. Decorative:
+// the card's title and text say the same thing, so the mock is hidden from assistive technology.
+function featureArt(key, t) {
+  const demo = t.shots.demo;
+  const notif = (title, extra = '') =>
+    `<div class="art-notif"><span class="art-app">${GLYPH}</span><span class="art-lines"><b>${title}</b>${extra}</span></div>`;
+  const art = {
+    devices: `<div class="art-devices">
+      <div class="art-dev art-laptop"><i></i>${notif(demo.backup.title)}</div>
+      <div class="art-dev art-tablet"><i></i></div>
+      <div class="art-dev art-phone"><i></i></div>
+    </div>`,
+    key: `<div class="art-list">
+      ${[['iPhone', 'dk_7Fq2…'], ['Pixel 8', 'dk_Lm9x…'], ['MacBook', 'dk_Qa41…']]
+        .map(([d, k], i) => `<div class="art-row"><span>${d}</span><code>${k}</code>${i === 2 ? '<em class="art-off">revoked</em>' : '<em>active</em>'}</div>`)
+        .join('')}
+    </div>`,
+    target: `<div class="art-target">
+      <span class="art-node">${icon('arrow')}</span>
+      <svg class="art-wires" viewBox="0 0 200 120" preserveAspectRatio="none"><path d="M0 60 C 100 60, 100 21, 200 21"/><path d="M0 60 H 200"/><path d="M0 60 C 100 60, 100 99, 200 99"/></svg>
+      <div class="art-chips"><span>all</span><span class="art-on">group: ops</span><span>iPhone</span></div>
+    </div>`,
+    inbox: `<div class="art-list art-inbox">
+      ${[demo.deploy.title, demo.agent.title, demo.disk.title, demo.backup.title]
+        .map((title, i) => `<div class="art-row"><span class="art-dot${i < 2 ? ' art-unread' : ''}"></span><span class="art-title">${title}</span><em>${['deploy', 'agents', 'alerts', 'backup'][i]}</em></div>`)
+        .join('')}
+    </div>`,
+    refresh: `<div class="art-stack">
+      <div class="art-ghost"></div>
+      ${notif(demo.ci.title, '<span class="art-bar"><i style="width:72%"></i></span>')}
+      <code class="art-tag">"id": "build-42"</code>
+    </div>`,
+    clock: `<div class="art-schedule">
+      <code class="art-tag">"scheduledAt": "09:00"</code>
+      <div class="art-timeline"><span></span><span></span><span class="art-on"></span><span></span></div>
+      <div class="art-times"><span>06:00</span><span>07:00</span><span>09:00</span><span>10:00</span></div>
+    </div>`,
+    lock: `<div class="art-crypt">
+      <code>U2FsdGVkX1+vupp…</code>
+      <span class="art-node">${icon('lock')}</span>
+      ${notif(demo.backup.title)}
+    </div>`,
+    check: `<div class="art-list art-log">
+      <div class="art-row"><code>201</code><span>iPhone</span><em>${icon('check')}</em></div>
+      <div class="art-row"><code>503</code><span>Pixel 8</span><em class="art-warn">retry 1</em></div>
+      <div class="art-row"><code>201</code><span>Pixel 8</span><em>${icon('check')}</em></div>
+      <div class="art-row"><code>410</code><span>old tablet</span><em class="art-off">removed</em></div>
+    </div>`,
+  };
+  return `<div class="bento-art" aria-hidden="true">${art[key]}</div>`;
+}
+
+// Line-drawn member avatars, Notion style: black ink on white, each on a soft disc. Fixed colours
+// rather than tokens, so they read as the same illustrations in light and dark.
+const AV_INK = '#26251e';
+const AV_STROKE = `stroke="${AV_INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+const AV_FACE = `
+  <path d="M12 66 C14 53 23 50 32 50 C41 50 50 53 52 66" fill="#fff" ${AV_STROKE}/>
+  <path d="M28 46 L28 51 M36 46 L36 51" ${AV_STROKE}/>
+  <ellipse cx="32" cy="35" rx="13.5" ry="15.5" fill="#fff" ${AV_STROKE}/>
+  <circle cx="26.5" cy="36" r="1.6" fill="${AV_INK}"/><circle cx="37.5" cy="36" r="1.6" fill="${AV_INK}"/>
+  <path d="M32 37.5 L30.5 42 L33 42" fill="none" ${AV_STROKE} stroke-width="1.6"/>
+  <path d="M28.5 45.5 Q32 47.8 35.5 45.5" fill="none" ${AV_STROKE} stroke-width="1.6"/>`;
+const AVATARS = {
+  // Short swept hair and round glasses.
+  you: ['#ffd9c2', `${AV_FACE}
+    <path d="M18 33 C15 18 27 13 35 14 C45 15 50 23 47 33 C45 27 41 24 35 25 C29 26 23 25 18 33 Z" fill="${AV_INK}" ${AV_STROKE}/>
+    <circle cx="26.5" cy="36" r="4.4" fill="none" ${AV_STROKE} stroke-width="1.6"/><circle cx="37.5" cy="36" r="4.4" fill="none" ${AV_STROKE} stroke-width="1.6"/>
+    <path d="M30.9 36 L33.1 36" ${AV_STROKE} stroke-width="1.6"/>`],
+  // Long hair past the shoulders, side-swept bangs.
+  alex: ['#cfe8dc', `
+    <path d="M15 46 C12 24 22 14 32 14 C43 14 52 24 49 46 C49 52 51 56 53 58 C46 58 42 54 41 48 L23 48 C22 54 18 58 11 58 C13 56 15 52 15 46 Z" fill="${AV_INK}" ${AV_STROKE}/>
+    ${AV_FACE}
+    <path d="M18.5 32 C20 21 28 17 35 18 C42 19 47 25 45.5 33 C40 27 31 25 18.5 32 Z" fill="${AV_INK}" ${AV_STROKE}/>`],
+  // A top bun and a short fringe.
+  sam: ['#d6dcfb', `
+    <circle cx="32" cy="13" r="6.5" fill="${AV_INK}" ${AV_STROKE}/>
+    ${AV_FACE}
+    <path d="M18.5 32 C18.5 22 25 18 32 18 C39 18 45.5 22 45.5 32 C41 27 37 25.5 32 25.5 C27 25.5 23 27 18.5 32 Z" fill="${AV_INK}" ${AV_STROKE}/>`],
+};
+const avatar = (key) => {
+  const [bg, art] = AVATARS[key];
+  return `<svg class="art-face" viewBox="0 0 64 64"><clipPath id="av-${key}"><circle cx="32" cy="32" r="32"/></clipPath><g clip-path="url(#av-${key})"><rect width="64" height="64" fill="${bg}"/>${art}</g></svg>`;
+};
+
+// The accounts section's mock: one server's member list, with an owner, members and an invite.
+function membersArt(p) {
+  const people = [
+    { name: p.you, mail: 'me@example.com', devices: 3, role: p.owner, owner: true, face: 'you' },
+    { name: 'Alex', mail: 'alex@example.com', devices: 2, role: p.member, face: 'alex' },
+    { name: 'Sam', mail: 'sam@example.com', devices: 1, role: p.member, face: 'sam' },
+    { mail: 'jo@example.com', role: p.invited, invited: true },
+  ];
+  const rows = people
+    .map(
+      (m) => `<div class="art-member${m.owner ? ' art-owner' : ''}${m.invited ? ' art-pending' : ''}">
+        <span class="art-avatar">${m.face ? avatar(m.face) : m.mail[0].toUpperCase()}</span>
+        <span class="art-who"><b>${m.name ?? m.mail}</b>${m.invited ? '' : `<small>${m.mail}</small>`}</span>
+        <span class="art-devices-n">${m.invited ? '' : p.devices.replace('{n}', m.devices)}</span>
+        <em class="art-role">${m.role}</em>
+      </div>`
+    )
+    .join('');
+  return `<div class="bento-art art-panel" aria-hidden="true">
+    <div class="art-members">
+      <div class="art-members-head"><b>${p.title}</b><span class="art-invite">+ ${p.invite}</span></div>
+      ${rows}
+    </div>
+  </div>`;
 }
 
 // Structured data for search engines and AI answer engines: the site, the software, and the FAQ.
@@ -198,37 +309,30 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <a href="#faq">${t.nav.faq}</a>
           <a href="#docs">${t.nav.docs}</a>
         </nav>
-        <div class="tools">
-          <details class="dropdown theme">
-            <summary aria-label="${t.theme.label}" title="${t.theme.label}">${icon('monitor', 'icon ti-system')}${icon('sun', 'icon ti-light')}${icon('moon', 'icon ti-dark')}</summary>
-            <div class="dropdown-menu" role="group" aria-label="${t.theme.label}">
-              <button type="button" data-theme-choice="system" aria-pressed="true">${icon('monitor')}${t.theme.system}</button>
-              <button type="button" data-theme-choice="light" aria-pressed="false">${icon('sun')}${t.theme.light}</button>
-              <button type="button" data-theme-choice="dark" aria-pressed="false">${icon('moon')}${t.theme.dark}</button>
-            </div>
+        <div class="actions">
+          <details class="dropdown header-lang">
+            <summary aria-label="${t.footer.language}" title="${t.footer.language}">${icon('globe')}<span class="wide">${self.short}</span>${icon('chevron')}</summary>
+            <nav class="dropdown-menu" aria-label="${t.footer.language}">${langLinks}</nav>
           </details>
-          <details class="dropdown lang">
-            <summary aria-label="${t.footer.language}">${icon('globe')}<span>${self.short}</span></summary>
-            <div class="dropdown-menu">${langLinks}</div>
-          </details>
+          <a class="btn btn-ghost" href="${REPO}" aria-label="${t.nav.github}">${icon('github')}<span class="wide">${t.nav.github}</span></a>
+          <a class="btn btn-primary" href="${DEPLOY_URL}">${t.nav.deploy}</a>
         </div>
-        <a class="gh" href="${REPO}" aria-label="GitHub">${icon('github')}</a>
       </div>
     </header>
 
     <main>
       <section class="hero">
-        <div class="wrap hero-grid">
-          <div class="hero-copy">
-            <p class="badge">${t.hero.badge}</p>
-            <h1>${t.hero.title}</h1>
-            <p class="lede">${t.hero.lede}</p>
-            <div class="cta">
-              <a class="btn btn-primary" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
-              <a class="btn btn-ghost" href="${REPO}">${icon('github')}${t.hero.github}</a>
-            </div>
-            <p class="note">${t.hero.note}</p>
+        <div class="wrap">
+          <p class="eyebrow">${t.hero.badge}</p>
+          <h1>${t.hero.title}</h1>
+          <p class="lede">${t.hero.lede}</p>
+          <div class="cta">
+            <a class="btn btn-primary btn-lg" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
+            <a class="btn btn-ghost btn-lg" href="${REPO}">${icon('github')}${t.hero.github}</a>
           </div>
+          <p class="note">${t.hero.note}</p>
+          <!-- The hero's product frame: the lock-screen mock for now, a product video later. -->
+          <div class="frame">
           <div class="phone" aria-hidden="true">
             <div class="phone-screen">
               <div class="lock-date">${t.mock.date}</div>
@@ -245,6 +349,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
                 <p>${t.mock.n_body}</p>
               </div>
             </div>
+          </div>
           </div>
         </div>
       </section>
@@ -264,13 +369,13 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
         </div>
       </section>
 
-      <section class="section alt" id="features">
+      <section class="section" id="features">
         <div class="wrap">
           <p class="eyebrow">${t.features.eyebrow}</p>
           <h2>${t.features.title}</h2>
-          <div class="grid features">
+          <div class="bento">
             ${t.features.items
-              .map((f) => `<article class="card">${icon(f.icon, 'icon icon-tile')}<h3>${f.t}</h3><p>${f.d}</p></article>`)
+              .map((f, i) => `<article class="bento-card${i === 3 || i === 4 ? ' bento-wide' : ''}">${featureArt(f.icon, t)}<div class="bento-text"><h3>${f.t}</h3><p>${f.d}</p></div></article>`)
               .join('\n            ')}
           </div>
         </div>
@@ -282,29 +387,34 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <h2>${t.agents.title}</h2>
           <p class="lede narrow">${t.agents.lede}</p>
           <div class="agents">
-            <div class="agent-cards">
-              <article class="card">${icon('plug', 'icon icon-tile')}<h3>${t.agents.mcp_t}</h3><p>${t.agents.mcp_d}</p></article>
-              <article class="card card-accent">${icon('hand', 'icon icon-tile')}<h3><code>${t.agents.ask_t}</code></h3><p>${t.agents.ask_d}</p></article>
-              <article class="card">${icon('terminal', 'icon icon-tile')}<h3>${t.agents.hooks_t}</h3><p>${t.agents.hooks_d}</p></article>
+            <div class="agents-main">
+              <div class="features features-3">
+                <article class="feature">${icon('plug')}<h3>${t.agents.mcp_t}</h3><p>${t.agents.mcp_d}</p></article>
+                <article class="feature">${icon('hand')}<h3><code>${t.agents.ask_t}</code></h3><p>${t.agents.ask_d}</p></article>
+                <article class="feature">${icon('terminal')}<h3>${t.agents.hooks_t}</h3><p>${t.agents.hooks_d}</p></article>
+              </div>
               ${codeBlock('Claude Code', SNIPPETS.mcp, t)}
               ${codeBlock('Agent Skill', SNIPPETS.skill, t)}
               <a class="more" href="${DOCS.agents}">${t.agents.cta}${icon('arrow')}</a>
             </div>
-            <figure class="shot shot-lg">
-              ${appShot(shots.question, t.shots.items[1].alt, asset('app.css'))}
+            <figure class="shot frame">
+              ${appShot(shots.reply, t.agents.shot_alt, asset('app.css'))}
             </figure>
           </div>
         </div>
       </section>
 
-      <section class="section alt" id="accounts">
-        <div class="wrap solo">
-          <p class="eyebrow">${t.accounts.eyebrow}</p>
-          <h2>${t.accounts.title}</h2>
-          <p class="lede">${t.accounts.body}</p>
-          <ul class="ticks">${t.accounts.items.map((i) => `<li>${icon('check')}${i}</li>`).join('')}</ul>
-          <p class="muted">${t.accounts.note}</p>
-          <a class="more" href="${DOCS.accounts}">${t.accounts.link}${icon('arrow')}</a>
+      <section class="section" id="accounts">
+        <div class="wrap split split-even">
+          <div>
+            <p class="eyebrow">${t.accounts.eyebrow}</p>
+            <h2>${t.accounts.title}</h2>
+            <p class="lede">${t.accounts.body}</p>
+            <ul class="ticks">${t.accounts.items.map((i) => `<li>${icon('check')}${i}</li>`).join('')}</ul>
+            <p class="muted">${t.accounts.note}</p>
+            <a class="more" href="${DOCS.accounts}">${t.accounts.link}${icon('arrow')}</a>
+          </div>
+          ${membersArt(t.accounts.panel)}
         </div>
       </section>
 
@@ -312,61 +422,81 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
         <div class="wrap">
           <p class="eyebrow">${t.shots.eyebrow}</p>
           <h2>${t.shots.title}</h2>
-          <div class="shots">
-            ${t.shots.items
-              .map(
-                (s) => `<figure class="shot">${appShot(shots[s.id], s.alt, asset('app.css'))}<figcaption>${s.cap}</figcaption></figure>`
-              )
-              .join('\n            ')}
+          <div class="frame frame-shots">
+            <div class="shots">
+              ${t.shots.items
+                .map(
+                  (s) => `<figure class="shot">${appShot(shots[s.id], s.alt, asset('app.css'))}<figcaption>${s.cap}</figcaption></figure>`
+                )
+                .join('\n              ')}
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="section alt" id="deploy">
+      <section class="section" id="deploy">
         <div class="wrap">
           <p class="eyebrow">${t.deploy.eyebrow}</p>
           <h2>${t.deploy.title}</h2>
           <ol class="steps">
-            ${t.deploy.steps.map((s) => `<li class="card"><h3>${s.t}</h3><p>${s.d}</p></li>`).join('\n            ')}
+            ${t.deploy.steps.map((s) => `<li><h3>${s.t}</h3><p>${s.d}</p></li>`).join('\n            ')}
           </ol>
-          <div class="cta center">
+          <div class="cta">
             <a href="${DEPLOY_URL}"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" width="186" height="32"></a>
           </div>
-          <p class="muted center">${t.deploy.manual.replace('{deployment}', DOCS.manual)}</p>
+          <p class="muted">${t.deploy.manual.replace('{deployment}', DOCS.manual)}</p>
         </div>
       </section>
 
       <section class="section" id="faq">
-        <div class="wrap wrap-faq">
-          <p class="eyebrow">${t.faq.eyebrow}</p>
-          <h2>${t.faq.title}</h2>
-          <div class="faq">
-            ${t.faq.items.map((f) => `<details><summary><h3>${f.q}</h3></summary><p>${f.a}</p></details>`).join('\n            ')}
+        <div class="wrap">
+          <div class="faq-card">
+            <div class="faq-head">
+              <p class="eyebrow">${t.faq.eyebrow}</p>
+              <h2>${t.faq.title}</h2>
+              <p class="muted">${t.faq.more.replace('{issues}', REPO + '/issues')}</p>
+            </div>
+            <div class="faq">
+              ${t.faq.items.map((f) => `<details><summary><h3>${f.q}</h3></summary><p>${f.a}</p></details>`).join('\n              ')}
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="section alt" id="docs">
+      <section class="section" id="docs">
         <div class="wrap">
           <p class="eyebrow">${t.docs.eyebrow}</p>
           <h2>${t.docs.title}</h2>
-          <div class="grid docs">
+          <div class="link-cards">
             ${t.docs.items
-              .map((d) => `<a class="card link-card" href="${DOCS[d.key]}"><h3>${d.t}${icon('arrow')}</h3><p>${d.d}</p></a>`)
+              .map((d) => `<a class="link-card" href="${DOCS[d.key]}"><h3>${d.t}${icon('arrow')}</h3><p>${d.d}</p></a>`)
               .join('\n            ')}
           </div>
           <p class="muted">${lang === 'en' ? '' : t.docs.note + ' '}<a href="${readme}">${t.docs.readme}</a></p>
         </div>
       </section>
 
-      <section class="section closing" id="get-started">
+      <section class="closing" id="get-started">
         <div class="wrap">
-          ${GLYPH}
-          <h2>${t.closing.title}</h2>
-          <p class="lede">${t.closing.lede}</p>
-          <div class="cta">
-            <a class="btn btn-primary" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
-            <a class="btn btn-ghost" href="${REPO}">${icon('github')}${t.hero.github}</a>
+          <div class="closing-card">
+            <div class="closing-copy">
+              <p class="eyebrow">${t.deploy.eyebrow}</p>
+              <h2>${t.closing.title}</h2>
+              <p class="lede">${t.closing.lede}</p>
+              <div class="cta">
+                <a class="btn btn-primary btn-lg" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
+                <a class="btn btn-ghost btn-lg" href="${REPO}">${icon('github')}${t.hero.github}</a>
+              </div>
+            </div>
+            <!-- One request in, one notification out, joined by the glyph's three speed trails. -->
+            <div class="biu" aria-hidden="true">
+              <div class="biu-term"><span class="biu-dots"><i></i><i></i><i></i></span><code><span class="biu-k">curl</span> push.example.com/<b>k3y</b>/biu<span class="biu-caret"></span></code></div>
+              <div class="biu-trails"><i></i><i></i><i></i></div>
+              <div class="biu-notif">
+                <span class="art-app">${GLYPH}</span>
+                <span class="biu-text"><span class="biu-head"><span>${t.mock.app}</span><time>${t.mock.now}</time></span><b>biu~</b><span>${t.closing.notif}</span></span>
+              </div>
+            </div>
           </div>
         </div>
       </section>

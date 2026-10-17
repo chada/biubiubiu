@@ -5,9 +5,9 @@ export default {
     description:
       'スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエスト 1 本でプッシュ通知を送信。Cloudflare Workers と D1 でセルフホストでき、Bark 互換、AI エージェント向けの MCP サーバーも内蔵。',
   },
-  nav: { features: '機能', agents: 'AI エージェント', faq: 'FAQ', docs: 'ドキュメント', github: 'GitHub' },
+  nav: { features: '機能', agents: 'AI エージェント', faq: 'FAQ', docs: 'ドキュメント', github: 'GitHub', deploy: 'デプロイ' },
   hero: {
-    badge: 'オープンソース · MIT · Cloudflare で動作',
+    badge: 'オープンソース · Cloudflare で動作',
     title: 'あらゆる場所から、<span class="accent">スマホへ直接プッシュ。</span>',
     lede:
       'biubiubiu は Cloudflare Workers と D1 で動く、軽量なセルフホスト型 Web Push サーバーです。スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエストを 1 本送るだけでスマホに通知が届きます。サーバーの保守も、ネイティブアプリのインストールも不要です。',
@@ -59,14 +59,16 @@ export default {
     hooks_t: 'スキルとフック',
     hooks_d: 'Agent Skill がいつ通知すべきかをエージェントに教え、Claude Code のフックは停止や権限確認のたびに通知します。',
     cta: 'エージェントを設定する',
+    shot_alt: 'ブランチを選ぶ 2 つのボタンと、自由入力の返信欄がある Claude Code からの質問',
   },
   accounts: {
-    eyebrow: 'オプション',
+    eyebrow: 'アカウントモード',
     title: '家族やチームで 1 台のサーバーを共有。',
-    body: 'アカウントモードを有効にすると、各自がメールアドレスとパスワードでサインインし、次のものを利用できます。',
+    body: 'アカウントモードを有効にすると、各自が自分のアカウントでサインインし、次のものを利用できます。',
     items: ['招待制で参加者を管理', '自分専用のデバイスと受信箱', 'スクリプト用の個人送信トークン', 'プッシュまたはメールでのパスワードリセット'],
-    note: 'アカウントモードには Workers 有料プランが必要です。既定のマスターキーモードは無料プランで動作します。',
+    note: '任意の機能で、既定ではオフです。Workers 有料プランが必要です。オフのままなら、1 つのマスターキーで無料プランのまま動作します。',
     link: 'アカウントの仕組み',
+    panel: { title: 'メンバー', you: 'あなた', owner: 'オーナー', member: 'メンバー', invited: '招待中', devices: 'デバイス {n} 台', invite: '招待' },
   },
   shots: {
     eyebrow: 'アプリ',
@@ -84,6 +86,7 @@ export default {
       disk: { title: 'ディスク使用率 87%', body: 'web-02 の /var の空きが少なくなっています。' },
       agent: { title: 'Claude Code が完了', body: '受信箱をリファクタリングし、テストを更新しました。あなたの番です。' },
       merge: { title: 'PR #49 をマージしますか？', choices: ['マージ', '待つ'] },
+      ask: { title: '修正はどのブランチに入れますか？', body: 'このバグは main と release/2.4 の両方にあります。片方をすぐ修正して PR を作れます。', choices: ['main', 'release/2.4'] },
     },
   },
   deploy: {
@@ -111,8 +114,9 @@ export default {
   faq: {
     eyebrow: 'よくある質問',
     title: 'よくある質問。',
+    more: 'ほかにも気になることがあれば、<a href="{issues}">GitHub で質問</a>してください。',
     items: [
-      { q: 'biubiubiu とは何ですか？', a: 'biubiubiu は、Cloudflare Workers と D1 でセルフホストする、無料でオープンソース（MIT）の Web Push 通知サーバーです。スクリプト、cron ジョブ、CI パイプライン、AI エージェントから HTTP リクエストを 1 本送ると、標準の Web Push プロトコルでスマホ、タブレット、デスクトップに通知を届けます。' },
+      { q: 'biubiubiu とは何ですか？', a: 'biubiubiu は、Cloudflare Workers と D1 でセルフホストする、無料でオープンソースの Web Push 通知サーバーです。スクリプト、cron ジョブ、CI パイプライン、AI エージェントから HTTP リクエストを 1 本送ると、標準の Web Push プロトコルでスマホ、タブレット、デスクトップに通知を届けます。' },
       { q: '費用はかかりますか？', a: 'biubiubiu 自体は無料です。ご自身の Cloudflare アカウントで動作し、デフォルトのマスターキーモードは Workers の無料プランに収まります。オプションのアカウントモードだけは、パスワードのハッシュ化に無料プランを超える CPU 時間が必要なため Workers Paid が必要です。' },
       { q: 'アプリをインストールせずに iPhone で使えますか？', a: 'はい。iOS / iPadOS 16.4 以降では、Safari でサーバーを開いてホーム画面に追加し、通知を許可するだけです。Android とデスクトップでは、Chrome、Edge、Firefox、Safari がブラウザのままプッシュを受信できます。' },
       { q: 'Bark の代わりに使えますか？Android でも？', a: 'はい。biubiubiu は Bark の URL と JSON API のスタイルに従っているので、サーバーアドレスとデバイスキーを差し替えるだけで既存の Bark スクリプトや iOS ショートカットがそのまま動き、Android やデスクトップにも届くようになります。カスタムサウンドや重大な通知など、Web Push では実現できない Bark のオプションもあります。' },
@@ -121,7 +125,7 @@ export default {
       { q: '通知の内容は誰が読めますか？', a: 'あなただけです。メッセージはご自身の Cloudflare アカウントの D1 データベースに保存されます。エンドツーエンド暗号化を有効にすると、内容は送信前に暗号化されデバイス上で復号されるため、サーバーには暗号文しか見えません。' },
     ],
   },
-  closing: { title: 'リクエスト 1 本で、スマホに届く。', lede: '自分だけのプッシュサーバーを約 1 分でデプロイ。無料でオープンソース、そしてあなたのものです。' },
+  closing: { title: 'リクエスト 1 本で、スマホに届く。', lede: '自分だけのプッシュサーバーを約 1 分でデプロイ。無料でオープンソース、そしてあなたのものです。', notif: 'サーバーが動き始めました。これが最初のプッシュです。' },
   theme: { label: 'テーマ', system: 'システム', light: 'ライト', dark: 'ダーク' },
   footer: {
     license: 'MIT ライセンス',

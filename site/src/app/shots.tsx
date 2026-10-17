@@ -26,9 +26,10 @@ export interface Demo {
   ci: { title: string; body: string };
   agent: { title: string; body: string };
   merge: { title: string; choices: string[] };
+  ask: { title: string; body: string; choices: string[] };
 }
 
-export type Shot = "inbox" | "question" | "markdown";
+export type Shot = "inbox" | "question" | "markdown" | "reply";
 
 const MINUTE = 60_000;
 const noop = () => {};
@@ -75,6 +76,18 @@ function messages(demo: Demo, now: number) {
     created_at: now - 9 * MINUTE,
     read: 0,
   });
+  // An agent's open question: two buttons, and a typed reply allowed (ask_human with allow_text).
+  const ask = message({
+    id: "ask",
+    title: demo.ask.title,
+    body: demo.ask.body,
+    subtitle: "Claude Code",
+    group_name: "agents",
+    created_at: now - MINUTE,
+    read: 0,
+    choices: JSON.stringify(demo.ask.choices),
+    allow_text: 1,
+  });
   const list = [
     ci,
     message({ id: "backup", title: demo.backup.title, body: demo.backup.body, group_name: "backup", created_at: now - 47 * MINUTE, read: 0 }),
@@ -91,7 +104,7 @@ function messages(demo: Demo, now: number) {
       answered_by: "iPhone",
     }),
   ];
-  return { deploy, ci, list };
+  return { deploy, ci, ask, list };
 }
 
 function Screen({ locale, children }: { locale: Locale; children: ReactNode }) {
@@ -110,7 +123,7 @@ function Screen({ locale, children }: { locale: Locale; children: ReactNode }) {
 /** Renders each screen to static HTML for `locale`, as of `now`. */
 export function renderShots(locale: Locale, demo: Demo, now = Date.now()): Record<Shot, string> {
   const t = createTranslator(locale);
-  const { deploy, ci, list } = messages(demo, now);
+  const { deploy, ci, ask, list } = messages(demo, now);
   const unread = [deploy, ...list].filter((m) => !m.read).length;
   const sections = sectionInbox(list, [deploy], now);
   const groups = [...new Set([deploy, ...list].map((m) => m.group_name))].sort();
@@ -147,6 +160,18 @@ export function renderShots(locale: Locale, demo: Demo, now = Date.now()): Recor
         <DetailHeader />
         <MessageArticle message={{ ...ci, read: 1 }} decrypted={null} decryptError="" />
         <ActionToolbar actions={actions} onHeight={noop} />
+      </>
+    ),
+    reply: html(
+      <>
+        <DetailHeader onMore={noop} />
+        <div className="space-y-3">
+          <QuestionCard message={ask} decrypted={null} decryptError="" now={now} />
+          <div className="px-1">
+            <DetailsDisclosure message={ask} />
+          </div>
+        </div>
+        <AnswerBar message={ask} now={now} answering="" autoFocusReply={false} onAnswer={async () => false} onHeight={noop} />
       </>
     ),
   };

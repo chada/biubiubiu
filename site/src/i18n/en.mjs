@@ -6,9 +6,9 @@ export default {
     description:
       'Send push notifications from any script, cron job, CI pipeline or AI agent with one HTTP request. Self-hosted on Cloudflare Workers and D1, Bark-compatible, with an MCP server for AI agents.',
   },
-  nav: { features: 'Features', agents: 'AI agents', faq: 'FAQ', docs: 'Docs', github: 'GitHub' },
+  nav: { features: 'Features', agents: 'AI agents', faq: 'FAQ', docs: 'Docs', github: 'GitHub', deploy: 'Deploy' },
   hero: {
-    badge: 'Open source · MIT · runs on Cloudflare',
+    badge: 'Open source · runs on Cloudflare',
     title: 'Push notifications from anything, <span class="accent">straight to your phone.</span>',
     lede:
       'biubiubiu is a lightweight, self-hosted Web Push server on Cloudflare Workers and D1. One HTTP request from a script, a cron job, CI or an AI agent, and your phone buzzes. No servers to maintain, no native app to install.',
@@ -63,14 +63,16 @@ export default {
     hooks_t: 'Skill and hooks',
     hooks_d: 'An Agent Skill teaches the agent when to notify; Claude Code hooks ping you on every stop or permission prompt.',
     cta: 'Set up your agent',
+    shot_alt: 'A question from Claude Code with two branch buttons and a box for a typed reply',
   },
   accounts: {
-    eyebrow: 'Optional',
+    eyebrow: 'Accounts mode',
     title: 'Share one server with family or a team.',
-    body: 'Turn on accounts mode and each person signs in with email and a password, and gets:',
+    body: 'Turn on accounts mode and everyone gets their own sign-in, with:',
     items: ['Invites, so you decide who joins', 'Their own devices and inbox', 'Personal send tokens for their scripts', 'Password resets by push or email'],
-    note: 'Accounts mode needs Workers Paid. The default master-key mode runs on the free plan.',
+    note: 'Optional and off by default. It needs Workers Paid; without it, biubiubiu runs on the free plan with one master key.',
     link: 'How accounts work',
+    panel: { title: 'Members', you: 'You', owner: 'Owner', member: 'Member', invited: 'Invited', devices: '{n} devices', invite: 'Invite' },
   },
   shots: {
     eyebrow: 'The app',
@@ -88,6 +90,7 @@ export default {
       disk: { title: 'Disk 87% full', body: '/var on web-02 is filling up.' },
       agent: { title: 'Claude Code finished', body: 'Refactored the inbox and updated the tests. Your turn.' },
       merge: { title: 'Merge PR #49?', choices: ['Merge', 'Wait'] },
+      ask: { title: 'Which branch should the fix go on?', body: 'The bug is on both main and release/2.4. I can patch one now and open a PR.', choices: ['main', 'release/2.4'] },
     },
   },
   deploy: {
@@ -115,8 +118,9 @@ export default {
   faq: {
     eyebrow: 'FAQ',
     title: 'Questions, answered.',
+    more: 'Still curious? <a href="{issues}">Ask on GitHub</a>.',
     items: [
-      { q: 'What is biubiubiu?', a: 'biubiubiu is a free, open-source (MIT) Web Push notification server that you self-host on Cloudflare Workers and D1. A script, cron job, CI pipeline or AI agent sends it one HTTP request, and it pushes a notification to your phone, tablet or desktop through the standard Web Push protocol.' },
+      { q: 'What is biubiubiu?', a: 'biubiubiu is a free, open-source Web Push notification server that you self-host on Cloudflare Workers and D1. A script, cron job, CI pipeline or AI agent sends it one HTTP request, and it pushes a notification to your phone, tablet or desktop through the standard Web Push protocol.' },
       { q: 'How much does it cost?', a: "biubiubiu itself is free. It runs on your own Cloudflare account, and the default master-key mode fits Cloudflare's free Workers plan. Only the optional accounts mode needs Workers Paid, because password hashing uses more CPU time than the free plan allows." },
       { q: 'Does it work on iPhone without installing an app?', a: 'Yes. On iOS and iPadOS 16.4 or later, open your server in Safari, add it to the Home Screen and enable notifications. On Android and desktop, Chrome, Edge, Firefox and Safari receive push straight from the browser.' },
       { q: 'Can I use it as a Bark alternative, including on Android?', a: 'Yes. biubiubiu follows the URL and JSON API style of Bark, so existing Bark scripts and iOS Shortcuts keep working after you change the server address and device key, and the same messages now reach Android and desktop. A few Bark options, such as custom sounds and critical alerts, are not possible with Web Push.' },
@@ -125,7 +129,7 @@ export default {
       { q: 'Who can read my notifications?', a: 'Only you. Messages are stored in the D1 database in your own Cloudflare account. With end-to-end encryption turned on, payloads are encrypted before they are sent and decrypted on the device, so the server only ever sees ciphertext.' },
     ],
   },
-  closing: { title: 'Your phone, one request away.', lede: 'Deploy your own push server in about a minute. Free, open source, and yours.' },
+  closing: { title: 'Your phone, one request away.', lede: 'Deploy your own push server in about a minute. Free, open source, and yours.', notif: 'Your server is live. This is your first push.' },
   theme: { label: 'Theme', system: 'System', light: 'Light', dark: 'Dark' },
   footer: {
     tagline: 'biu~ biu~ biu~',
