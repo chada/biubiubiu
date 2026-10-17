@@ -86,7 +86,23 @@ about to notify you. It covers when a notification is worth sending, how to word
 it, using `id` to update one notification instead of stacking many, and a curl
 fallback for agents without MCP.
 
-Install it for Claude Code, for all projects or for one:
+Install it with the [`skills`](https://skills.sh) CLI, which detects your
+agents (Claude Code, Cursor, Codex and others) and puts the skill in each one's
+skills directory. Add `-g` to install it for all projects instead of the
+current one:
+
+```bash
+npx skills add chada/biubiubiu --skill biubiubiu-notify
+```
+
+```bash
+npx skills add chada/biubiubiu --skill biubiubiu-notify -g
+```
+
+`npx skills update` pulls in later versions of the skill.
+
+Or copy the folder from a clone of this repository. For Claude Code, for all
+projects or for one:
 
 ```bash
 cp -r skills/biubiubiu-notify ~/.claude/skills/

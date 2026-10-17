@@ -76,6 +76,18 @@ curl -X POST https://push.example.com/api/send \
 Replace `push.example.com` with your own domain. Every endpoint and parameter is
 covered in the [API reference](doc/api.md).
 
+## AI agents
+
+Give a coding agent the notify skill, so it pings you when it finishes, fails or
+needs you:
+
+```bash
+npx skills add chada/biubiubiu --skill biubiubiu-notify
+```
+
+Pair it with the MCP server at `/mcp` for the `send_notification` and `ask_human`
+tools. [AI agents](doc/agents.md) covers credentials, MCP setup and Claude Code hooks.
+
 ## Bark API compatibility
 
 biubiubiu follows the URL and JSON API style of [Bark](https://github.com/Finb/Bark),

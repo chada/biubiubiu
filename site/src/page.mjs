@@ -60,6 +60,7 @@ const SNIPPETS = {
     '  -H "Authorization: Bearer $TOKEN" \\',
     '  -d \'{"title":"Deploy?","choices":["Ship it","Hold"]}\'',
   ],
+  skill: ['npx skills add chada/biubiubiu --skill biubiubiu-notify'],
   mcp: [
     'claude mcp add --transport http biubiubiu \\',
     '  https://push.example.com/mcp \\',
@@ -281,6 +282,7 @@ export function renderPage({ t, lang, locales, origin, shots }) {
               <article class="card card-accent">${icon('hand', 'icon icon-tile')}<h3><code>${t.agents.ask_t}</code></h3><p>${t.agents.ask_d}</p></article>
               <article class="card">${icon('terminal', 'icon icon-tile')}<h3>${t.agents.hooks_t}</h3><p>${t.agents.hooks_d}</p></article>
               ${codeBlock('Claude Code', SNIPPETS.mcp, t)}
+              ${codeBlock('Agent Skill', SNIPPETS.skill, t)}
               <a class="more" href="${DOCS.agents}">${t.agents.cta}${icon('arrow')}</a>
             </div>
             <figure class="shot shot-lg">

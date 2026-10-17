@@ -116,7 +116,7 @@ export default {
       { q: '費用はかかりますか？', a: 'biubiubiu 自体は無料です。ご自身の Cloudflare アカウントで動作し、デフォルトのマスターキーモードは Workers の無料プランに収まります。オプションのアカウントモードだけは、パスワードのハッシュ化に無料プランを超える CPU 時間が必要なため Workers Paid が必要です。' },
       { q: 'アプリをインストールせずに iPhone で使えますか？', a: 'はい。iOS / iPadOS 16.4 以降では、Safari でサーバーを開いてホーム画面に追加し、通知を許可するだけです。Android とデスクトップでは、Chrome、Edge、Firefox、Safari がブラウザのままプッシュを受信できます。' },
       { q: 'Bark の代わりに使えますか？Android でも？', a: 'はい。biubiubiu は Bark の URL と JSON API のスタイルに従っているので、サーバーアドレスとデバイスキーを差し替えるだけで既存の Bark スクリプトや iOS ショートカットがそのまま動き、Android やデスクトップにも届くようになります。カスタムサウンドや重大な通知など、Web Push では実現できない Bark のオプションもあります。' },
-      { q: 'Claude Code などの AI エージェントからどう通知されますか？', a: '<code>/mcp</code> の MCP サーバーを任意の MCP クライアントに追加すると（Claude Code ならコマンド 1 つ）、エージェントは <code>send_notification</code> ツールと、回答ボタンや返信欄付きの質問を送り、答えた瞬間に結果を返す <code>ask_human</code> ツール（危険な回答はパスキーによる Face ID や Touch ID の確認を必須にできます）を使えるようになります。Agent Skill と Claude Code のフックも用意しています。' },
+      { q: 'Claude Code などの AI エージェントからどう通知されますか？', a: '<code>/mcp</code> の MCP サーバーを任意の MCP クライアントに追加すると（Claude Code ならコマンド 1 つ）、エージェントは <code>send_notification</code> ツールと、回答ボタンや返信欄付きの質問を送り、答えた瞬間に結果を返す <code>ask_human</code> ツール（危険な回答はパスキーによる Face ID や Touch ID の確認を必須にできます）を使えるようになります。Agent Skill（<code>npx skills add chada/biubiubiu</code> でインストール）と Claude Code のフックも用意しています。' },
       { q: 'ntfy、Gotify、Pushover との違いは？', a: 'Pushover は有料のホスティングサービスで、セルフホストの ntfy や Gotify は稼働させ続けるサーバーが必要です。biubiubiu はご自身の Cloudflare アカウント上でサーバーレスに動くため、パッチ適用や常時稼働の手間がありません。ネイティブアプリなしで標準の Web Push で届き、AI エージェント向けの MCP サーバーも内蔵しています。' },
       { q: '通知の内容は誰が読めますか？', a: 'あなただけです。メッセージはご自身の Cloudflare アカウントの D1 データベースに保存されます。エンドツーエンド暗号化を有効にすると、内容は送信前に暗号化されデバイス上で復号されるため、サーバーには暗号文しか見えません。' },
     ],

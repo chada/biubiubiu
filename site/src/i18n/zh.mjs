@@ -116,7 +116,7 @@ export default {
       { q: '需要花钱吗？', a: 'biubiubiu 本身免费。它运行在你自己的 Cloudflare 账号上，默认的主密钥模式在 Workers 免费套餐内即可运行。只有可选的账号模式需要 Workers Paid，因为密码哈希所需的 CPU 时间超出了免费套餐的限制。' },
       { q: '不装 App 也能在 iPhone 上用吗？', a: '可以。在 iOS 和 iPadOS 16.4 及以上版本，用 Safari 打开你的服务器，添加到主屏幕并允许通知即可。在 Android 和电脑上，Chrome、Edge、Firefox 和 Safari 可直接在浏览器中接收推送。' },
       { q: '能替代 Bark 吗？Android 上也行吗？', a: '可以。biubiubiu 沿用 Bark 的 URL 和 JSON API 风格，只需换成你的服务器地址和设备密钥，现有的 Bark 脚本和 iOS 快捷指令就能继续使用，而且同样的消息还能送达 Android 和电脑。少数 Bark 选项（如自定义铃声和重要警报）无法通过 Web Push 实现。' },
-      { q: 'Claude Code 等 AI 智能体如何通知我？', a: '把 <code>/mcp</code> 上的 MCP 服务器添加到任意 MCP 客户端（Claude Code 只需一条命令），智能体就能使用 <code>send_notification</code> 工具，以及 <code>ask_human</code> 工具：推送一个带回答按钮或回复框的问题，你一作答就立刻把答案返回给智能体；高风险选项可要求通行密钥（Face ID 或 Touch ID）确认。另附 Agent Skill 和 Claude Code 钩子。' },
+      { q: 'Claude Code 等 AI 智能体如何通知我？', a: '把 <code>/mcp</code> 上的 MCP 服务器添加到任意 MCP 客户端（Claude Code 只需一条命令），智能体就能使用 <code>send_notification</code> 工具，以及 <code>ask_human</code> 工具：推送一个带回答按钮或回复框的问题，你一作答就立刻把答案返回给智能体；高风险选项可要求通行密钥（Face ID 或 Touch ID）确认。另附 Agent Skill（用 <code>npx skills add chada/biubiubiu</code> 安装）和 Claude Code 钩子。' },
       { q: '和 ntfy、Gotify、Pushover 有什么不同？', a: 'Pushover 是付费的托管服务，自托管的 ntfy 或 Gotify 需要一台持续运行的服务器。biubiubiu 以无服务器方式运行在你自己的 Cloudflare 账号上，无需打补丁或保持在线；它通过标准 Web Push 送达，不需要原生 App，并内置面向 AI 智能体的 MCP 服务器。' },
       { q: '谁能看到我的通知？', a: '只有你。消息保存在你自己 Cloudflare 账号的 D1 数据库中。开启端到端加密后，内容在发送前加密、在设备上解密，服务器只能看到密文。' },
     ],
