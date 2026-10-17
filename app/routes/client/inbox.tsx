@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
-import { ClientCorner } from "@/components/client-corner";
+import { ErrorScreen, Onboarding, PendingScreen } from "@/components/client-screens";
 import type { DeleteRequest } from "@/components/message-detail";
 import { choicesOf, needsPasskey, notificationTag } from "@/components/message-view";
 import { SwipeRow } from "@/components/swipe-row";
@@ -43,116 +43,15 @@ export function meta({ matches }: Route.MetaArgs) {
 const PAGE_SIZE = 50;
 
 export default function Inbox() {
-  const { status, error, refreshDevice } = useClient();
-  const { t } = useI18n();
+  const { status } = useClient();
 
   // The layout shows the launch screen while loading.
   if (status === "loading") return null;
   if (status === "unsubscribed") return <Onboarding />;
   if (status === "locked") return <AccountPrompt />;
-  if (status === "pending") {
-    return (
-      <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
-        <div className="space-y-3 text-center">
-          <ClientCorner />
-          <BellIcon className="mx-auto size-10 text-muted-foreground" />
-          <h1 className="text-xl font-semibold">{t("home.pendingTitle")}</h1>
-          <p className="text-sm text-muted-foreground">{t("home.pendingHint")}</p>
-        </div>
-        <Button size="lg" variant="outline" className="h-12 w-full text-base" onClick={() => refreshDevice()}>
-          {t("home.checkAgain")}
-        </Button>
-      </div>
-    );
-  }
-  if (status === "error") {
-    return (
-      <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
-        <div>
-          <ClientCorner />
-          <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            {error}
-          </div>
-        </div>
-        <Button size="lg" className="h-12 w-full text-base" onClick={() => refreshDevice()}>
-          {t("common.retry")}
-        </Button>
-      </div>
-    );
-  }
+  if (status === "pending") return <PendingScreen />;
+  if (status === "error") return <ErrorScreen />;
   return <MessageList />;
-}
-
-
-function Onboarding() {
-  const { subscribe } = useClient();
-  const [env, setEnv] = useState<{ supported: boolean; iosHint: boolean; denied: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const { t } = useI18n();
-
-  useEffect(() => {
-    setEnv({
-      supported: isPushSupported(),
-      // Only iOS needs the app on the Home Screen before it can subscribe.
-      iosHint: isIos() && !isStandalone(),
-      denied: getPermissionState() === "denied",
-    });
-  }, []);
-
-  const enable = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await subscribe();
-    } catch (err) {
-      setError(t.error(err, "home.subscribeFailed"));
-      if (getPermissionState() === "denied") setEnv((prev) => prev && { ...prev, denied: true });
-    }
-    setBusy(false);
-  }, [subscribe, t]);
-
-  if (!env) return null;
-
-  return (
-    <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
-      <div className="space-y-3 text-center">
-        <ClientCorner />
-        <BrandGlyph className="mx-auto h-12 w-auto" />
-        <h1 className="text-2xl font-bold">biubiubiu</h1>
-        <p className="text-sm text-muted-foreground">{t("home.tagline")}</p>
-      </div>
-
-      <div className="space-y-3">
-        {env.iosHint && (
-          <div className="flex gap-3 rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-3 text-sm text-yellow-700 dark:text-yellow-400">
-            <ShareIcon className="mt-0.5 size-5 shrink-0" />
-            <div>
-              <p className="font-medium">{t("home.iosTitle")}</p>
-              <p>{t("home.iosHint")}</p>
-            </div>
-          </div>
-        )}
-        {!env.supported && !env.iosHint && (
-          <p className="text-center text-sm text-muted-foreground">{t("home.unsupported")}</p>
-        )}
-        {env.denied && <p className="text-center text-sm text-muted-foreground">{t("home.permissionHint")}</p>}
-        {error && (
-          <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-        <Button
-          size="lg"
-          className="h-14 w-full text-base"
-          disabled={busy || !env.supported || env.denied}
-          onClick={enable}
-        >
-          {busy ? t("home.subscribing") : env.denied ? t("home.permissionDenied") : t("home.enable")}
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 function MessageList() {

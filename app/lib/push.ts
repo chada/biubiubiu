@@ -146,6 +146,10 @@ export function isIos(): boolean {
   return /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === "MacIntel" && (nav.maxTouchPoints ?? 0) > 1);
 }
 
+export function isAndroid(): boolean {
+  return /Android/i.test(navigator.userAgent);
+}
+
 export function isStandalone(): boolean {
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
