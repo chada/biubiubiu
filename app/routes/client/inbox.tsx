@@ -31,6 +31,7 @@ import { closeNotification, getPermissionState, isIos, isPushSupported, isStanda
 import { questionStatus } from "@/lib/questions";
 import type { ApiMessage, ApiMessageList } from "@/lib/types";
 import { PULL_THRESHOLD, usePullToRefresh } from "@/lib/use-pull-refresh";
+import { useCopy, useSendTest } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 import type { Route } from "./+types/inbox";
 
@@ -525,40 +526,23 @@ function SkeletonRows() {
 
 /** First run: an empty inbox offers a one-tap test push to this device. */
 function EmptyInbox({ deviceKey }: { deviceKey: string }) {
-  const [sending, setSending] = useState(false);
-  const { toast } = useToast();
+  const { send, sending } = useSendTest(deviceKey);
+  const copy = useCopy();
   const { t } = useI18n();
-
-  const sendTest = useCallback(async () => {
-    setSending(true);
-    try {
-      const res = await fetch(
-        `/${encodeURIComponent(deviceKey)}/${encodeURIComponent(t("inbox.testTitle"))}/${encodeURIComponent(t("inbox.testBody"))}`
-      );
-      // Bark-style reply: HTTP 200 even when the push service refused the delivery.
-      const body = (await res.json().catch(() => null)) as { data?: { sent?: number } } | null;
-      if (res.ok && body?.data?.sent) toast(t("inbox.testSent"), { tone: "success" });
-      else toast(t("inbox.testFailed"), { tone: "error" });
-    } catch (err) {
-      toast(t.error(err, "common.actionFailed"), { tone: "error" });
-    }
-    setSending(false);
-  }, [deviceKey, toast, t]);
-
-  const copyCurl = useCallback(async () => {
-    await navigator.clipboard.writeText(`curl ${window.location.origin}/${deviceKey}/Hello`);
-    toast(t("common.copied"), { tone: "success" });
-  }, [deviceKey, toast, t]);
 
   return (
     <div className="flex flex-col items-center px-4 pt-20 pb-8 text-center">
       <BrandGlyph className="h-12 w-auto" />
       <h2 className="mt-5 text-lg font-semibold">{t("inbox.emptyTitle")}</h2>
       <p className="mt-1.5 max-w-xs text-sm text-muted-foreground">{t("inbox.emptyBody")}</p>
-      <Button className="mt-6 h-12 w-full max-w-xs rounded-xl text-base" disabled={sending} onClick={sendTest}>
+      <Button className="mt-6 h-12 w-full max-w-xs rounded-xl text-base" disabled={sending} onClick={send}>
         {t("inbox.sendTest")}
       </Button>
-      <Button variant="ghost" className="mt-2 h-11 text-primary" onClick={copyCurl}>
+      <Button
+        variant="ghost"
+        className="mt-2 h-11 text-primary"
+        onClick={() => copy(`curl ${window.location.origin}/${deviceKey}/Hello`)}
+      >
         <TerminalIcon className="size-4" />
         {t("inbox.copyCurl")}
       </Button>

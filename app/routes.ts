@@ -5,6 +5,10 @@ export default [
   layout("routes/client/layout.tsx", [
     index("routes/client/inbox.tsx"),
     route("me", "routes/client/me.tsx"),
+    route("me/account", "routes/client/me-account.tsx"),
+    route("me/muted", "routes/client/me-muted.tsx"),
+    route("me/encryption", "routes/client/me-encryption.tsx"),
+    route("me/passkeys", "routes/client/me-passkeys.tsx"),
     // The service worker opens this path when a notification is tapped.
     route("messages/:id", "routes/client/message.tsx"),
   ]),

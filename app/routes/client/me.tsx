@@ -1,319 +1,192 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
-import { ChevronLeftIcon, PlusIcon, XIcon } from "lucide-react";
-import { AccountCard } from "@/components/account-card";
+import { CopyIcon } from "lucide-react";
 import { LanguageSwitcher } from "@/components/language-switcher";
-import { PasskeysCard } from "@/components/passkeys-card";
+import { SettingsGroup, SettingsPage, SettingsRow } from "@/components/settings-list";
 import { ThemeSwitcher } from "@/components/theme-switcher";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { apiMe, signOutClient } from "@/lib/api";
 import { useClient } from "@/lib/client";
-import { clearEncryptionKey, getEncryptionKey, setEncryptionKey } from "@/lib/crypto";
+import { getEncryptionKey } from "@/lib/crypto";
+import { useCopy, useSendTest } from "@/lib/feedback";
 import { metaTranslator, useI18n } from "@/lib/i18n";
-import type { ApiMe } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type { ApiMe, ApiMeAccount } from "@/lib/types";
 import type { Route } from "./+types/me";
 
 export function meta({ matches }: Route.MetaArgs) {
   return [{ title: `${metaTranslator(matches)("nav.me")} - biubiubiu` }];
 }
 
+/** Selects shown as a row's value: no border, right-aligned, muted. */
+const ROW_SELECT =
+  "h-9 w-auto max-w-[60%] justify-end gap-1 border-0 bg-transparent px-0 text-[15px] text-muted-foreground shadow-none hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent focus-visible:ring-0";
+
 export default function Me() {
   const { device, refreshDevice } = useClient();
+  const [encryption, setEncryption] = useState<boolean | null>(null);
   const { toast } = useToast();
   const { t } = useI18n();
+  const account = device?.account;
 
-  const report = useCallback(
-    (message: string, failed = false) => toast(message, { tone: failed ? "error" : "success" }),
-    [toast]
-  );
+  useEffect(() => {
+    getEncryptionKey().then((key) => setEncryption(Boolean(key)));
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await signOutClient();
+      await refreshDevice();
+    } catch (err) {
+      toast(t.error(err, "common.actionFailed"), { tone: "error" });
+    }
+  }, [refreshDevice, toast, t]);
 
   return (
-    <div className="space-y-4">
-      <Link to="/" className={cn(buttonVariants({ variant: "ghost" }), "-ml-2 h-11")}>
-        <ChevronLeftIcon className="size-5" />
-        {t("nav.inbox")}
-      </Link>
-      <h1 className="text-2xl font-bold">{t("nav.me")}</h1>
-
-      {device?.account && <AccountCard account={device.account} report={report} />}
-      {device?.account?.signedIn && (
-        <PasskeysCard
-          scope="account"
-          touch
-          // Enrolling needs a fresh sign-in: sign out, and the app asks to sign in again.
-          onSignInAgain={() => signOutClient().finally(refreshDevice)}
-        />
+    <SettingsPage title={t("nav.me")} back={{ to: "/", label: t("nav.inbox") }}>
+      {account && (
+        <SettingsGroup footer={account.signedIn ? undefined : t("me.account.signedOut")}>
+          <AccountRow account={account} />
+        </SettingsGroup>
       )}
 
       {device ? (
         <>
-          <DeviceCard device={device} report={report} />
-          <MutedGroupsCard device={device} report={report} />
+          <SettingsGroup header={t("me.device")} footer={t("me.groupsHint")}>
+            <NameRow device={device} />
+            <SettingsRow
+              label={t("groups.label")}
+              value={device.groups.length ? device.groups.join(", ") : t("groups.none")}
+            />
+          </SettingsGroup>
+
+          <SettingsGroup header={t("settings.notifications")} footer={t("me.mutedHint")}>
+            <SettingsRow
+              label={t("me.muted")}
+              value={device.mutedGroups.length ? device.mutedGroups.join(", ") : t("common.none")}
+              to="/me/muted"
+            />
+          </SettingsGroup>
         </>
       ) : (
-        <Card>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">{t("me.notSubscribed")}</p>
-          </CardContent>
-        </Card>
+        <SettingsGroup>
+          <SettingsRow label={<span className="text-muted-foreground">{t("me.notSubscribed")}</span>} />
+        </SettingsGroup>
       )}
 
-      <EncryptionCard report={report} />
+      <SettingsGroup header={t("settings.security")}>
+        {account?.signedIn && <SettingsRow label={t("passkeys.title")} to="/me/passkeys" />}
+        <SettingsRow
+          label={t("settings.enc.short")}
+          value={encryption === null ? "" : encryption ? t("common.on") : t("common.off")}
+          to="/me/encryption"
+        />
+      </SettingsGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t("settings.language.title")}</CardTitle>
-          <CardDescription>{t("settings.language.description")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LanguageSwitcher className="data-[size=default]:h-11" />
-        </CardContent>
-      </Card>
+      <SettingsGroup header={t("settings.appearance")}>
+        <SettingsRow label={t("settings.theme.title")}>
+          <ThemeSwitcher className={ROW_SELECT} />
+        </SettingsRow>
+        <SettingsRow label={t("settings.language.title")}>
+          <LanguageSwitcher className={ROW_SELECT} />
+        </SettingsRow>
+      </SettingsGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t("settings.theme.title")}</CardTitle>
-          <CardDescription>{t("settings.theme.description")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ThemeSwitcher className="data-[size=default]:h-11" />
-        </CardContent>
-      </Card>
-    </div>
+      {device && <DeveloperGroup device={device} />}
+
+      {account?.signedIn && (
+        <SettingsGroup footer={t("signin.stillReceiving")}>
+          <SettingsRow label={t("me.account.signOut")} tone="destructive" onClick={signOut} className="justify-center" />
+        </SettingsGroup>
+      )}
+    </SettingsPage>
   );
 }
 
-type Report = (message: string, failed?: boolean) => void;
+function AccountRow({ account }: { account: ApiMeAccount }) {
+  const { t } = useI18n();
+  if (!account.signedIn) return <SettingsRow label={t("me.account.title")} value={t("me.account.notSignedIn")} />;
+  const name = account.name || account.email || "";
+  return (
+    <SettingsRow
+      to="/me/account"
+      className="py-3"
+      label={
+        <span className="flex items-center gap-3">
+          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-lg font-semibold text-primary-foreground">
+            {Array.from(name)[0]?.toUpperCase() ?? "?"}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-[17px] font-semibold">{name}</span>
+            {account.name && account.email && (
+              <span className="block truncate text-[13px] text-muted-foreground">{account.email}</span>
+            )}
+          </span>
+        </span>
+      }
+    />
+  );
+}
 
-function DeviceCard({ device, report }: { device: ApiMe; report: Report }) {
+/** The device name, edited in place and saved when the field loses focus. */
+function NameRow({ device }: { device: ApiMe }) {
   const { setDevice } = useClient();
   const [name, setName] = useState(device.name);
-  const [copied, setCopied] = useState("");
-  const [origin, setOrigin] = useState("");
+  const { toast } = useToast();
   const { t } = useI18n();
 
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
+  useEffect(() => setName(device.name), [device.name]);
 
-  const saveName = useCallback(async () => {
+  const save = useCallback(async () => {
+    if (name === device.name) return;
     try {
       const data = await apiMe<{ device: ApiMe }>("", { method: "PATCH", body: JSON.stringify({ name }) });
       setDevice(data.device);
-      report(t("me.saved"));
+      toast(t("me.saved"), { tone: "success" });
     } catch (err) {
-      report(t.error(err, "common.saveFailed"), true);
+      setName(device.name);
+      toast(t.error(err, "common.saveFailed"), { tone: "error" });
     }
-  }, [name, setDevice, report, t]);
-
-  const copy = useCallback(async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(text);
-    setTimeout(() => setCopied(""), 1500);
-  }, []);
-
-  const curl = `curl ${origin}/${device.deviceKey}/Title/Body`;
+  }, [name, device.name, setDevice, toast, t]);
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base">{t("me.device")}</CardTitle>
-          {device.pending && <Badge variant="secondary">{t("home.pendingTitle")}</Badge>}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <label className="block space-y-1.5">
-          <span className="text-sm text-muted-foreground">{t("devices.name")}</span>
-          <div className="flex gap-2">
-            <Input
-              className="h-11"
-              value={name}
-              maxLength={100}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t("devices.namePlaceholder")}
-            />
-            <Button className="h-11 px-4" onClick={saveName} disabled={name === device.name}>
-              {t("common.save")}
-            </Button>
-          </div>
-        </label>
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm text-muted-foreground">{t("groups.label")}</span>
-          <span className="flex flex-wrap justify-end gap-1">
-            {(device.groups ?? [device.group]).filter(Boolean).map((g) => (
-              <Badge key={g} variant="outline">
-                {g}
-              </Badge>
-            ))}
-            {(device.groups ?? [device.group]).filter(Boolean).length === 0 && (
-              <span className="text-sm text-muted-foreground">{t("groups.none")}</span>
-            )}
-          </span>
-        </div>
-
-        <div className="space-y-1.5">
-          <span className="text-sm text-muted-foreground">{t("me.deviceKey")}</span>
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-muted p-2 font-mono text-xs">{device.deviceKey}</code>
-            <Button variant="outline" className="h-11 px-4" onClick={() => copy(device.deviceKey)}>
-              {copied === device.deviceKey ? t("common.copied") : t("common.copy")}
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <span className="text-sm text-muted-foreground">{t("me.curl")}</span>
-          <code className="block rounded bg-muted p-2 font-mono text-xs break-all">{curl}</code>
-          <Button variant="outline" className="h-11 w-full" onClick={() => copy(curl)}>
-            {copied === curl ? t("common.copied") : t("common.copy")}
-          </Button>
-          <p className="text-xs text-muted-foreground">{t("me.curlHint")}</p>
-        </div>
-      </CardContent>
-    </Card>
+    <SettingsRow label={t("devices.name")}>
+      <input
+        value={name}
+        maxLength={100}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        placeholder={t("devices.namePlaceholder")}
+        aria-label={t("devices.name")}
+        className="h-9 w-full min-w-0 bg-transparent text-right text-[15px] text-foreground outline-none placeholder:text-muted-foreground focus:text-primary"
+      />
+    </SettingsRow>
   );
 }
 
-function MutedGroupsCard({ device, report }: { device: ApiMe; report: Report }) {
-  const { setDevice } = useClient();
-  const [input, setInput] = useState("");
+function DeveloperGroup({ device }: { device: ApiMe }) {
+  const { send, sending } = useSendTest(device.deviceKey);
+  const copy = useCopy();
   const { t } = useI18n();
-
-  const save = useCallback(
-    async (mutedGroups: string[]) => {
-      try {
-        const data = await apiMe<{ device: ApiMe }>("", {
-          method: "PATCH",
-          body: JSON.stringify({ mutedGroups }),
-        });
-        setDevice(data.device);
-        report(t("me.saved"));
-      } catch (err) {
-        report(t.error(err, "common.saveFailed"), true);
-      }
-    },
-    [setDevice, report, t]
-  );
-
-  const add = useCallback(() => {
-    const group = input.trim();
-    if (!group) return;
-    setInput("");
-    if (!device.mutedGroups.includes(group)) save([...device.mutedGroups, group]);
-  }, [input, device.mutedGroups, save]);
+  const key = device.deviceKey;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{t("me.muted")}</CardTitle>
-        <CardDescription>{t("me.mutedHint")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {device.mutedGroups.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("me.mutedNone")}</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {device.mutedGroups.map((group) => (
-              <Button
-                key={group}
-                variant="secondary"
-                className="h-11 rounded-full pr-3 pl-4"
-                aria-label={t("me.unmute", { group })}
-                onClick={() => save(device.mutedGroups.filter((g) => g !== group))}
-              >
-                {group}
-                <XIcon className="size-4" />
-              </Button>
-            ))}
-          </div>
-        )}
-        <div className="flex gap-2">
-          <Input
-            className="h-11"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") add();
-            }}
-            placeholder={t("me.mutedPlaceholder")}
-            aria-label={t("me.mutedPlaceholder")}
-          />
-          <Button variant="outline" className="h-11 px-4" onClick={add} disabled={!input.trim()}>
-            <PlusIcon className="size-4" />
-            {t("me.mute")}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function EncryptionCard({ report }: { report: Report }) {
-  const [encryptionKey, setEncryptionKeyState] = useState("");
-  const [input, setInput] = useState("");
-  const { t } = useI18n();
-
-  useEffect(() => {
-    getEncryptionKey().then(setEncryptionKeyState);
-  }, []);
-
-  const save = useCallback(async () => {
-    const key = input.trim();
-    if (key.length !== 16 && key.length !== 32) {
-      report(t("settings.enc.invalid"), true);
-      return;
-    }
-    await setEncryptionKey(key);
-    setEncryptionKeyState(key);
-    setInput("");
-    report(t("settings.enc.saved"));
-  }, [input, report, t]);
-
-  const clear = useCallback(async () => {
-    if (!confirm(t("settings.enc.confirmClear"))) return;
-    await clearEncryptionKey();
-    setEncryptionKeyState("");
-    report(t("settings.enc.cleared"));
-  }, [report, t]);
-
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base">{t("settings.enc.title")}</CardTitle>
-          <Badge variant={encryptionKey ? "default" : "secondary"}>
-            {encryptionKey ? t("common.configured") : t("common.notConfigured")}
-          </Badge>
-        </div>
-        <CardDescription>{t("settings.enc.description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex gap-2">
-          <Input
-            className="h-11"
-            type="password"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={t("settings.enc.placeholder")}
-          />
-          <Button className="h-11 px-4" onClick={save} disabled={!input.trim()}>
-            {t("common.save")}
-          </Button>
-        </div>
-        {encryptionKey && (
-          <Button variant="outline" className="h-11 w-full" onClick={clear}>
-            {t("common.clear")}
-          </Button>
-        )}
-        <p className="text-xs text-muted-foreground">{t("settings.enc.hint")}</p>
-      </CardContent>
-    </Card>
+    <SettingsGroup header={t("settings.developer")} footer={t("me.curlHint")}>
+      <SettingsRow label={t("me.deviceKey")} onClick={() => copy(key)}>
+        <code className="truncate font-mono text-[13px]">
+          {key.length > 10 ? `${key.slice(0, 4)}…${key.slice(-4)}` : key}
+        </code>
+        <CopyIcon className="size-4 shrink-0 text-primary" aria-label={t("common.copy")} />
+      </SettingsRow>
+      <SettingsRow label={t("me.curlExample")} onClick={() => copy(`curl ${window.location.origin}/${key}/Title/Body`)}>
+        <CopyIcon className="size-4 shrink-0 text-primary" aria-label={t("common.copy")} />
+      </SettingsRow>
+      <SettingsRow
+        label={sending ? t("common.loading") : t("inbox.sendTest")}
+        tone="accent"
+        onClick={sending ? undefined : send}
+      />
+    </SettingsGroup>
   );
 }
