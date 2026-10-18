@@ -84,17 +84,17 @@ function featureArt(key, t) {
   const art = {
     devices: `<div class="art-devices">
       <div class="art-dev art-laptop"><i></i>${notif(demo.backup.title)}</div>
-      <div class="art-dev art-tablet"><i></i></div>
-      <div class="art-dev art-phone"><i></i></div>
+      <div class="art-dev art-tablet"><i><s></s></i></div>
+      <div class="art-dev art-phone"><i><s></s></i></div>
     </div>`,
     key: `<div class="art-list">
       ${[['iPhone', 'dk_7Fq2…'], ['Pixel 8', 'dk_Lm9x…'], ['MacBook', 'dk_Qa41…']]
-        .map(([d, k], i) => `<div class="art-row"><span>${d}</span><code>${k}</code>${i === 2 ? '<em class="art-off">revoked</em>' : '<em>active</em>'}</div>`)
+        .map(([d, k], i) => `<div class="art-row"><span>${d}</span><code>${k}</code>${i === 2 ? '<em class="art-revoke"><span>active</span><span class="art-off">revoked</span></em>' : '<em>active</em>'}</div>`)
         .join('')}
     </div>`,
     target: `<div class="art-target">
       <span class="art-node">${icon('arrow')}</span>
-      <svg class="art-wires" viewBox="0 0 200 120" preserveAspectRatio="none"><path d="M0 60 C 100 60, 100 21, 200 21"/><path d="M0 60 H 200"/><path d="M0 60 C 100 60, 100 99, 200 99"/></svg>
+      <svg class="art-wires" viewBox="0 0 200 120" preserveAspectRatio="none"><path d="M0 60 C 100 60, 100 21, 200 21"/><path d="M0 60 H 200"/><path d="M0 60 C 100 60, 100 99, 200 99"/><path class="art-route" pathLength="1" d="M0 60 C 100 60, 100 21, 200 21"/></svg>
       <div class="art-chips"><span>all</span><span class="art-on">group: ops</span><span>iPhone</span></div>
     </div>`,
     inbox: `<div class="art-list art-inbox">
@@ -109,7 +109,7 @@ function featureArt(key, t) {
     </div>`,
     clock: `<div class="art-schedule">
       <code class="art-tag">"scheduledAt": "09:00"</code>
-      <div class="art-timeline"><span></span><span></span><span class="art-on"></span><span></span></div>
+      <div class="art-timeline"><b></b><span></span><span></span><span class="art-on"></span><span></span></div>
       <div class="art-times"><span>06:00</span><span>07:00</span><span>09:00</span><span>10:00</span></div>
     </div>`,
     lock: `<div class="art-crypt">

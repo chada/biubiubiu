@@ -792,7 +792,8 @@ p {
   height: 14px;
   display: block;
 }
-.art-row em.art-off {
+.art-row em.art-off,
+.art-revoke .art-off {
   color: var(--ink-tertiary);
   text-decoration: line-through;
 }
@@ -1008,6 +1009,251 @@ p {
 .art-log .art-row > span {
   flex: 1;
   color: var(--ink);
+}
+
+/* Small screens on the tablet and phone: the notification as a bar. */
+.art-dev s {
+  display: block;
+  height: 10px;
+  margin: 5px 4px 0;
+  border-radius: 3px;
+  background: var(--surface-000);
+  border: 1px solid var(--hairline);
+}
+.art-phone s {
+  height: 7px;
+  margin: 6px 3px 0;
+  border-radius: 2px;
+}
+/* The key's state: "active" and "revoked" stacked, revoked showing. */
+.art-revoke {
+  display: grid;
+  justify-items: end;
+}
+.art-revoke span {
+  grid-area: 1 / 1;
+}
+.art-revoke span:first-child {
+  opacity: 0;
+}
+/* The chosen route, drawn solid over its dashed wire. */
+.art-wires .art-route {
+  stroke: var(--accent);
+  stroke-dasharray: none;
+}
+/* Time passed on the timeline, up to the scheduled dot (the third of four). */
+.art-timeline b {
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: calc((100% - 10px) * 2 / 3);
+  border-top: 1px solid var(--accent);
+}
+
+/* Motion: each mock plays its feature once, when site.js marks it .in. Until then the
+   animations sit paused on their first frame; without motion they show the end state. */
+@media (prefers-reduced-motion: no-preference) {
+  .motion .bento-art:not(.in) * {
+    animation-play-state: paused !important;
+  }
+  .bento-art {
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* Every platform: one push lands on the laptop, the tablet and the phone. */
+  .art-laptop .art-notif {
+    animation: art-land 0.6s var(--ease) 0.2s both;
+  }
+  .art-dev s {
+    animation: art-drop 0.4s var(--ease) 0.55s both;
+  }
+  .art-phone s {
+    animation-delay: 0.7s;
+  }
+
+  /* Per-device keys: the MacBook's key is revoked. */
+  .art-revoke span {
+    animation: art-out 0.3s ease 1s both;
+  }
+  .art-revoke span:last-child {
+    animation-name: art-in;
+  }
+  .art-list .art-row:has(.art-revoke) code {
+    animation: art-dim 0.3s ease 1s both;
+  }
+
+  /* Flexible targeting: the route to the group draws in, then the group lights up. */
+  .art-wires .art-route {
+    stroke-dasharray: 1;
+    animation: art-draw 0.7s var(--ease) 0.3s both;
+  }
+  .art-chips .art-on {
+    animation: art-select 0.3s ease 0.95s both;
+  }
+
+  /* Message center: a new message pushes in at the top, unread. */
+  .art-inbox .art-row:first-child {
+    animation: art-push 0.5s var(--ease) 0.4s both;
+  }
+  .art-inbox .art-row:first-child .art-dot {
+    animation: art-pop 0.35s var(--ease) 0.8s both;
+  }
+
+  /* In-place updates: the same notification's progress bar steps forward. */
+  .art-bar i {
+    animation: art-progress 2.4s ease-in-out 0.3s both;
+  }
+
+  /* Scheduled delivery: time runs along the line and the push fires at 09:00. */
+  .art-timeline b {
+    transform-origin: left;
+    animation: art-grow 1.4s linear 0.3s both;
+  }
+  .art-timeline .art-on {
+    animation: art-fire 0.6s var(--ease) 1.7s both;
+  }
+
+  /* End-to-end encryption: ciphertext goes in, the lock opens it, the message comes out. */
+  .art-crypt > * {
+    animation: art-in-down 0.45s var(--ease) both;
+  }
+  .art-crypt > :nth-child(2) {
+    animation-delay: 0.45s;
+  }
+  .art-crypt > :nth-child(3) {
+    animation-delay: 0.9s;
+  }
+
+  /* Reliable delivery: the log writes itself, a line at a time. */
+  .art-log .art-row {
+    animation: art-in-down 0.35s var(--ease) both;
+  }
+  .art-log .art-row:nth-child(2) {
+    animation-delay: 0.5s;
+  }
+  .art-log .art-row:nth-child(3) {
+    animation-delay: 1.1s;
+  }
+  .art-log .art-row:nth-child(4) {
+    animation-delay: 1.6s;
+  }
+  .art-log em .icon path {
+    stroke-dasharray: 24;
+    animation: art-tick 0.35s var(--ease) both;
+  }
+  .art-log .art-row:nth-child(1) em .icon path {
+    animation-delay: 0.25s;
+  }
+  .art-log .art-row:nth-child(3) em .icon path {
+    animation-delay: 1.35s;
+  }
+
+  /* Accounts: the invite goes out. */
+  .art-pending {
+    animation: art-in-down 0.45s var(--ease) 0.6s both;
+  }
+}
+@keyframes art-land {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.96);
+  }
+}
+@keyframes art-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes art-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes art-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes art-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes art-dim {
+  from {
+    color: var(--ink-secondary);
+  }
+}
+@keyframes art-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes art-select {
+  from {
+    color: var(--ink-secondary);
+    border-color: var(--hairline);
+  }
+}
+@keyframes art-push {
+  from {
+    opacity: 0;
+    max-height: 0;
+    padding-block: 0;
+  }
+  to {
+    max-height: 40px;
+  }
+}
+@keyframes art-pop {
+  from {
+    transform: scale(0);
+  }
+}
+@keyframes art-progress {
+  0%,
+  15% {
+    width: 12%;
+  }
+  30%,
+  55% {
+    width: 41%;
+  }
+  70%,
+  100% {
+    width: 72%;
+  }
+}
+@keyframes art-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes art-fire {
+  from {
+    background: var(--surface-000);
+    border-color: var(--hairline-strong);
+    box-shadow: 0 0 0 0 var(--accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 8px var(--accent-soft);
+  }
+}
+@keyframes art-tick {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 /* Accounts: copy beside a member list on the same grid canvas as the feature cards. */

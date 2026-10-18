@@ -65,3 +65,16 @@ document.addEventListener('click', (event) => {
   for (const menu of document.querySelectorAll('details.dropdown[open]'))
     if (!menu.contains(event.target)) menu.removeAttribute('open');
 });
+
+// Each feature mock plays what its feature does, once, when it is mostly in view.
+const playOnView = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add('in');
+      playOnView.unobserve(entry.target);
+    }
+  },
+  { threshold: 0.6 }
+);
+for (const art of document.querySelectorAll('.bento-art')) playOnView.observe(art);
