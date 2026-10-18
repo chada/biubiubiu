@@ -120,14 +120,22 @@
 }
 
 /* Where content starts at the top. In an installed app on iOS 26, the system blurs a band
-   about 2.25rem below the status bar, so content starts under that band. */
+   below the status bar, so content starts 1.5rem below the inset to stay mostly clear of it. */
 :root {
   --top-edge: max(1rem, env(safe-area-inset-top));
 }
 
+/* iOS 26 sizes an installed app's viewport short by the status bar while the page is shorter
+   than the screen (812 of 874pt), so bottom-fixed bars float above the home indicator, and
+   WebKit doesn't draw fixed content past that edge (WebKit 301108). A page at least as tall
+   as the screen gets the full viewport. The cap stops the page scrolling where 100lvh
+   overstates the viewport and the top inset is 0, as with an opaque status bar (WebKit 316008). */
 @media (display-mode: standalone) {
   :root {
-    --top-edge: calc(env(safe-area-inset-top) + 2.25rem);
+    --top-edge: calc(env(safe-area-inset-top) + 1.5rem);
+  }
+  html {
+    min-height: min(100lvh, calc(100% + env(safe-area-inset-top)));
   }
 }
 
