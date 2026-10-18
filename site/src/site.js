@@ -10,6 +10,25 @@ function markAppShots() {
     shot.shadowRoot?.querySelector('.shot-root')?.classList.toggle('dark', dark);
 }
 
+// The hero video comes in a light and a dark cut; switching keeps the place in the loop.
+const heroVideo = document.querySelector('.hero-video');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function markHeroVideo() {
+  if (!heroVideo) return;
+  const theme = document.documentElement.dataset.theme;
+  const cut = (theme ? theme === 'dark' : systemDark.matches) ? 'dark' : 'light';
+  if (heroVideo.dataset.themeCut === cut) return;
+  const base = heroVideo.dataset.video;
+  const time = heroVideo.currentTime;
+  const playing = !heroVideo.paused;
+  heroVideo.dataset.themeCut = cut;
+  heroVideo.poster = `${base}-${cut}.jpg`;
+  if (!heroVideo.currentSrc) return;
+  heroVideo.src = `${base}-${cut}.mp4`;
+  heroVideo.addEventListener('loadedmetadata', () => (heroVideo.currentTime = time), { once: true });
+  if (playing) heroVideo.play().catch(() => {});
+}
+
 function markTheme() {
   const current = document.documentElement.dataset.theme || 'system';
   for (const button of document.querySelectorAll('[data-theme-choice]'))
@@ -25,11 +44,33 @@ function setTheme(choice) {
   } catch {}
   markTheme();
   markAppShots();
+  markHeroVideo();
 }
 
 markTheme();
 markAppShots();
-systemDark.addEventListener('change', markAppShots);
+markHeroVideo();
+systemDark.addEventListener('change', () => {
+  markAppShots();
+  markHeroVideo();
+});
+
+// The video loads once the hero is on screen, plays while it is in view and pauses otherwise.
+// With reduced motion it stays on its poster, with controls to play it on request.
+if (heroVideo) {
+  if (reducedMotion.matches) heroVideo.controls = true;
+  new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting) return heroVideo.pause();
+      if (!heroVideo.currentSrc) {
+        heroVideo.src = `${heroVideo.dataset.video}-${heroVideo.dataset.themeCut}.mp4`;
+        heroVideo.preload = reducedMotion.matches ? 'metadata' : 'auto';
+      }
+      if (!reducedMotion.matches) heroVideo.play().catch(() => {});
+    },
+    { threshold: 0.25 }
+  ).observe(heroVideo);
+}
 
 // Each app screen is laid out at phone width and zoomed to its frame, like a screenshot.
 const PHONE_WIDTH = 390;

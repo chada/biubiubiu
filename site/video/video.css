@@ -1,0 +1,3 @@
+/* The client's own Tailwind build, so the phone shows the app's real screens. */
+@import "../../app/app.css";
+@source "./";

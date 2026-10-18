@@ -1,12 +1,15 @@
 {
 	"$schema": "../node_modules/wrangler/config-schema.json",
-	// The marketing site at https://biubiubiu.app: static assets only, no Worker code.
-	// Separate from the app's wrangler.jsonc / wrangler.local.jsonc on purpose.
+	// The marketing site at https://biubiubiu.app: static assets, plus worker.js for byte ranges
+	// on the hero video. Separate from the app's wrangler.jsonc / wrangler.local.jsonc on purpose.
 	"name": "biubiubiu-site",
 	"account_id": "",
 	"compatibility_date": "2026-09-01",
+	"main": "./worker.js",
 	"assets": {
 		"directory": "./dist",
+		"binding": "ASSETS",
+		"run_worker_first": ["/video/*"],
 		"not_found_handling": "404-page",
 		"html_handling": "auto-trailing-slash"
 	},

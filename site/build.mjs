@@ -133,6 +133,8 @@ for (const file of ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'glyph
 for (const file of ['inter-latin-wght-normal.woff2', 'inter-latin-ext-wght-normal.woff2'])
   cpSync(join(root, 'node_modules/@fontsource-variable/inter/files', file), join(dist, 'fonts', file));
 cpSync(join(src, 'og.png'), join(dist, 'og.png'));
+// The hero video, rendered ahead of time by site/video/render.mjs.
+cpSync(join(src, 'video'), join(dist, 'video'), { recursive: true });
 
 // Search engines and AI crawlers are welcome: the site exists to be found and cited.
 const crawlers = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot'];

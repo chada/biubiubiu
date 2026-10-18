@@ -19,7 +19,7 @@
 
 /* Tokens from the biubiubiu Marketing design system: warm neutrals, hairlines instead of
    shadows. Accents are ink: links are told apart by their underline, not a hue. Brand blue
-   (--brand) stays on the glyph, the app icon and the lock-screen mock. */
+   (--brand) stays on the glyph, the app icon and the product mocks. */
 :root {
   --surface-000: #f7f7f4;
   --surface-100: #f2f1ed;
@@ -42,9 +42,6 @@
   --code-string: #9a4a12;
   --phone-body: #1a1a24;
   --lock-a: #0007cb;
-  --lock-b: #010f51;
-  --notif-bg: rgb(255 255 255 / 0.78);
-  --notif-ink: #111111;
   --shadow-frame: 0 24px 60px rgb(38 37 30 / 0.14), 0 2px 6px rgb(38 37 30 / 0.06);
   --shadow-menu: 0 8px 24px rgb(38 37 30 / 0.1);
 
@@ -470,7 +467,26 @@ p {
 }
 .hero .frame {
   margin-top: var(--space-16);
-  min-height: 420px;
+}
+
+/* The hero video fills its frame edge to edge: its stage is the frame's own colour. */
+.frame.frame-video {
+  padding: 0;
+}
+.hero-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+/* The light poster is in the HTML; in dark mode, wait for site.js to swap in the dark cut. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hero-video:not([data-theme-cut]) {
+    visibility: hidden;
+  }
+}
+:root[data-theme="dark"] .hero-video:not([data-theme-cut]) {
+  visibility: hidden;
 }
 
 /* Product frame: the soft panel the product sits in. */
@@ -483,7 +499,7 @@ p {
   overflow: hidden;
 }
 
-/* Phone and lock screen */
+/* Phone frame for the app screens */
 .phone {
   justify-self: center;
   width: min(300px, 100%);
@@ -493,96 +509,7 @@ p {
   background: var(--phone-body);
   box-shadow: var(--shadow-frame);
 }
-.phone-screen {
-  height: 100%;
-  border-radius: 38px;
-  overflow: hidden;
-  padding: 50px 12px 12px;
-  color: var(--on-brand);
-  text-align: center;
-  background: linear-gradient(170deg, var(--lock-a), var(--lock-b));
-}
-.lock-date {
-  font-size: 14px;
-  opacity: 0.85;
-}
-.lock-time {
-  font-size: 68px;
-  line-height: 1;
-  font-weight: 500;
-  letter-spacing: -2px;
-  margin: 4px 0 28px;
-}
-.notif {
-  text-align: left;
-  background: var(--notif-bg);
-  color: var(--notif-ink);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-radius: 18px;
-  padding: 10px 12px;
-  margin-top: var(--space-2);
-  font-size: 13px;
-  line-height: 18px;
-  animation: biu 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-}
-.notif-q {
-  animation-delay: 0.25s;
-}
-.notif + .notif {
-  animation-delay: 0.05s;
-  opacity: 0.92;
-}
-.notif-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: #555555;
-  margin-bottom: 2px;
-  text-transform: uppercase;
-  letter-spacing: 0.2px;
-}
-.notif-head img {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-}
-.notif-head time {
-  margin-left: auto;
-  text-transform: none;
-}
-.notif strong {
-  display: block;
-  font-weight: 600;
-}
-.notif p {
-  color: #333333;
-}
-.notif-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: var(--space-2);
-}
-.notif-actions span {
-  text-align: center;
-  background: rgb(255 255 255 / 0.9);
-  border-radius: 10px;
-  padding: 6px 0;
-  font-weight: 600;
-  color: var(--lock-a);
-}
-@keyframes biu {
-  from {
-    opacity: 0;
-    transform: translateX(-40px) scale(0.96);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .notif {
-    animation: none;
-  }
   .btn,
   .more .icon,
   .link-card {

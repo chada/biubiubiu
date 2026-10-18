@@ -24,7 +24,9 @@
     "site:build": "node site/build.mjs",
     "site:dev": "node site/build.mjs && wrangler dev -c site/wrangler.jsonc",
     "site:deploy": "node site/build.mjs && wrangler deploy -c site/wrangler.jsonc && node site/indexnow.mjs",
-    "site:indexnow": "node site/indexnow.mjs"
+    "site:indexnow": "node site/indexnow.mjs",
+    "video:render": "node site/video/render.mjs",
+    "video:studio": "remotion studio site/video/index.ts --config site/video/remotion.config.ts"
   },
   "cloudflare": {
     "bindings": {
@@ -62,11 +64,16 @@
     "@cloudflare/vite-plugin": "^1.64.0",
     "@cloudflare/vitest-plugin": "^1.4.2",
     "@react-router/dev": "7.16.0",
+    "@remotion/bundler": "4.0.536",
+    "@remotion/cli": "4.0.536",
+    "@remotion/renderer": "4.0.536",
+    "@remotion/tailwind-v4": "4.0.536",
     "@tailwindcss/vite": "^4.2.2",
     "@types/node": "^22",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "drizzle-kit": "0.31.11",
+    "remotion": "4.0.536",
     "shadcn": "^4.11.0",
     "sharp": "^0.34.5",
     "tailwindcss": "^4.2.2",

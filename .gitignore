@@ -25,3 +25,4 @@ wrangler.*.local.jsonc
 /.claude/worktrees/
 /.claude/settings.local.json
 /.claude/*.lock
+/site/video/.stills/

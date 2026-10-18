@@ -331,25 +331,12 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             <a class="btn btn-ghost btn-lg" href="${REPO}">${icon('github')}${t.hero.github}</a>
           </div>
           <p class="note">${t.hero.note}</p>
-          <!-- The hero's product frame: the lock-screen mock for now, a product video later. -->
-          <div class="frame">
-          <div class="phone" aria-hidden="true">
-            <div class="phone-screen">
-              <div class="lock-date">${t.mock.date}</div>
-              <div class="lock-time">${t.mock.time}</div>
-              <div class="notif notif-q">
-                <div class="notif-head"><img src="${asset('apple-touch-icon.png')}" alt=""><span>${t.mock.app}</span><time>${t.mock.now}</time></div>
-                <strong>${t.mock.q_title}</strong>
-                <p>${t.mock.q_body}</p>
-                <div class="notif-actions">${t.mock.q_choices.map((c) => `<span>${c}</span>`).join('')}</div>
-              </div>
-              <div class="notif">
-                <div class="notif-head"><img src="${asset('apple-touch-icon.png')}" alt=""><span>${t.mock.app}</span><time>${t.mock.ago}</time></div>
-                <strong>${t.mock.n_title}</strong>
-                <p>${t.mock.n_body}</p>
-              </div>
-            </div>
-          </div>
+          <!-- The hero video (site/video): one cut per locale and theme. site.js picks the theme's
+               cut and plays it while it is in view; the light poster stands in until then. -->
+          <div class="frame frame-video">
+            <video class="hero-video" width="1920" height="1080" muted loop playsinline preload="none"
+              poster="${asset(`video/hero-${lang}-light.jpg`)}" data-video="${asset(`video/hero-${lang}`)}"
+              aria-label="${t.video.alt}"></video>
           </div>
         </div>
       </section>

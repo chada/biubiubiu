@@ -30,6 +30,16 @@
       ],
       "port": 8788,
       "autoPort": true
+    },
+    {
+      "name": "video",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "npx remotion studio site/video/index.ts --config site/video/remotion.config.ts --port ${PORT:-3000} --no-open"
+      ],
+      "port": 3000,
+      "autoPort": true
     }
   ]
 }
