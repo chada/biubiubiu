@@ -12,7 +12,7 @@ const pub = join(root, 'public');
 const splashScreens = JSON.parse(readFileSync(join(root, 'app/lib/splash-screens.json'), 'utf8'));
 
 const BRAND = {
-  indigo: '#4F46E5',
+  blue: '#0007CB',
   cyan: '#A5F3FC',
   white: '#FFFFFF',
 };
@@ -44,7 +44,7 @@ const svg = (w, h, body) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 
 /** Square app tile. `radius` is a fraction of the size (0 = full bleed); `scale` is glyph width / tile size. */
-function tile(size, { radius = 0, scale, bg = BRAND.indigo, bubbleFill = BRAND.white, trailFill = BRAND.cyan }) {
+function tile(size, { radius = 0, scale, bg = BRAND.blue, bubbleFill = BRAND.white, trailFill = BRAND.cyan }) {
   const rx = radius * size;
   return svg(
     size,
@@ -89,13 +89,13 @@ function ico(images) {
 const GLYPH_H = 259;
 const faviconGlyph = (bubbleFill, trailFill) =>
   glyph({ cx: 256, cy: 256 - (GLYPH_H / 2 - BODY_CY) * (512 / GLYPH_W), width: 512, bubbleFill, trailFill });
-const favicon = svg(512, 512, faviconGlyph(BRAND.indigo, '#22D3EE'));
+const favicon = svg(512, 512, faviconGlyph(BRAND.blue, '#22D3EE'));
 writeFileSync(
   join(pub, 'favicon.svg'),
   svg(
     512,
     512,
-    `<style>.b{fill:${BRAND.indigo}}.t{fill:#22D3EE}` +
+    `<style>.b{fill:${BRAND.blue}}.t{fill:#22D3EE}` +
       `@media (prefers-color-scheme: dark){.b{fill:${BRAND.white}}.t{fill:${BRAND.cyan}}}</style>` +
       faviconGlyph('', '').replace('fill=""', 'class="b"').replace('fill=""', 'class="t"')
   )
@@ -124,7 +124,7 @@ await png(
 // Glyph on its own, for docs and the README.
 writeFileSync(
   join(pub, 'glyph.svg'),
-  svg(447, 259, glyph({ cx: BODY_CX, cy: BODY_CY, width: GLYPH_W, bubbleFill: BRAND.indigo, trailFill: '#22D3EE' }))
+  svg(447, 259, glyph({ cx: BODY_CX, cy: BODY_CY, width: GLYPH_W, bubbleFill: BRAND.blue, trailFill: '#22D3EE' }))
 );
 
 // iOS launch images, one per device size; the glyph matches the in-app splash.
@@ -133,7 +133,7 @@ for (const { width, height, ratio } of splashScreens) {
   const w = width * ratio;
   const h = height * ratio;
   const body =
-    `<rect width="${w}" height="${h}" fill="${BRAND.indigo}"/>` +
+    `<rect width="${w}" height="${h}" fill="${BRAND.blue}"/>` +
     glyph({ cx: w / 2, cy: h / 2, width: SPLASH_GLYPH_PT * ratio, bubbleFill: BRAND.white, trailFill: BRAND.cyan });
   await sharp(Buffer.from(svg(w, h, body)))
     .png({ compressionLevel: 9, palette: true })

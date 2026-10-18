@@ -18,7 +18,7 @@
 }
 
 /* Tokens from the biubiubiu Marketing design system: warm neutrals, hairlines instead of
-   shadows. Accents are ink: links are told apart by their underline, not a hue. Indigo
+   shadows. Accents are ink: links are told apart by their underline, not a hue. Brand blue
    (--brand) stays on the glyph, the app icon and the lock-screen mock. */
 :root {
   --surface-000: #f7f7f4;
@@ -30,7 +30,7 @@
   --on-ink: #f7f7f4;
   --hairline: #e3e2dd;
   --hairline-strong: #82817b;
-  --brand: #4f46e5;
+  --brand: #0007cb;
   --on-brand: #ffffff;
   --accent: #26251e;
   --accent-soft: #e6e5e0;
@@ -41,8 +41,8 @@
   --code-key: #5c5b55;
   --code-string: #9a4a12;
   --phone-body: #1a1a24;
-  --lock-a: #4f46e5;
-  --lock-b: #1e1b4b;
+  --lock-a: #0007cb;
+  --lock-b: #010f51;
   --notif-bg: rgb(255 255 255 / 0.78);
   --notif-ink: #111111;
   --shadow-frame: 0 24px 60px rgb(38 37 30 / 0.14), 0 2px 6px rgb(38 37 30 / 0.06);
@@ -85,7 +85,7 @@
     --on-ink: #14120b;
     --hairline: #2a2820;
     --hairline-strong: #6a685f;
-    --brand: #585cf0;
+    --brand: #588cff;
     --accent: #edecec;
     --accent-soft: #26241d;
     --trail: #a5f3fc;
@@ -110,7 +110,7 @@
   --on-ink: #14120b;
   --hairline: #2a2820;
   --hairline-strong: #6a685f;
-  --brand: #585cf0;
+  --brand: #588cff;
   --accent: #edecec;
   --accent-soft: #26241d;
   --trail: #a5f3fc;

@@ -4,8 +4,8 @@
   "description": "A self-hosted Web Push service running on Cloudflare",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#4F46E5",
-  "theme_color": "#4F46E5",
+  "background_color": "#0007CB",
+  "theme_color": "#0007CB",
   "orientation": "portrait",
   "icons": [
     {

@@ -44,7 +44,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        <meta name="theme-color" content="#4F46E5" />
+        <meta name="theme-color" content="#0007CB" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="biubiubiu" />
         <meta name="application-name" content="biubiubiu" />

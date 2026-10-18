@@ -262,7 +262,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
     <title>${t.meta.title}</title>
     <meta name="description" content="${t.meta.description}">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
-    <meta name="theme-color" content="#4F46E5">
+    <meta name="theme-color" content="#0007CB">
     ${Object.entries(verify)
       .filter(([, token]) => token)
       .map(([name, token]) => `<meta name="${name}" content="${token}">`)

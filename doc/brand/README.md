@@ -18,16 +18,17 @@ there if the shape changes.
 
 | Role | Hex |
 |---|---|
-| Brand indigo (tiles, splash, theme colour) | `#4F46E5` |
-| Bubble on indigo | `#FFFFFF` |
-| Trails on indigo | `#A5F3FC` |
+| Brand blue (tiles, splash, theme colour, light UI accent) | `#0007CB` |
+| Brand blue on dark UI (accent only, never the tile) | `#588CFF` |
+| Bubble on blue | `#FFFFFF` |
+| Trails on blue | `#A5F3FC` |
 | Trails on light UI (glyph only) | `#22D3EE` |
 
 ## Files (in `public/`)
 
 | File | Use |
 |---|---|
-| `favicon.svg`, `favicon.ico` (16/32/48) | Browser tab: glyph only, transparent. The SVG turns white/cyan on dark browser chrome; the ICO stays indigo/cyan |
+| `favicon.svg`, `favicon.ico` (16/32/48) | Browser tab: glyph only, transparent. The SVG turns white/cyan on dark browser chrome; the ICO stays blue/cyan |
 | `apple-touch-icon.png` (180) | iOS home screen; full bleed, iOS rounds the corners |
 | `icon-192.png`, `icon-512.png` | PWA `any` icons, pre-rounded |
 | `icon-maskable-192.png`, `icon-maskable-512.png` | PWA `maskable` icons; glyph inside the 80% safe zone |
@@ -41,7 +42,7 @@ there if the shape changes.
 - **Loading:** `<BiuLoader label={…} />`. The trails fire one after another and the bubble
   nudges forward; with reduced motion the trails only pulse.
 - **Launch:** `<SplashScreen />` covers the client app until it knows the device state. In the
-  installed app it is indigo with a 140px glyph, exactly where the iOS launch image puts it, so
+  installed app it is brand blue with a 140px glyph, exactly where the iOS launch image puts it, so
   the static image hands over to the animated one without a jump. In a browser tab it is a
   smaller glyph on the page background. Android builds its own launch screen from the manifest's
   `background_color` and icons.

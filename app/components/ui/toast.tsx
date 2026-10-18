@@ -84,7 +84,7 @@ function Toast({ item, onClose }: { item: ToastItem; onClose: () => void }) {
       {action && (
         <button
           type="button"
-          className="-my-1 h-9 shrink-0 rounded-lg px-3 font-semibold text-indigo-300 hover:bg-background/10 dark:text-indigo-600"
+          className="-my-1 h-9 shrink-0 rounded-lg px-3 font-semibold text-[#588cff] hover:bg-background/10 dark:text-[#0007cb]"
           onClick={() => {
             action.onClick();
             onClose();

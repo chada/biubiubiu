@@ -2,7 +2,7 @@
 <svg width="512px" height="512px" viewBox="0 0 512 512" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
     <title>Icon</title>
     <g id="Icon" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
-        <rect id="Background" fill="#4F46E5" x="0" y="0" width="512" height="512"></rect>
+        <rect id="Background" fill="#0007CB" x="0" y="0" width="512" height="512"></rect>
         <g id="glyph" transform="translate(32.000000, 155.000000)" fill-rule="nonzero">
             <path d="M346.380342,0 C401.951045,0 447,44.8597581 447,100.197074 C447,155.53439 401.951045,200.394148 346.380342,200.394148 L346.380342,200.394148 L282.278517,200.394148 L214.099077,258.570277 C210.259526,261.846477 204.32906,259.129753 204.32906,254.094669 L204.32906,254.094669 L204.327876,200.394148 L197.226496,200.394148 C182.340085,200.394148 170.244079,188.497182 170.003648,173.730348 L170.003648,173.730348 L170,173.281999 L170,27.1121495 C170,12.1385228 182.189717,0 197.226496,0 L197.226496,0 Z" id="bubble" fill="#FFFFFF"></path>
             <g id="trails" transform="translate(0.000000, 10.000000)" fill="#A5F3FC">
