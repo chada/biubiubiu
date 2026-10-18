@@ -113,11 +113,15 @@ function MessageList() {
 
   const { pull, refreshing } = usePullToRefresh(() => load());
 
-  // The large title gives way to a compact bar once it scrolls out of view.
+  // The large title gives way to a compact bar as soon as it starts under the status bar,
+  // so it never sits half-hidden behind the notch.
   useEffect(() => {
     const el = titleRef.current;
     if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setScrolled(!entry.isIntersecting));
+    const observer = new IntersectionObserver(([entry]) => setScrolled(entry.intersectionRatio < 1), {
+      rootMargin: `-${safeAreaTop()}px 0px 0px 0px`,
+      threshold: 1,
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -253,6 +257,16 @@ function MessageList() {
       )}
     </div>
   );
+}
+
+/** The top safe-area inset in pixels; rootMargin can't read `env()` itself. */
+function safeAreaTop(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;height:env(safe-area-inset-top);visibility:hidden";
+  document.body.appendChild(probe);
+  const inset = probe.offsetHeight;
+  probe.remove();
+  return inset;
 }
 
 /** How long Undo stays offered before a delete is sent. */

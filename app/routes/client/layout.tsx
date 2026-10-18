@@ -98,6 +98,12 @@ export default function ClientLayout() {
   return (
     <>
       {status === "loading" && <SplashScreen label={t("common.loading")} />}
+      {/* Covers the status bar, so content scrolls under an opaque strip rather than iOS's blur. */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 bg-background"
+        style={{ height: "env(safe-area-inset-top)" }}
+      />
       <main
         className="mx-auto w-full max-w-lg px-4"
         style={{
