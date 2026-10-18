@@ -113,13 +113,13 @@ function MessageList() {
 
   const { pull, refreshing } = usePullToRefresh(() => load());
 
-  // The large title gives way to a compact bar as soon as it starts under the status bar,
-  // so it never sits half-hidden behind the notch.
+  // The large title gives way to a compact bar as soon as it reaches the top edge,
+  // so it never sits half-hidden under the status bar's blur.
   useEffect(() => {
     const el = titleRef.current;
     if (!el) return;
     const observer = new IntersectionObserver(([entry]) => setScrolled(entry.intersectionRatio < 1), {
-      rootMargin: `-${safeAreaTop()}px 0px 0px 0px`,
+      rootMargin: `-${topEdge() - 1}px 0px 0px 0px`,
       threshold: 1,
     });
     observer.observe(el);
@@ -218,7 +218,7 @@ function MessageList() {
           "sticky top-0 z-20 -mx-4 px-4 transition-colors",
           scrolled && "border-b bg-background/85 backdrop-blur-lg supports-[backdrop-filter]:bg-background/70"
         )}
-        style={scrolled ? { paddingTop: "env(safe-area-inset-top)" } : undefined}
+        style={scrolled ? { paddingTop: "var(--top-edge)" } : undefined}
       >
         {scrolled && (
           <div className="relative flex h-11 items-center justify-center">
@@ -259,10 +259,10 @@ function MessageList() {
   );
 }
 
-/** The top safe-area inset in pixels; rootMargin can't read `env()` itself. */
-function safeAreaTop(): number {
+/** `--top-edge` in pixels; rootMargin can't read CSS variables or `env()` itself. */
+function topEdge(): number {
   const probe = document.createElement("div");
-  probe.style.cssText = "position:fixed;top:0;height:env(safe-area-inset-top);visibility:hidden";
+  probe.style.cssText = "position:fixed;top:0;height:var(--top-edge);visibility:hidden";
   document.body.appendChild(probe);
   const inset = probe.offsetHeight;
   probe.remove();

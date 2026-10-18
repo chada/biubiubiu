@@ -25,7 +25,7 @@ export interface ClientContext {
 
 /** Fills the viewport, so a page's primary action can sit in the bottom third. */
 export const FULL_HEIGHT = {
-  minHeight: "calc(100dvh - max(1rem, env(safe-area-inset-top)) - max(1rem, env(safe-area-inset-bottom)))",
+  minHeight: "calc(100dvh - var(--top-edge) - max(1rem, env(safe-area-inset-bottom)))",
 };
 
 export function useClient(): ClientContext {
