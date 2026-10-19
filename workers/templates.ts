@@ -106,6 +106,23 @@ function custom(payload: Json): Params {
 
 // ---------------------------------------------------------------- GitHub
 
+/** PR and issue actions worth a buzz; the rest (labeled, assigned, edited…) arrive `passive`. */
+const LOUD_ITEM_ACTIONS = new Set(['opened', 'closed', 'reopened', 'ready_for_review', 'review_requested']);
+const ITEM_VERBS: Record<string, string> = { synchronize: 'updated' };
+
+/** `refs/heads/main` → `branch main`, `refs/tags/v1` → `tag v1`. */
+function refName(ref: string): string {
+  const match = /^refs\/(heads|tags)\/(.+)$/.exec(ref);
+  if (!match) return ref;
+  return `${match[1] === 'tags' ? 'tag' : 'branch'} ${match[2]}`;
+}
+
+/** A run or job's outcome: failures are time-sensitive, other finishes normal, progress quiet. */
+function outcomeLevel(status: string, conclusion: string): string {
+  if (conclusion === 'failure' || conclusion === 'timed_out') return 'timeSensitive';
+  return status === 'completed' ? 'active' : 'passive';
+}
+
 function github(payload: Json, headers: Headers): Params {
   const event = headers.get('X-GitHub-Event') ?? '';
   const repo = obj(payload.repository);
@@ -119,76 +136,115 @@ function github(payload: Json, headers: Headers): Params {
       return { ...base, body: `Webhook connected. ${str(payload.zen)}`.trim() };
 
     case 'push': {
-      const branch = str(payload.ref).replace(/^refs\/(heads|tags)\//, '');
+      const ref = refName(str(payload.ref));
       const pusher = str(obj(payload.pusher).name) || sender;
-      if (payload.deleted === true) return { ...base, body: `${pusher} deleted ${branch}` };
+      if (payload.deleted === true) return { ...base, body: `${pusher} deleted ${ref}`, level: 'passive' };
       const commits = Array.isArray(payload.commits) ? payload.commits.map(obj) : [];
+      if (commits.length === 0) return { ...base, body: `${pusher} pushed ${ref}`, url: str(payload.compare) || base.url };
       const lines = commits.slice(0, MAX_LINES).map((c) => `- ${firstLine(str(c.message))}`);
       if (commits.length > MAX_LINES) lines.push(`…and ${commits.length - MAX_LINES} more`);
       const count = commits.length === 1 ? '1 commit' : `${commits.length} commits`;
       return {
         ...base,
-        subtitle: `${pusher} pushed ${count} to ${branch}`,
-        body: lines.join('\n') || `${pusher} pushed to ${branch}`,
+        subtitle: `${pusher} pushed ${count} to ${str(payload.ref).replace(/^refs\/heads\//, '')}`,
+        body: lines.join('\n'),
         url: str(payload.compare) || base.url,
       };
     }
+
+    case 'create':
+    case 'delete':
+      return {
+        ...base,
+        body: `${sender} ${event}d ${str(payload.ref_type)} ${str(payload.ref)}`,
+        level: event === 'delete' ? 'passive' : 'active',
+      };
 
     case 'pull_request':
     case 'issues': {
       const item = obj(event === 'pull_request' ? payload.pull_request : payload.issue);
       const kind = event === 'pull_request' ? 'PR' : 'Issue';
-      const verb = action === 'closed' && item.merged === true ? 'merged' : action.replace(/_/g, ' ');
+      const verb =
+        action === 'closed' && item.merged === true ? 'merged' : (ITEM_VERBS[action] ?? action.replace(/_/g, ' '));
       return {
         ...base,
         subtitle: `${kind} #${str(item.number)} ${verb}${sender ? ` by ${sender}` : ''}`,
         body: str(item.title),
         url: str(item.html_url) || base.url,
+        // Every change to one PR or issue replaces the same notification.
         id: `gh-${repoName}-${str(item.number)}`,
+        level: LOUD_ITEM_ACTIONS.has(action) ? 'active' : 'passive',
       };
     }
 
     case 'issue_comment': {
       const issue = obj(payload.issue);
       const comment = obj(payload.comment);
+      const verb = action === 'created' ? 'commented on' : `${action} a comment on`;
       return {
         ...base,
-        subtitle: `${sender} commented on #${str(issue.number)}: ${str(issue.title)}`,
+        subtitle: `${sender} ${verb} #${str(issue.number)}: ${str(issue.title)}`,
         body: str(comment.body),
         markdown: true,
         url: str(comment.html_url) || base.url,
+        level: action === 'created' ? 'active' : 'passive',
       };
     }
 
     case 'release': {
       const release = obj(payload.release);
+      const kind = release.prerelease === true ? 'Pre-release' : 'Release';
       return {
         ...base,
-        subtitle: `Release ${action}`,
+        // A published pre-release also sends `prereleased`, a full release `released`.
+        subtitle: `${kind} ${action === 'prereleased' || action === 'released' ? 'published' : action}`,
         body: str(release.name) || str(release.tag_name),
         url: str(release.html_url) || base.url,
+        // One release sends created, published and released: they replace one notification.
+        id: `gh-release-${str(release.id)}`,
+        level: action === 'published' ? 'active' : 'passive',
       };
     }
 
     case 'workflow_run': {
       const run = obj(payload.workflow_run);
+      const name = str(run.name) || str(obj(payload.workflow).name) || 'Workflow';
       const outcome = str(run.conclusion) || str(run.status);
       return {
         ...base,
-        subtitle: `${str(run.name)} ${outcome.replace(/_/g, ' ')}`,
+        subtitle: `${name} ${outcome.replace(/_/g, ' ')}`,
         body: `${str(run.display_title)}\non ${str(run.head_branch)}`,
         url: str(run.html_url) || base.url,
         // Queued, in progress and completed replace one notification.
         id: `gh-run-${str(run.id)}`,
-        level: outcome === 'failure' ? 'timeSensitive' : 'active',
+        level: outcomeLevel(str(run.status), str(run.conclusion)),
+      };
+    }
+
+    case 'workflow_job': {
+      const job = obj(payload.workflow_job);
+      const name = [str(job.workflow_name), str(job.name)].filter(Boolean).join(' / ') || 'Job';
+      const outcome = str(job.conclusion) || str(job.status);
+      const status = str(job.status);
+      return {
+        ...base,
+        subtitle: `${name} ${outcome.replace(/_/g, ' ')}`,
+        body: `on ${str(job.head_branch)}`,
+        url: str(job.html_url) || base.url,
+        id: `gh-job-${str(job.id)}`,
+        // A job is one of many in a run: only its failure is worth a buzz.
+        level: outcomeLevel(status, str(job.conclusion)) === 'timeSensitive' ? 'timeSensitive' : 'passive',
       };
     }
 
     case 'star':
-      return { ...base, body: `${sender} ${action === 'deleted' ? 'unstarred' : 'starred'} ${repoName}` };
+      if (action === 'deleted') return { ...base, body: `${sender} unstarred ${repoName}`, level: 'passive' };
+      return { ...base, body: `${sender} starred ${repoName}` };
 
-    default:
-      return { ...base, body: [event || 'event', action, sender && `by ${sender}`].filter(Boolean).join(' ') };
+    default: {
+      const what = [event.replace(/_/g, ' ') || 'event', action.replace(/_/g, ' ')].filter(Boolean).join(' ');
+      return { ...base, body: sender ? `${what} by ${sender}` : what };
+    }
   }
 }
 
@@ -221,7 +277,7 @@ function alertGroup(payload: Json, source: 'grafana' | 'alertmanager'): Params {
   const groupKey = str(payload.groupKey);
 
   return {
-    title: (source === 'grafana' && str(payload.title)) || `[${status.toUpperCase()}${count ? `:${count}` : ''}] ${name}`,
+    title: (source === 'grafana' && str(payload.title).replace(/\s+/g, ' ').trim()) || `[${status.toUpperCase()}${count ? `:${count}` : ''}] ${name}`,
     body: lines.join('\n') || (source === 'grafana' && str(payload.message)) || status,
     group: 'alerts',
     url,

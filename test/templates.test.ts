@@ -157,6 +157,43 @@ describe("templates", () => {
     expect(params).toMatchObject({ subtitle: "CI failure", level: "timeSensitive", id: "gh-run-42" });
   });
 
+  it("keeps low-value GitHub actions quiet and words them plainly", () => {
+    const repository = { full_name: "o/r" };
+    const sender = { login: "dana" };
+    const issue = { number: 1, title: "Typo" };
+    expect(applyTemplate("github", { action: "labeled", repository, sender, issue }, headers("issues"), {})).toMatchObject({
+      level: "passive",
+    });
+    expect(
+      applyTemplate("github", { action: "synchronize", repository, sender, pull_request: { number: 2 } }, headers("pull_request"), {})
+    ).toMatchObject({ subtitle: "PR #2 updated by dana", level: "passive" });
+    expect(
+      applyTemplate("github", { action: "edited", repository, sender, issue, comment: { body: "x" } }, headers("issue_comment"), {})
+    ).toMatchObject({ subtitle: "dana edited a comment on #1: Typo", level: "passive" });
+    expect(
+      applyTemplate("github", { ref: "v1", ref_type: "tag", repository, sender }, headers("create"), {})
+    ).toMatchObject({ body: "dana created tag v1" });
+    expect(
+      applyTemplate("github", { ref: "refs/tags/v1", deleted: true, pusher: { name: "dana" }, repository }, headers("push"), {})
+    ).toMatchObject({ body: "dana deleted tag v1", level: "passive" });
+  });
+
+  it("collapses a release's events into one notification and names unnamed runs after their workflow", () => {
+    const release = { id: 9, tag_name: "v1.0.0", name: "" };
+    const published = applyTemplate("github", { action: "published", release }, headers("release"), {});
+    const created = applyTemplate("github", { action: "created", release }, headers("release"), {});
+    expect(published).toMatchObject({ body: "v1.0.0", id: "gh-release-9", level: "active" });
+    expect(created).toMatchObject({ id: "gh-release-9", level: "passive" });
+
+    const run = applyTemplate(
+      "github",
+      { workflow: { name: "test" }, workflow_run: { id: 1, name: "", status: "in_progress", conclusion: null } },
+      headers("workflow_run"),
+      {}
+    );
+    expect(run).toMatchObject({ subtitle: "test in progress", level: "passive" });
+  });
+
   it("summarizes an Alertmanager group and gives firing and resolved the same id", () => {
     const firing = applyTemplate("alertmanager", ALERTMANAGER, new Headers(), {});
     expect(firing).toMatchObject({

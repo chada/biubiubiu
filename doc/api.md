@@ -156,7 +156,7 @@ curl -X POST "https://push.example.com/api/send?template=alertmanager&toGroup=on
 
 | Template | Maps | Notes |
 | --- | --- | --- |
-| `github` | `push`, `pull_request`, `issues`, `issue_comment`, `release`, `workflow_run`, `star`, `ping`; other events become a one-line summary | Reads `X-GitHub-Event`. Either content type works (`application/json`, or GitHub's default form body). A PR, issue or workflow run updates one notification in place. A failed run is `timeSensitive`. Group `github` |
+| `github` | `push`, `create`, `delete`, `pull_request`, `issues`, `issue_comment`, `release`, `workflow_run`, `workflow_job`, `star`, `ping`; other events become a one-line summary | Reads `X-GitHub-Event`. Either content type works (`application/json`, or GitHub's default form body). Each PR, issue, release, run or job updates one notification in place. Opened, closed, merged, reopened, review requested, new comments, published releases and finished runs alert normally. Failed runs and jobs are `timeSensitive`. Everything else, such as labels, assignments, edits, pushes to a PR, runs in progress and passing jobs, arrives `passive`: kept in the inbox without a buzz. Group `github` |
 | `alertmanager` | Prometheus Alertmanager's webhook | `[FIRING:2] HighLatency` with one line per alert (its `summary`). Firing is `timeSensitive`, and the resolved notification replaces the firing one. Group `alerts` |
 | `grafana` | Grafana alerting's webhook contact point | Same as `alertmanager`, but uses Grafana's title and links to the panel or dashboard |
 | `custom` | Any JSON object | Build the message yourself with placeholders (below). With no `title` or `body` set, the body is the JSON itself. Group `webhook` |
