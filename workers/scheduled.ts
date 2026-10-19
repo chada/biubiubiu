@@ -9,6 +9,7 @@ import {
   completeScheduled,
   deleteExpiredMessages,
   pruneDeliveryLogs,
+  pruneInactiveDevices,
   pruneScheduled,
   dueScheduled,
   failStaleScheduled,
@@ -91,11 +92,23 @@ export function retentionDays(env: Pick<Env, 'RETENTION_DAYS'>): number | null {
   return days === 0 ? null : days;
 }
 
+export const DEFAULT_DEVICE_INACTIVE_DAYS = 30;
+
+/** DEVICE_INACTIVE_DAYS as days, or null to never prune devices ("0"); unset or invalid means the default. */
+export function deviceInactiveDays(env: Pick<Env, 'DEVICE_INACTIVE_DAYS'>): number | null {
+  const days = toInt(env.DEVICE_INACTIVE_DAYS);
+  if (days === undefined || days < 0) return DEFAULT_DEVICE_INACTIVE_DAYS;
+  return days === 0 ? null : days;
+}
+
 /**
  * Hourly maintenance: drop expired messages, delivery logs and finished scheduled pushes
- * past the retention window and, in accounts mode, stale sessions and invites.
+ * past the retention window, devices silent for DEVICE_INACTIVE_DAYS and, in accounts mode,
+ * stale sessions and invites.
  */
-export async function runCleanup(env: Env): Promise<{ messages: number; logs: number; scheduled: number }> {
+export async function runCleanup(
+  env: Env
+): Promise<{ messages: number; logs: number; scheduled: number; devices: number }> {
   const messages = await deleteExpiredMessages(env.DB);
   const days = retentionDays(env);
   let logs = 0;
@@ -105,7 +118,12 @@ export async function runCleanup(env: Env): Promise<{ messages: number; logs: nu
     logs = await pruneDeliveryLogs(env.DB, before);
     scheduled = await pruneScheduled(env.DB, before);
   }
+  // A push service accepting pushes is not activity (see touchDeviceActivity), so a deleted
+  // Home Screen app stops being seen and is removed here.
+  const inactiveDays = deviceInactiveDays(env);
+  const devices =
+    inactiveDays === null ? 0 : await pruneInactiveDevices(env.DB, Date.now() - inactiveDays * 24 * 3600_000);
   if (isAccountsMode(env)) await cleanupAccounts(env.DB, Date.now());
   await deleteExpiredChallenges(env.DB);
-  return { messages, logs, scheduled };
+  return { messages, logs, scheduled, devices };
 }

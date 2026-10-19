@@ -9,7 +9,6 @@ import {
   pushLogStatement,
   recipientsOf,
   type QuestionState,
-  touchDeviceStatement,
 } from './store';
 import {
   mapLimit,
@@ -255,7 +254,8 @@ function recordOutcome(
       created_at: now,
     })
   );
-  if (outcome.ok) statements.push(touchDeviceStatement(env.DB, device.id, now));
+  // An accepted push does not touch last_seen_at: web.push.apple.com answers 201 for
+  // Home Screen apps that were deleted long ago, so it says nothing about the device.
   // Dead subscription: remove it so future sends skip it.
   if (outcome.gone) statements.push(deleteDeviceStatement(env.DB, device.id));
 }

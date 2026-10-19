@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { ADMIN_SESSION_TTL_MS, getUserSession, hasUserSessionCookie, isAccountsMode, type UserSession } from './accounts';
 import type { DeviceRow, Env, Scope, SendTarget } from './types';
-import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken } from './store';
+import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken, touchDeviceActivity } from './store';
 import { b64url, b64urlDecode, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
 /** SEND_LIMITER's limit; keep in sync with wrangler.jsonc. */
@@ -204,6 +204,8 @@ export async function requireDevice(request: Request, env: Env): Promise<DeviceR
   }
   const device = await getDeviceBySecretHash(env.DB, await sha256Hex(secret));
   if (!device) return authFailure(env, request, 'Invalid device secret.');
+  // Only the device holds its secret, so this is the device's own activity.
+  await touchDeviceActivity(env.DB, device);
   return device;
 }
 

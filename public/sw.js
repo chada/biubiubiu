@@ -296,8 +296,31 @@ async function handlePush(event) {
   await notifyClients();
 }
 
+const HEARTBEAT_INTERVAL_MS = 3600_000;
+
+/**
+ * Tells the server this device is alive, at most hourly. Push services accept pushes for
+ * apps that are long gone, so "last seen" comes only from the device itself.
+ */
+async function heartbeat() {
+  try {
+    const last = await idbGet("heartbeat-at");
+    if (typeof last === "number" && Date.now() - last < HEARTBEAT_INTERVAL_MS) return;
+    const registrationInfo = (await idbGet("registration")) || {};
+    if (!registrationInfo.deviceSecret) return;
+    const res = await fetch("/api/me/seen", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Authorization: "Device " + registrationInfo.deviceSecret },
+    });
+    if (res.ok) await idbPut("heartbeat-at", Date.now());
+  } catch {
+    /* best effort */
+  }
+}
+
 self.addEventListener("push", (event) => {
-  event.waitUntil(handlePush(event));
+  event.waitUntil(Promise.all([handlePush(event), heartbeat()]));
 });
 
 /** Posts a notification-button answer with the device secret; true when recorded. */

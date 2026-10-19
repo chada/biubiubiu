@@ -25,6 +25,7 @@ npm test             # vitest (Workers runtime + local D1)
 | `ADMIN_CONTACT` | recommended | Contact sent to push services, e.g. `mailto:you@example.com` (defaults to `mailto:admin@example.com`) |
 | `OPEN_REGISTRATION` | no | `true` approves every new device automatically (see below) |
 | `RETENTION_DAYS` | no | Days to keep delivery logs and finished scheduled pushes; default `30`, `0` keeps them forever. Inbox entries stay as long as their message. See [retention](api.md#delivery-behaviour) |
+| `DEVICE_INACTIVE_DAYS` | no | Days after which a device that has not contacted the server is deleted; default `30`, `0` keeps devices forever. See [last seen](api.md#device-api) |
 | `CORS_ORIGINS` | no | Comma-separated origins allowed to call `/api/send`, `/api/schedule` and `/api/vapid-key` from a browser; unset means any origin (`*`). See [CORS](api.md#cors) |
 | `AUTH_MODE` | no | `accounts` turns on [user accounts](#user-accounts-workers-paid) (Workers Paid). Unset (or `master`) keeps the master-key-only dashboard |
 | `PASSWORD_ITERATIONS` | no | Accounts mode: PBKDF2 iterations for new password hashes. Default and maximum `100000`; see [password hashing](#password-hashing-and-the-paid-plan) |
