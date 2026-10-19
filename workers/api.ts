@@ -54,6 +54,7 @@ import {
   deviceStats,
   getDeviceByEndpoint,
   getDeviceById,
+  getDeviceByInstallHash,
   getDeviceBySecretHash,
   getDeviceMessage,
   getMessage,
@@ -90,6 +91,7 @@ import {
   normalizeTextAnswer,
   passkeyRequirementError,
 } from './message';
+import { readInstallId } from './install';
 import { decodeCursor } from './pagination';
 import type { ApiTokenRow, DeviceRow, MessageRow, Scope } from './types';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
@@ -234,11 +236,20 @@ api.post('/api/subscribe', async (c) => {
     return errorResponse(400, 'Missing endpoint or keys');
   }
 
-  // Match an existing device by exact endpoint, or by the device secret when the
-  // endpoint rotated. Never by deviceKey or userId: those are not proof of ownership.
+  // Match an existing device by exact endpoint, by the device secret when the endpoint
+  // rotated, or by the install cookie when the web app was deleted and reinstalled (its
+  // storage, secret included, went with it). Never by deviceKey or userId: those are not
+  // proof of ownership.
+  const installId = readInstallId(c.req.raw);
+  const installHash = installId ? await sha256Hex(installId) : null;
   let existing = await getDeviceByEndpoint(c.env.DB, body.endpoint);
   if (!existing && body.deviceSecret) {
     existing = await getDeviceBySecretHash(c.env.DB, await sha256Hex(body.deviceSecret));
+  }
+  let reinstalled = false;
+  if (!existing && installHash) {
+    existing = await getDeviceByInstallHash(c.env.DB, installHash);
+    reinstalled = Boolean(existing);
   }
 
   // An invalid admin credential counts as a failed login, so `pending` cannot be used
@@ -273,7 +284,8 @@ api.post('/api/subscribe', async (c) => {
   }
 
   let deviceSecret: string | undefined;
-  let secretHash = existing?.secret_hash ?? null;
+  // A reinstalled app lost the old secret: issue a new one, which also locks out the old install.
+  let secretHash = reinstalled ? null : (existing?.secret_hash ?? null);
   if (!secretHash) {
     deviceSecret = randomDeviceSecret();
     secretHash = await sha256Hex(deviceSecret);
@@ -297,6 +309,7 @@ api.post('/api/subscribe', async (c) => {
     last_seen_at: now,
     secret_hash: secretHash,
     owner_id: ownerId,
+    install_hash: installHash ?? existing?.install_hash ?? null,
   };
   await upsertDevice(c.env.DB, row);
   // upsertDevice never changes the owner of an existing row.

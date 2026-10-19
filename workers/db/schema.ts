@@ -138,12 +138,15 @@ export const devices = sqliteTable(
     secretHash: text('secret_hash'),
     /** The account that owns this device (accounts mode). */
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
+    /** sha256 hex of the browser's install cookie: matches a reinstalled web app to its old row. */
+    installHash: text('install_hash'),
   },
   (table) => [
     index('idx_devices_user').on(table.userId),
     index('idx_devices_secret').on(table.secretHash),
     index('idx_devices_endpoint').on(table.endpoint),
     index('idx_devices_owner').on(table.ownerId),
+    index('idx_devices_install').on(table.installHash),
   ]
 );
 

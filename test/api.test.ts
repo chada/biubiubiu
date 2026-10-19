@@ -5,6 +5,7 @@ import { PAYLOAD_BUDGET_BYTES, buildPayload, deliverMessage } from "../workers/d
 import { runCleanup, runDueScheduled } from "../workers/scheduled";
 import type { Env, MessageInput } from "../workers/types";
 import { parseBarkPath } from "../workers/bark";
+import { readInstallId, withInstallCookie } from "../workers/install";
 import { b64url, b64urlDecode, utf8Length } from "../workers/util";
 import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
@@ -67,13 +68,16 @@ async function subscribe(
     deviceSecret?: string;
     keys?: { p256dh: string; auth: string };
     anonymous?: boolean;
+    /** The browser's install id, sent as the `bb.install` cookie. */
+    installId?: string;
   } = {},
   envOverrides: Partial<Env> = {}
 ): Promise<SubscribeResult> {
-  const { anonymous, ...fields } = options;
+  const { anonymous, installId, ...fields } = options;
   const headers: Record<string, string> = anonymous
     ? { "Content-Type": "application/json" }
     : authHeaders();
+  if (installId) headers.Cookie = `bb.install=${installId}`;
   const { status, body } = await jsonCall<SubscribeResult>(
     "/api/subscribe",
     {
@@ -204,11 +208,82 @@ describe("subscription", () => {
     expect(await deviceCount()).toBe(2);
   });
 
-  it("never exposes the secret hash", async () => {
-    await subscribe(`${PUSH_HOST}/one`);
+  it("rebinds a reinstalled app to its old device by the install cookie", async () => {
+    const installId = "i".repeat(43);
+    const original = await subscribe(`${PUSH_HOST}/first-install`, { installId, anonymous: true });
+    await putInGroups(original.id, ["vip"]);
+
+    // Deleting the app wiped its storage: the reinstall has a new endpoint and no secret.
+    const reinstall = await subscribe(`${PUSH_HOST}/second-install`, { installId, anonymous: true });
+    expect(reinstall.id).toBe(original.id);
+    expect(reinstall.deviceKey).toBe(original.deviceKey);
+    expect(reinstall.pending).toBe(false);
+    expect(reinstall.group).toBe("vip");
+    expect(await deviceCount()).toBe(1);
+    const row = await env.DB.prepare("SELECT endpoint FROM devices WHERE id = ?")
+      .bind(original.id)
+      .first<{ endpoint: string }>();
+    expect(row?.endpoint).toBe(`${PUSH_HOST}/second-install`);
+    const groups = await env.DB.prepare(
+      "SELECT g.name FROM device_groups dg JOIN groups g ON g.id = dg.group_id WHERE dg.device_id = ? ORDER BY g.name"
+    )
+      .bind(original.id)
+      .all<{ name: string }>();
+    expect(groups.results.map((g) => g.name)).toEqual(["vip"]);
+
+    // The reinstall gets a new secret; the deleted install's secret stops working.
+    expect(reinstall.deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(reinstall.deviceSecret).not.toBe(original.deviceSecret);
+    const oldSecret = await call("/api/me", { headers: { Authorization: `Device ${original.deviceSecret}` } });
+    expect(oldSecret.status).toBe(401);
+    const newSecret = await call("/api/me", { headers: { Authorization: `Device ${reinstall.deviceSecret}` } });
+    expect(newSecret.status).toBe(200);
+  });
+
+  it("does not rebind with another or a malformed install cookie", async () => {
+    const original = await subscribe(`${PUSH_HOST}/mine`, { installId: "a".repeat(43), anonymous: true });
+    for (const installId of ["b".repeat(43), "a".repeat(42)]) {
+      const other = await subscribe(`${PUSH_HOST}/other-${installId.length}-${installId[0]}`, {
+        installId,
+        anonymous: true,
+      });
+      expect(other.id).not.toBe(original.id);
+      expect(other.pending).toBe(true);
+    }
+    expect(await deviceCount()).toBe(3);
+  });
+
+  it("never exposes the secret or install hash", async () => {
+    await subscribe(`${PUSH_HOST}/one`, { installId: "c".repeat(43) });
     const res = await call("/api/devices", { headers: authHeaders() });
     const text = await res.text();
     expect(text).not.toMatch(/secret/i);
+    expect(text).not.toMatch(/install/i);
+  });
+});
+
+describe("install cookie", () => {
+  const page = () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+  it("sets a new HttpOnly install id on a page load", () => {
+    const res = withInstallCookie(new Request(`${ORIGIN}/`), page());
+    expect(res.headers.get("Set-Cookie")).toMatch(
+      /^bb\.install=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=34560000; HttpOnly; SameSite=Lax; Secure$/
+    );
+  });
+
+  it("keeps the browser's id and pushes its expiry out", () => {
+    const id = "d".repeat(43);
+    const req = new Request(`${ORIGIN}/me`, { headers: { Cookie: `other=1; bb.install=${id}` } });
+    expect(readInstallId(req)).toBe(id);
+    expect(withInstallCookie(req, page()).headers.get("Set-Cookie")).toContain(`bb.install=${id};`);
+  });
+
+  it("leaves non-page responses alone", () => {
+    const json = new Response("{}", { headers: { "Content-Type": "application/json" } });
+    expect(withInstallCookie(new Request(`${ORIGIN}/manifest.json`), json).headers.get("Set-Cookie")).toBeNull();
+    const post = new Request(`${ORIGIN}/`, { method: "POST" });
+    expect(withInstallCookie(post, page()).headers.get("Set-Cookie")).toBeNull();
   });
 });
 

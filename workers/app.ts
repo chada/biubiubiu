@@ -2,6 +2,7 @@ import { RouterContextProvider, createRequestHandler } from 'react-router';
 import { api } from './api';
 import { barkEnvelope, handleBarkRequest } from './bark';
 import { PayloadTooLargeError } from './deliver';
+import { withInstallCookie } from './install';
 import { handleMcpRequest } from './mcp';
 import { PasskeyNotEnrolledError } from './passkeys';
 import { closeExpiredQuestions, runCleanup, runDueScheduled } from './scheduled';
@@ -38,7 +39,7 @@ export default {
 
     const loadContext = new RouterContextProvider();
     (loadContext as unknown as Record<string, unknown>).cloudflare = { env, ctx };
-    return requestHandler(request, loadContext);
+    return withInstallCookie(request, await requestHandler(request, loadContext));
   },
 
   async scheduled(event, env, ctx) {

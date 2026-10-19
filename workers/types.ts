@@ -68,6 +68,8 @@ export interface DeviceRow {
   secret_hash: string | null;
   /** The account that owns this device (accounts mode). Changed only by an explicit claim or an admin. */
   owner_id: string | null;
+  /** sha256 hex of the browser's install cookie (see workers/install.ts); never leaves the server. */
+  install_hash: string | null;
 }
 
 /** An admin-managed device group (the target of `toGroup`). */

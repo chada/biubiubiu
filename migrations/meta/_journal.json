@@ -99,6 +99,13 @@
       "when": 1792177500418,
       "tag": "0013_passkey_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1792402480579,
+      "tag": "0014_install_hash",
+      "breakpoints": true
     }
   ]
 }
