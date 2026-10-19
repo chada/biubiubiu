@@ -27,7 +27,8 @@ notifications.
   the server only ever sees ciphertext.
 - **Built for AI agents** — native Model Context Protocol support via `POST /mcp`, an
   [agent skill](skills/biubiubiu-notify/SKILL.md) and Claude Code hooks, so agents ping you when
-  they finish or need you (see [AI agents](doc/agents.md)).
+  they finish or need you, and you can allow, deny or answer Claude Code's prompts from your
+  phone (see [AI agents](doc/agents.md)).
 - **Ask the human** — an agent's `ask_human` call pushes a question with answer buttons (or a
   box for a typed reply) and gets your answer the moment you tap, so approvals happen from your
   lock screen instead of the terminal. Risky answers can require a passkey, so they count only
