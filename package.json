@@ -75,7 +75,7 @@
     "drizzle-kit": "0.31.11",
     "remotion": "4.0.536",
     "shadcn": "^4.11.0",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.5",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3",
     "vite": "^8.0.3",
