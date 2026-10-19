@@ -21,6 +21,8 @@ const TEMPLATES: Record<string, Template> = {
   github,
   grafana: (payload) => alertGroup(payload, 'grafana'),
   alertmanager: (payload) => alertGroup(payload, 'alertmanager'),
+  slack,
+  discord,
   custom,
 };
 
@@ -31,15 +33,20 @@ export function isTemplateName(name: string): boolean {
 }
 
 /**
- * Reads the webhook body as JSON: a JSON body, or a form body's `payload` field (GitHub's
- * default content type). Null when there is no JSON object to read.
+ * Reads the webhook body as JSON: a JSON body, or a form body's `payload` / `payload_json`
+ * field. Null when there is no JSON object to read.
  */
 export async function readWebhookPayload(request: Request): Promise<Json | null> {
   try {
     const contentType = request.headers.get('Content-Type') ?? '';
-    const text = contentType.includes('application/x-www-form-urlencoded')
-      ? String((await request.formData()).get('payload') ?? '')
-      : await request.text();
+    let text: string;
+    if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
+      // GitHub and Slack send `payload=`; Discord's multipart form sends `payload_json`.
+      const form = await request.formData();
+      text = String(form.get('payload') ?? form.get('payload_json') ?? '');
+    } else {
+      text = await request.text();
+    }
     const value: unknown = JSON.parse(text);
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : null;
   } catch {
@@ -83,6 +90,15 @@ function str(value: unknown): string {
 
 function obj(value: unknown): Json {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+}
+
+function arr(value: unknown): Json[] {
+  return Array.isArray(value) ? value.map(obj) : [];
+}
+
+/** Runs of whitespace (newlines too) as single spaces. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 function firstLine(text: string): string {
@@ -248,6 +264,165 @@ function github(payload: Json, headers: Headers): Params {
   }
 }
 
+// ---------------------------------------------------------------- Slack and Discord
+
+/**
+ * Slack's and Discord's incoming-webhook bodies, which many tools can already send. Senders
+ * mark alerts red (`danger`, or a red hex or decimal color): those arrive time-sensitive.
+ */
+function isRed(color: unknown): boolean {
+  if (color === 'danger') return true;
+  const hex = typeof color === 'number' ? color : /^#?[0-9a-f]{6}$/i.test(str(color)) ? parseInt(str(color).replace('#', ''), 16) : NaN;
+  if (!Number.isFinite(hex)) return false;
+  const [r, g, b] = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+  return r >= 0xb0 && g < 0x70 && b < 0x70;
+}
+
+/** The shortcodes alerting tools use most; any other `:name:` is left as is. */
+const EMOJI: Record<string, string> = {
+  rocket: '🚀',
+  white_check_mark: '✅',
+  heavy_check_mark: '✔️',
+  x: '❌',
+  warning: '⚠️',
+  rotating_light: '🚨',
+  fire: '🔥',
+  red_circle: '🔴',
+  large_green_circle: '🟢',
+  large_yellow_circle: '🟡',
+  tada: '🎉',
+  bell: '🔔',
+};
+
+/** Slack mrkdwn → Markdown: links, mentions, *bold*, ~strike~, common emoji and HTML entities. */
+export function slackMarkdown(text: string): string {
+  return text
+    .replace(/:([a-z0-9_+-]+):/g, (code, name: string) => EMOJI[name] ?? code)
+    .replace(/<(https?:\/\/[^|>]+)\|([^>]+)>/g, '[$2]($1)')
+    .replace(/<(https?:\/\/[^>]+)>/g, '$1')
+    .replace(/<mailto:[^|>]+\|([^>]+)>/g, '$1')
+    .replace(/<!(here|channel|everyone)(\|[^>]*)?>/g, '@$1')
+    .replace(/<[@#!][^|>]*\|([^>]+)>/g, '$1')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/gm, '$1**$2**')
+    .replace(/(^|[\s(])~([^~\n]+)~(?=[\s).,!?:;]|$)/gm, '$1~~$2~~')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/** Text from a Block Kit text object or rich_text element tree. */
+function blockText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  const node = obj(value);
+  if (typeof node.text === 'string') return node.text;
+  if (node.text) return blockText(node.text);
+  if (node.type === 'link') return str(node.url);
+  if (node.type === 'user' || node.type === 'channel') return '';
+  return arr(node.elements).map(blockText).join('');
+}
+
+interface Rendered {
+  header: string;
+  lines: string[];
+  image?: string;
+}
+
+/** Block Kit blocks as Markdown lines; the first header block is kept apart as a title. */
+function renderBlocks(blocks: Json[], out: Rendered): void {
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'header':
+        if (!out.header) out.header = blockText(block.text);
+        else out.lines.push(`**${blockText(block.text)}**`);
+        break;
+      case 'section':
+        if (block.text) out.lines.push(blockText(block.text));
+        for (const field of arr(block.fields)) out.lines.push(blockText(field));
+        if (obj(block.accessory).type === 'image') out.image ??= str(obj(block.accessory).image_url) || undefined;
+        break;
+      case 'context':
+        out.lines.push(arr(block.elements).map(blockText).filter(Boolean).join(' · '));
+        break;
+      case 'rich_text':
+        out.lines.push(blockText(block));
+        break;
+      case 'image':
+        out.image ??= str(block.image_url) || undefined;
+        break;
+    }
+  }
+}
+
+function slack(payload: Json): Params {
+  const out: Rendered = { header: '', lines: [] };
+  const blocks = arr(payload.blocks);
+  renderBlocks(blocks, out);
+  // With blocks, `text` is only the notification fallback.
+  if (out.lines.length === 0 && str(payload.text)) out.lines.push(str(payload.text));
+
+  let title = out.header;
+  let url: string | undefined;
+  let red = false;
+  for (const attachment of arr(payload.attachments)) {
+    red ||= isRed(attachment.color);
+    url ??= str(attachment.title_link) || undefined;
+    out.image ??= str(attachment.image_url) || undefined;
+    if (str(attachment.pretext)) out.lines.push(str(attachment.pretext));
+    const attachmentTitle = str(attachment.title);
+    if (attachmentTitle && !title) title = attachmentTitle;
+    else if (attachmentTitle) out.lines.push(`**${attachmentTitle}**`);
+    if (str(attachment.text)) out.lines.push(str(attachment.text));
+    for (const field of arr(attachment.fields)) {
+      out.lines.push(`**${str(field.title)}**: ${str(field.value)}`);
+    }
+    renderBlocks(arr(attachment.blocks), out);
+    // Alertmanager's default fallback is just "<title> | <link>": nothing the title doesn't say.
+    const fallback = str(attachment.fallback);
+    if (out.lines.length === 0 && fallback && !(attachmentTitle && fallback.startsWith(attachmentTitle))) {
+      out.lines.push(fallback);
+    }
+  }
+
+  return {
+    title: oneLine(slackMarkdown(title || str(payload.username))),
+    body: slackMarkdown(out.lines.filter(Boolean).join('\n\n')),
+    markdown: true,
+    group: 'slack',
+    url,
+    image: out.image,
+    icon: str(payload.icon_url) || undefined,
+    level: red ? 'timeSensitive' : undefined,
+  };
+}
+
+function discord(payload: Json): Params {
+  // `<https://…>` only stops Discord's link preview.
+  const lines = [str(payload.content).replace(/<(https?:\/\/[^>\s]+)>/g, '$1')];
+  const embeds = arr(payload.embeds);
+  let title = '';
+  let url: string | undefined;
+  let image: string | undefined;
+  for (const embed of embeds) {
+    const embedTitle = str(embed.title) || str(obj(embed.author).name);
+    if (embedTitle && !title) title = embedTitle;
+    else if (embedTitle) lines.push(`**${embedTitle}**`);
+    url ??= str(embed.url) || undefined;
+    image ??= str(obj(embed.image).url) || str(obj(embed.thumbnail).url) || undefined;
+    lines.push(str(embed.description));
+    for (const field of arr(embed.fields)) lines.push(`**${str(field.name)}**: ${str(field.value)}`);
+  }
+  return {
+    title: oneLine(title || str(payload.username)),
+    body: lines.filter(Boolean).join('\n\n'),
+    markdown: true,
+    group: 'discord',
+    url,
+    image,
+    icon: str(payload.avatar_url) || undefined,
+    level: embeds.some((e) => isRed(e.color)) ? 'timeSensitive' : undefined,
+  };
+}
+
 // ---------------------------------------------------------------- Alertmanager and Grafana
 
 /**
@@ -277,7 +452,7 @@ function alertGroup(payload: Json, source: 'grafana' | 'alertmanager'): Params {
   const groupKey = str(payload.groupKey);
 
   return {
-    title: (source === 'grafana' && str(payload.title).replace(/\s+/g, ' ').trim()) || `[${status.toUpperCase()}${count ? `:${count}` : ''}] ${name}`,
+    title: (source === 'grafana' && oneLine(str(payload.title))) || `[${status.toUpperCase()}${count ? `:${count}` : ''}] ${name}`,
     body: lines.join('\n') || (source === 'grafana' && str(payload.message)) || status,
     group: 'alerts',
     url,

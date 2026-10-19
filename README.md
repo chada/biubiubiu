@@ -23,7 +23,8 @@ notifications.
 - **In-place updates** — reuse an `id` to update existing notifications
   (ideal for build progress and status tracking).
 - **Webhook templates** — point GitHub, Grafana or Alertmanager webhooks straight at your
-  server with `?template=github`, or map any JSON with `{{placeholders}}`.
+  server with `?template=github`, accept anything that can post to Slack or Discord, or map
+  any JSON with `{{placeholders}}`.
 - **Scheduled delivery** — queue messages with `scheduledAt` and let the per-minute cron deliver them.
 - **End-to-end encryption** — AES-CBC payloads decrypted locally on-device;
   the server only ever sees ciphertext.

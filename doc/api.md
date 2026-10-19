@@ -159,6 +159,8 @@ curl -X POST "https://push.example.com/api/send?template=alertmanager&toGroup=on
 | `github` | `push`, `create`, `delete`, `pull_request`, `issues`, `issue_comment`, `release`, `workflow_run`, `workflow_job`, `star`, `ping`; other events become a one-line summary | Reads `X-GitHub-Event`. Either content type works (`application/json`, or GitHub's default form body). Each PR, issue, release, run or job updates one notification in place. Opened, closed, merged, reopened, review requested, new comments, published releases and finished runs alert normally. Failed runs and jobs are `timeSensitive`. Everything else, such as labels, assignments, edits, pushes to a PR, runs in progress and passing jobs, arrives `passive`: kept in the inbox without a buzz. Group `github` |
 | `alertmanager` | Prometheus Alertmanager's webhook | `[FIRING:2] HighLatency` with one line per alert (its `summary`). Firing is `timeSensitive`, and the resolved notification replaces the firing one. Group `alerts` |
 | `grafana` | Grafana alerting's webhook contact point | Same as `alertmanager`, but uses Grafana's title and links to the panel or dashboard |
+| `slack` | Slack incoming-webhook bodies: `text`, `attachments` (title, text, fields, color) and Block Kit `blocks` (header, section, context, rich text, image) | For any tool that can post to Slack: paste your URL where it asks for a Slack webhook URL. The first header or attachment title becomes the title. Slack mrkdwn becomes Markdown. With blocks, `text` is only used as the fallback. A red or `danger` color is `timeSensitive`. Group `slack` |
+| `discord` | Discord webhook bodies: `content` and `embeds` (title, description, fields, image), as JSON or as a multipart body's `payload_json` | For any tool that can post to Discord. The first embed title becomes the title. A red embed color is `timeSensitive`. Group `discord` |
 | `custom` | Any JSON object | Build the message yourself with placeholders (below). With no `title` or `body` set, the body is the JSON itself. Group `webhook` |
 
 Message parameters in the query string (the ones listed for the Bark endpoints, such as
@@ -174,7 +176,9 @@ The webhook body's own fields never become message parameters. For example, GitH
 `action` is not read as the notification's `action`. Template sends need `POST`, count
 against the same rate limit, and return the same responses as the route they use.
 Services that already speak Bark, such as Uptime Kuma, need no template: use the
-[Bark-compatible endpoints](#bark-compatible-endpoints).
+[Bark-compatible endpoints](#bark-compatible-endpoints). A few tools only accept a Slack or
+Discord URL on that service's own domain (`hooks.slack.com`, `discord.com`); for those,
+use `custom` or the tool's generic webhook option instead.
 
 ## JSON API
 

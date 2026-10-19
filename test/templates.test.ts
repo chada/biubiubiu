@@ -229,6 +229,110 @@ describe("templates", () => {
     expect(params.id).toMatch(/^grafana-/);
   });
 
+  it("reads a Slack attachment the way Grafana and Alertmanager send it", () => {
+    const params = applyTemplate(
+      "slack",
+      {
+        channel: "#test",
+        username: "Grafana",
+        icon_emoji: ":emoji:",
+        attachments: [
+          {
+            title: "[FIRING:1]  (val1)",
+            title_link: "http://localhost/alerting/list",
+            text: "**Firing**\n\nLabels:\n - alertname = alert1",
+            fallback: "[FIRING:1]  (val1)",
+            fields: [{ title: "Severity", value: "page", short: true }],
+            color: "#D63232",
+          },
+        ],
+      },
+      new Headers(),
+      {}
+    );
+    expect(params).toMatchObject({
+      title: "[FIRING:1] (val1)",
+      body: "**Firing**\n\nLabels:\n - alertname = alert1\n\n**Severity**: page",
+      url: "http://localhost/alerting/list",
+      level: "timeSensitive",
+      markdown: true,
+      group: "slack",
+    });
+    expect(applyTemplate("slack", { attachments: [{ text: "ok", color: "good" }] }, new Headers(), {}).level).toBeUndefined();
+  });
+
+  it("renders Slack blocks and mrkdwn, using text only as a fallback", () => {
+    const params = applyTemplate(
+      "slack",
+      {
+        text: "fallback only",
+        blocks: [
+          { type: "header", text: { type: "plain_text", text: "Deploy finished" } },
+          { type: "section", text: { type: "mrkdwn", text: "*v2.3.1* is live on <https://app.example.com|prod> <!here>" } },
+          { type: "section", fields: [{ type: "mrkdwn", text: "~old~ &amp; new" }] },
+          { type: "context", elements: [{ type: "mrkdwn", text: "by ci" }, { type: "image", image_url: "x", alt_text: "" }] },
+          { type: "divider" },
+          { type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Rollback" } }] },
+        ],
+      },
+      new Headers(),
+      {}
+    );
+    expect(params).toMatchObject({
+      title: "Deploy finished",
+      body: "**v2.3.1** is live on [prod](https://app.example.com) @here\n\n~~old~~ & new\n\nby ci",
+    });
+    expect(applyTemplate("slack", { text: "plain <https://x.io>" }, new Headers(), {}).body).toBe("plain https://x.io");
+    expect(applyTemplate("slack", { text: ":rocket: shipped :unknown_one:" }, new Headers(), {}).body).toBe(
+      "🚀 shipped :unknown_one:"
+    );
+    // Alertmanager's default: no text, and a fallback that only repeats the title and link.
+    expect(
+      applyTemplate(
+        "slack",
+        { attachments: [{ title: "[FIRING:2] Down", text: "", fallback: "[FIRING:2] Down | http://am", color: "danger" }] },
+        new Headers(),
+        {}
+      )
+    ).toMatchObject({ title: "[FIRING:2] Down", body: "" });
+  });
+
+  it("reads Discord content and embeds", () => {
+    const params = applyTemplate(
+      "discord",
+      {
+        username: "Grafana",
+        avatar_url: "https://grafana.com/a.png",
+        content: "**Firing**\n\nPanel: <http://localhost/d/abcd>",
+        embeds: [
+          {
+            title: "[FIRING:1]  (val1)",
+            url: "http://localhost/alerting/list",
+            color: 14037554,
+            fields: [{ name: "Zone", value: "us-1", inline: true }],
+            image: { url: "https://img.example.com/p.png" },
+          },
+          { title: "Second", description: "more" },
+        ],
+      },
+      new Headers(),
+      {}
+    );
+    expect(params).toMatchObject({
+      title: "[FIRING:1] (val1)",
+      body: "**Firing**\n\nPanel: http://localhost/d/abcd\n\n**Zone**: us-1\n\n**Second**\n\nmore",
+      url: "http://localhost/alerting/list",
+      image: "https://img.example.com/p.png",
+      icon: "https://grafana.com/a.png",
+      level: "timeSensitive",
+      group: "discord",
+    });
+    expect(applyTemplate("discord", { username: "bot", content: "hi" }, new Headers(), {})).toMatchObject({
+      title: "bot",
+      body: "hi",
+    });
+  });
+
   it("lets query params override the template, with placeholders, but never picks the target", () => {
     const params = applyTemplate("custom", { job: { name: "backup", ok: false } }, new Headers(), {
       template: "custom",
@@ -283,6 +387,16 @@ describe("webhook routes", () => {
     const all = await call("/api/send?template=alertmanager", { method: "POST", headers: adminHeaders(), body });
     expect(((await all.json()) as { sent: number }).sent).toBe(1);
     expect((await messages()).at(-1)).toMatchObject({ title: "[FIRING:2] HighLatency", group_name: "alerts" });
+  });
+
+  it("reads a Discord multipart body's payload_json", async () => {
+    const key = await subscribe("hook-4");
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify({ username: "bot", content: "with a file" }));
+    form.set("files[0]", new Blob(["x"]), "x.txt");
+    const res = await call(`/${key}?template=discord`, { method: "POST", body: form });
+    expect(res.status).toBe(200);
+    expect((await messages()).at(-1)).toMatchObject({ title: "bot", body: "with a file", group_name: "discord" });
   });
 
   it("rejects an unknown template, a non-JSON body and a GET", async () => {
