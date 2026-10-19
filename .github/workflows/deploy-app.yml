@@ -1,0 +1,55 @@
+name: Deploy app
+
+# Deploys the project's own instance (push.biubiubiu.app) when the app changes on main.
+# Its personal wrangler config lives in the WRANGLER_LOCAL_JSONC secret, as wrangler.local.jsonc
+# does on a laptop. Forks skip this; use the Deploy to Cloudflare button or Workers Builds instead.
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - workers/**
+      - migrations/**
+      - public/**
+      - package.json
+      - package-lock.json
+      - wrangler.jsonc
+      - vite.config.ts
+      - react-router.config.ts
+      - tsconfig*.json
+      - .github/workflows/deploy-app.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-app
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'chada/biubiubiu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://push.biubiubiu.app
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Write wrangler.local.jsonc
+        env:
+          WRANGLER_LOCAL_JSONC: ${{ secrets.WRANGLER_LOCAL_JSONC }}
+        run: |
+          test -n "$WRANGLER_LOCAL_JSONC" || { echo "::error::Set the WRANGLER_LOCAL_JSONC secret"; exit 1; }
+          printf '%s\n' "$WRANGLER_LOCAL_JSONC" > wrangler.local.jsonc
+      # Applies pending D1 migrations, builds, and deploys.
+      - run: npm run deploy

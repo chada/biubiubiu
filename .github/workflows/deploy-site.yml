@@ -1,0 +1,46 @@
+name: Deploy site
+
+# Deploys biubiubiu.app when the site, or the app screens and READMEs it renders, change on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - app/**
+      - public/**
+      - doc/readme/**
+      - README.md
+      - package.json
+      - package-lock.json
+      - .github/workflows/deploy-site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'chada/biubiubiu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: site
+      url: https://biubiubiu.app
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      GA_ID: ${{ vars.GA_ID }}
+      GTM_ID: ${{ vars.GTM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Builds, deploys, then asks IndexNow search engines to recrawl.
+      - run: npm run site:deploy

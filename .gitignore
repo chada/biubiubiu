@@ -26,3 +26,6 @@ wrangler.*.local.jsonc
 /.claude/settings.local.json
 /.claude/*.lock
 /site/video/.stills/
+
+# Internal design notes, kept local
+/doc/design/

@@ -1,4 +1,4 @@
-// Passkey (WebAuthn) checks for high-risk answers. See doc/design/passkey-approvals.md.
+// Passkey (WebAuthn) checks for high-risk answers.
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Hono } from 'hono';
 import { isAccountsMode } from './accounts';

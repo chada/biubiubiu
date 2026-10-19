@@ -3,7 +3,6 @@
 	// The marketing site at https://biubiubiu.app: static assets, plus worker.js for byte ranges
 	// on the hero video. Separate from the app's wrangler.jsonc / wrangler.local.jsonc on purpose.
 	"name": "biubiubiu-site",
-	"account_id": "",
 	"compatibility_date": "2026-09-01",
 	"main": "./worker.js",
 	"assets": {
