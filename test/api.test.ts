@@ -1058,20 +1058,15 @@ describe("push service status handling", () => {
     expect(await deviceCount()).toBe(0);
   });
 
-  it("updates last_seen_at only when a push succeeds", async () => {
+  it("leaves last_seen_at alone when a push is accepted", async () => {
+    // web.push.apple.com answers 201 for deleted Home Screen apps: not a sign of life.
     const device = await subscribe(`${PUSH_HOST}/one`);
     await env.DB.prepare("UPDATE devices SET last_seen_at = 1").run();
-    const lastSeen = async () =>
-      (await env.DB.prepare("SELECT last_seen_at FROM devices WHERE id = ?").bind(device.id).first<{
-        last_seen_at: number;
-      }>())?.last_seen_at;
-
-    await sendWith(scriptedPush(status(400)));
-    expect(await lastSeen()).toBe(1);
-
-    const before = Date.now();
-    await sendWith(scriptedPush(status(201)));
-    expect(await lastSeen()).toBeGreaterThanOrEqual(before);
+    expect((await sendWith(scriptedPush(status(201)))).sent).toBe(1);
+    const row = await env.DB.prepare("SELECT last_seen_at FROM devices WHERE id = ?")
+      .bind(device.id)
+      .first<{ last_seen_at: number }>();
+    expect(row?.last_seen_at).toBe(1);
   });
 
   it("sends with bounded concurrency and logs every device", async () => {
@@ -1657,6 +1652,74 @@ describe("retention cleanup", () => {
 
     await runCleanup({ ...(env as unknown as Env), RETENTION_DAYS: "1" });
     expect(await remaining()).toEqual({ logs: [1], scheduled: ["old-pending"] });
+  });
+});
+
+describe("device activity", () => {
+  const DAY = 24 * 3600_000;
+  const lastSeen = async (id: string) =>
+    (await env.DB.prepare("SELECT last_seen_at FROM devices WHERE id = ?").bind(id).first<{ last_seen_at: number | null }>())
+      ?.last_seen_at;
+  const setLastSeen = (id: string, at: number | null) =>
+    env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").bind(at, id).run();
+
+  it("records a device-secret request, at most once an hour", async () => {
+    const me = await subscribe(`${PUSH_HOST}/active`);
+    const headers = { Authorization: `Device ${me.deviceSecret}` };
+
+    // Seen 30 minutes ago: an inbox fetch does not rewrite it.
+    const recent = Date.now() - 30 * 60_000;
+    await setLastSeen(me.id, recent);
+    expect((await call("/api/me/messages", { headers })).status).toBe(200);
+    expect(await lastSeen(me.id)).toBe(recent);
+
+    // Seen two hours ago: the next request updates it.
+    await setLastSeen(me.id, Date.now() - 2 * 3600_000);
+    const before = Date.now();
+    expect((await call("/api/me", { headers })).status).toBe(200);
+    expect(await lastSeen(me.id)).toBeGreaterThanOrEqual(before);
+
+    // Never recorded: the first request does.
+    await setLastSeen(me.id, null);
+    expect((await call("/api/me/seen", { method: "POST", headers })).status).toBe(204);
+    expect(await lastSeen(me.id)).toBeGreaterThanOrEqual(before);
+  });
+
+  it("does not count admin requests or a wrong secret", async () => {
+    const me = await subscribe(`${PUSH_HOST}/admin-only`);
+    await setLastSeen(me.id, 1);
+    expect((await call("/api/devices", { headers: authHeaders() })).status).toBe(200);
+    expect((await call("/api/me", { headers: { Authorization: "Device wrong" } })).status).toBe(401);
+    expect(await lastSeen(me.id)).toBe(1);
+  });
+
+  it("prunes devices silent for DEVICE_INACTIVE_DAYS", async () => {
+    const active = await subscribe(`${PUSH_HOST}/p-active`);
+    const silent = await subscribe(`${PUSH_HOST}/p-silent`);
+    const legacy = await subscribe(`${PUSH_HOST}/p-legacy`);
+    const legacyOld = await subscribe(`${PUSH_HOST}/p-legacy-old`);
+    await setLastSeen(active.id, Date.now() - 2 * DAY);
+    await setLastSeen(silent.id, Date.now() - 40 * DAY);
+    // No last_seen_at: falls back to updated_at, so a recently updated device is kept.
+    await env.DB.prepare("UPDATE devices SET last_seen_at = NULL, updated_at = ?, created_at = ? WHERE id = ?")
+      .bind(Date.now() - DAY / 2, Date.now() - 400 * DAY, legacy.id)
+      .run();
+    await env.DB.prepare("UPDATE devices SET last_seen_at = NULL, updated_at = ?, created_at = ? WHERE id = ?")
+      .bind(Date.now() - 50 * DAY, Date.now() - 400 * DAY, legacyOld.id)
+      .run();
+
+    // "0" turns pruning off.
+    expect((await runCleanup({ ...(env as unknown as Env), DEVICE_INACTIVE_DAYS: "0" })).devices).toBe(0);
+    expect(await deviceCount()).toBe(4);
+
+    const result = await runCleanup(env as unknown as Env);
+    expect(result.devices).toBe(2);
+    const ids = await env.DB.prepare("SELECT id FROM devices ORDER BY id").all<{ id: string }>();
+    expect(ids.results!.map((r) => r.id).sort()).toEqual([active.id, legacy.id].sort());
+
+    // A shorter window takes the device seen two days ago too.
+    expect((await runCleanup({ ...(env as unknown as Env), DEVICE_INACTIVE_DAYS: "1" })).devices).toBe(1);
+    expect(await deviceCount()).toBe(1);
   });
 });
 

@@ -228,8 +228,32 @@ export async function bulkChangeDevices(db: D1Database, ids: string[], change: B
   return results.slice(0, unique.length).flatMap((r) => r.results.map((row) => row.id));
 }
 
-export function touchDeviceStatement(db: D1Database, id: string, at: number): D1PreparedStatement {
-  return db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').bind(at, id);
+/** A device's last_seen_at is rewritten at most this often, so inbox polling stays read-only. */
+export const DEVICE_TOUCH_INTERVAL_MS = 3600_000;
+
+/**
+ * Records that the device itself contacted the server (it holds the device secret).
+ * Skips the write while the stored value is younger than DEVICE_TOUCH_INTERVAL_MS.
+ */
+export async function touchDeviceActivity(db: D1Database, device: DeviceRow, now = Date.now()): Promise<void> {
+  if (device.last_seen_at !== null && now - device.last_seen_at < DEVICE_TOUCH_INTERVAL_MS) return;
+  await db
+    .prepare('UPDATE devices SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)')
+    .bind(now, device.id, now - DEVICE_TOUCH_INTERVAL_MS)
+    .run();
+}
+
+/**
+ * Deletes devices with no activity since `before`. A row without last_seen_at falls back
+ * to updated_at, then created_at, so a device is never judged on a missing value.
+ */
+export async function pruneInactiveDevices(db: D1Database, before: number): Promise<number> {
+  // Counted with RETURNING: meta.changes would include the cascaded device_groups rows.
+  const { results } = await db
+    .prepare('DELETE FROM devices WHERE COALESCE(last_seen_at, updated_at, created_at) < ? RETURNING id')
+    .bind(before)
+    .all<{ id: string }>();
+  return results.length;
 }
 
 // ---------------------------------------------------------------- device groups

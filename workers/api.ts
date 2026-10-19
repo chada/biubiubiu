@@ -462,6 +462,9 @@ async function deviceAccount(c: Context<AppEnv>, device: DeviceRow) {
   return { signedIn: Boolean(user), owner, ...(user ? { email: user.email, name: user.name } : {}) };
 }
 
+/** Service-worker heartbeat: the device middleware has already recorded the activity. */
+api.post('/api/me/seen', (c) => c.body(null, 204));
+
 api.get('/api/me', async (c) => {
   const device = c.get('device');
   const account = await deviceAccount(c, device);

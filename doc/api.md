@@ -185,9 +185,16 @@ A subscribed device reads its own inbox with `Authorization: Device <deviceSecre
 Tokens, the master key and the admin session cookie are not accepted here, and the
 device secret is not accepted anywhere else.
 
+A device's `lastSeenAt` is the last time the device itself contacted the server:
+subscribing, or any request with its device secret (written at most once an hour). An
+accepted push does not count, because push services accept pushes for apps that were
+removed long ago. The hourly cleanup deletes devices not seen for `DEVICE_INACTIVE_DAYS`
+(default 30, `0` turns it off).
+
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
+| `POST /api/me/seen` | Heartbeat (`204`). The service worker calls it at most hourly when a push arrives, so a device that only receives pushes still counts as seen |
 | `GET /api/me/messages` (`?group=&limit=&cursor=&open=`) | Messages delivered to this device (sent, not hidden, unexpired), newest first, with this device's `unread` count and `nextCursor` for the next page (`before=` still works). `open=1` lists only questions still waiting for an answer |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/:id/unread` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
