@@ -3,7 +3,7 @@ import { parseJsonArray } from './util';
 import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
 const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
-  user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id`;
+  user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id, install_hash`;
 
 // ---------------------------------------------------------------- devices
 
@@ -36,6 +36,14 @@ export function getDeviceBySecretHash(db: D1Database, secretHash: string): Promi
     .first<DeviceRow>();
 }
 
+/** The most recently updated device registered by this install cookie. */
+export function getDeviceByInstallHash(db: D1Database, installHash: string): Promise<DeviceRow | null> {
+  return db
+    .prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE install_hash = ? ORDER BY updated_at DESC LIMIT 1`)
+    .bind(installHash)
+    .first<DeviceRow>();
+}
+
 export async function countDevices(db: D1Database): Promise<number> {
   const row = await db.prepare('SELECT COUNT(*) AS count FROM devices').first<{ count: number }>();
   return row?.count ?? 0;
@@ -53,7 +61,7 @@ export async function deviceStats(db: D1Database): Promise<{ total: number; disa
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          device_key = excluded.device_key,
          name = excluded.name,
@@ -66,7 +74,8 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
          disabled = excluded.disabled,
          updated_at = excluded.updated_at,
          last_seen_at = excluded.last_seen_at,
-         secret_hash = excluded.secret_hash`
+         secret_hash = excluded.secret_hash,
+         install_hash = excluded.install_hash`
     )
     .bind(
       row.id,
@@ -83,7 +92,8 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
       row.updated_at,
       row.last_seen_at,
       row.secret_hash,
-      row.owner_id
+      row.owner_id,
+      row.install_hash
     )
     .run();
 }
