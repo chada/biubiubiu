@@ -3,6 +3,8 @@ import { deliverMessage } from './deliver';
 import { isEmptyMessage, normalizeMessage, passkeyRequirementError } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
 import { getDeviceByKey } from './store';
+import { isNtfyPublish, ntfyJsonParams, ntfyTextParams } from './ntfy';
+import { TEMPLATE_NAMES, applyTemplate, isTemplateName, readWebhookPayload } from './templates';
 
 export interface BarkPathInfo {
   kind: 'device' | 'push';
@@ -135,10 +137,25 @@ async function deviceNotFound(env: Env, request: Request): Promise<Response> {
 /** Handles Bark-compatible GET/POST /:key/... and POST /push. Returns null when the path is not a push request. */
 export async function handleBarkRequest(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
+  if (url.pathname === '/' && request.method === 'POST' && isJson(request)) {
+    // ntfy's JSON publish: {"topic": "<deviceKey>", "message": …}
+    const publish = await ntfyJsonParams(request);
+    if (!publish) return barkEnvelope(400, 'missing topic (a device key)', undefined, 400);
+    return sendToDevice(request, env, publish.topic, publish.params);
+  }
   const path = parseBarkPath(url.pathname);
   if (!path) return null;
   if (request.method !== 'GET' && request.method !== 'POST') {
     return barkEnvelope(405, 'method not allowed', undefined, 405);
+  }
+
+  const template = url.searchParams.get('template');
+  if (template !== null) return handleTemplatedRequest(request, env, url, path, template);
+  if (path.kind === 'device' && request.method === 'POST' && (await isNtfyPublish(request, url))) {
+    if (path.pathTitle !== undefined || path.pathBody !== undefined) {
+      return barkEnvelope(400, 'a plain-text body goes to /:deviceKey alone', undefined, 400);
+    }
+    return sendToDevice(request, env, path.deviceKey!, await ntfyTextParams(request, url));
   }
 
   const params = await collectParams(request, url);
@@ -188,6 +205,54 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
   if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
 
   const input = barkMessage(params, path);
+  const passkeyError = passkeyRequirementError(params.requirePasskey, input);
+  if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
+  const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });
+  return barkEnvelope(200, 'success', result);
+}
+
+/**
+ * POST /:deviceKey?template=<name>: a third-party webhook body mapped by a template. The device
+ * key in the URL is the credential, so services that can't set headers (GitHub) work as-is.
+ * Message params come only from the template and the query, never from the webhook's own fields.
+ */
+async function handleTemplatedRequest(
+  request: Request,
+  env: Env,
+  url: URL,
+  path: BarkPathInfo,
+  template: string
+): Promise<Response> {
+  if (path.kind !== 'device') return barkEnvelope(400, 'template works on /:deviceKey and /api/send', undefined, 400);
+  if (request.method !== 'POST') return barkEnvelope(405, 'template needs a POST', undefined, 405);
+  if (!isTemplateName(template)) {
+    return barkEnvelope(400, `unknown template; one of ${TEMPLATE_NAMES.join(', ')}`, undefined, 400);
+  }
+
+  const payload = await readWebhookPayload(request);
+  if (!payload) return barkEnvelope(400, 'template needs a JSON object body', undefined, 400);
+  const query = Object.fromEntries(url.searchParams);
+  const params = applyTemplate(template, payload, request.headers, {
+    ...query,
+    ...(path.pathTitle !== undefined && { title: path.pathTitle }),
+    ...(path.pathSubtitle !== undefined && { subtitle: path.pathSubtitle }),
+    ...(path.pathBody !== undefined && { body: path.pathBody }),
+  });
+  return sendToDevice(request, env, path.deviceKey!, params);
+}
+
+function isJson(request: Request): boolean {
+  return (request.headers.get('Content-Type') ?? '').includes('application/json');
+}
+
+/** Sends message params to one device whose key is the credential (templates and ntfy-style publishing). */
+async function sendToDevice(request: Request, env: Env, deviceKey: string, params: Record<string, unknown>): Promise<Response> {
+  const device = await getDeviceByKey(env.DB, deviceKey);
+  if (!device || device.disabled) return deviceNotFound(env, request);
+  if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
+
+  const input = normalizeMessage(params);
+  if (isEmptyMessage(input)) input.body = 'Empty Message';
   const passkeyError = passkeyRequirementError(params.requirePasskey, input);
   if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
   const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });

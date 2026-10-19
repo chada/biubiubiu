@@ -16,6 +16,7 @@ Envía notificaciones desde cualquier script, tarea cron, flujo de CI/CD o agent
 - **Destinos flexibles**: difunde a todos los dispositivos, filtra por grupos o apunta con precisión a dispositivos seleccionados.
 - **Centro de mensajes integrado**: cada push se archiva en el servidor con soporte para Markdown, filtros por grupo, insignias de no leídos y caducidad por TTL.
 - **Actualización en el sitio**: reutiliza el mismo `id` para actualizar una notificación existente en pantalla (ideal para barras de progreso y cambios de estado).
+- **Plantillas de webhook**: apunta los webhooks de GitHub, Grafana o Alertmanager directamente a tu servidor con `?template=github`, acepta todo lo que pueda publicar en Slack o Discord, o adapta cualquier JSON con `{{marcadores}}`. Las herramientas con soporte integrado para ntfy también pueden publicar aquí.
 - **Envíos programados**: añade mensajes a la cola con `scheduledAt` y deja que el cron, que se ejecuta cada minuto, los entregue.
 - **Cifrado de extremo a extremo**: las cargas AES-CBC se descifran en el dispositivo; el servidor solo almacena texto cifrado.
 - **Soporte nativo para MCP**: los agentes de IA pueden enviar y consultar notificaciones directamente mediante `POST /mcp`.

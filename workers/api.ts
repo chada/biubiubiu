@@ -25,6 +25,7 @@ import {
 import { accountApi, endUserSession, gateResponse, optionalUser, principalAccount } from './account-api';
 import { getUserById, listUsersWithDeviceCounts } from './account-store';
 import { isAccountsMode } from './accounts';
+import { TEMPLATE_NAMES, applyTemplate, isTemplateName, readWebhookPayload } from './templates';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage, notifyQuestionClosed } from './deliver';
 import {
   DEFAULT_GROUP_ID,
@@ -163,11 +164,38 @@ export function publicToken(row: ApiTokenRow) {
   };
 }
 
+/**
+ * `?template=<name>`: message params from a webhook body mapped by that template, with the
+ * query's message params on top. The target comes from the query too (`toGroup`, `userId`,
+ * or a comma-separated `deviceKeys`). An error message instead when the template or body is bad.
+ */
+async function templatedParams(request: Request, template: string): Promise<Record<string, unknown> | string> {
+  if (!isTemplateName(template)) return `unknown template; one of ${TEMPLATE_NAMES.join(', ')}`;
+  const payload = await readWebhookPayload(request);
+  if (!payload) return 'template needs a JSON object body';
+  const query = Object.fromEntries(new URL(request.url).searchParams);
+  const params = applyTemplate(template, payload, request.headers, query);
+  return {
+    ...params,
+    deviceKeys: query.deviceKeys?.split(',').map((k) => k.trim()).filter(Boolean),
+    toGroup: query.toGroup,
+    userId: query.userId,
+  };
+}
+
 /** Shared by /api/send and /api/schedule: rate limit, parse, then queue or deliver now. */
 async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): Promise<Response> {
   if (await overSendLimit(c.env, c.get('principal').rateKey)) return sendLimitResponse();
 
-  const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
+  const template = c.req.query('template');
+  let body: Record<string, unknown>;
+  if (template !== undefined) {
+    const templated = await templatedParams(c.req.raw, template);
+    if (typeof templated === 'string') return errorResponse(400, templated);
+    body = templated;
+  } else {
+    body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
+  }
   const input = normalizeMessage(body);
   if (input.choices) input.askedBy = askerKey(c.get('principal'));
   const target = scopedTarget(normalizeTarget(body), c.get('principal'));
