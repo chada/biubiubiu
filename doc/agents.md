@@ -9,6 +9,7 @@ walk away from the terminal. There are three pieces; use any combination.
 - [MCP server](#mcp-server): gives the agent a `send_notification` tool
 - [Agent skill](#agent-skill): teaches the agent *when* and *how* to notify
 - [Claude Code hooks](#claude-code-hooks): notifies on every stop or prompt, without relying on the model
+- [Answering Claude Code from your phone](#answering-claude-code-from-your-phone): Allow / Deny buttons for permission prompts, questions and plans
 
 All examples use `https://push.example.com`; replace it with your own domain.
 
@@ -175,6 +176,9 @@ case "$event" in
     markdown=$reply
     level="active" ;;
   Notification)
+    # biubiubiu-approve.sh already put this prompt on your phone, with buttons.
+    [ "$(jq -r '.notification_type // empty' <<<"$input")" = permission_prompt ] &&
+      [ -n "$(ls "${TMPDIR:-/tmp}/biubiubiu-claude/$session" 2>/dev/null)" ] && exit 0
     title="🙋 Claude needs you · $where"
     body=$(jq -r '.message // "Waiting for your input."' <<<"$input")
     level="timeSensitive" ;;
@@ -223,3 +227,88 @@ Notes:
   `markdown`, so tapping the notification opens it in the message center.
 - To test without Claude Code:
   `echo '{"hook_event_name":"Stop","cwd":"'"$PWD"'","session_id":"test"}' | ~/.claude/hooks/biubiubiu.sh`
+
+## Answering Claude Code from your phone
+
+The hook above tells you Claude is waiting; [`hooks/claude-code/biubiubiu-approve.sh`](../hooks/claude-code/biubiubiu-approve.sh)
+lets you answer from your phone. When Claude Code asks for permission, the
+script pushes the request as a [question](api.md#questions) and returns your
+tap to Claude Code as the decision:
+
+| Claude Code asks | Buttons | Typed reply (**Reply…**) |
+| --- | --- | --- |
+| Permission for a tool (shows the command, file or URL) | **Allow**, **Allow always** (when Claude Code suggests a rule, like the dialog's "don't ask again"), **Deny** | Denies, and passes your text to Claude, e.g. "use pnpm instead" |
+| `AskUserQuestion` | The question's options, one notification per question | Your own answer ("Other") |
+| A plan (`ExitPlanMode`) | **Approve**, **Keep planning** | Feedback on the plan |
+
+The dialog on your computer stays open while the phone waits, and whichever
+side answers first wins. A request you answer at the computer is withdrawn from
+your phone. By default the push goes out only after 10 seconds without an
+answer, so you are not pinged while you sit at the desk.
+
+Android and desktop browsers show the buttons on the notification itself
+(Chrome shows the first two). iOS doesn't support notification buttons for web
+apps, so on an iPhone you tap the notification and answer in the app.
+
+Install the script (it needs `jq` and `curl`, and reads the same
+[credentials](#credentials)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/chada/biubiubiu/main/hooks/claude-code/biubiubiu-approve.sh -o ~/.claude/hooks/biubiubiu-approve.sh
+```
+
+```bash
+chmod +x ~/.claude/hooks/biubiubiu-approve.sh
+```
+
+Register it in `~/.claude/settings.json`. `PermissionRequest` waits for your
+answer, so give it a timeout longer than the question's (30 minutes by
+default). The other events only withdraw requests you answered at the
+computer, so they run `async` and never slow Claude Code down:
+
+```json
+{
+  "hooks": {
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu-approve.sh", "timeout": 1900 }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu-approve.sh", "async": true }] }
+    ],
+    "PostToolUseFailure": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu-approve.sh", "async": true }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu-approve.sh", "async": true }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu-approve.sh", "async": true }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "~/.claude/hooks/biubiubiu-approve.sh", "async": true }] }
+    ]
+  }
+}
+```
+
+If you also use the notification hook above, keep it: it skips permission
+prompts that are already on your phone with buttons, and still tells you when
+Claude finishes or sits idle.
+
+Optional settings, in `~/.config/biubiubiu/env`:
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `BIUBIUBIU_ASK_AFTER` | `10` | Seconds to wait for an answer at the computer before pushing; `0` pushes at once |
+| `BIUBIUBIU_ASK_TIMEOUT` | `1800` | Seconds the question stays answerable; after that the dialog is left to you. Keep the hook's `timeout` above it |
+| `BIUBIUBIU_ASK_PASSKEY` | unset | `1` makes **Allow** and **Allow always** need Face ID or Touch ID ([passkeys](api.md#high-risk-answers-passkeys)); **Deny** stays one tap |
+
+Notes:
+
+- Anything that fails (no credentials, no network, the question expires) leaves
+  the decision to the dialog, as if the hook weren't installed. A deny rule in
+  your settings still wins over **Allow**.
+- The request goes to your server and is archived until it is answered or
+  withdrawn, so the command or file path it shows leaves your machine.
+- To test, start a session with `claude --settings` pointing at a file with
+  only these hooks, and ask it to run a command it needs permission for.
