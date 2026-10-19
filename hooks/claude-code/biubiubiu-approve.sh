@@ -145,8 +145,15 @@ case "$tool" in
       full=$(jq -r --arg r "$reply" '[.options[].label | select(.[:40] == $r)] | first // $r' <<<"$qj")
       answers=$(jq -c --arg q "$text" --arg a "$full" '. + {($q): $a}' <<<"$answers")
       j=$((j + 1))
-      # Each question is a new notification.
-      [ "$j" -lt "$n" ] && { notif="claude-ask-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"; sent=""; }
+      # Each question is a new notification; cleanup reads its id from the state file.
+      if [ "$j" -lt "$n" ]; then
+        still_open || { tidy; exit 0; }
+        rm -f "$state"
+        notif="claude-ask-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+        state="$pending/$notif"
+        sent=""
+        echo "$$ $notif $tool $key" >"$state"
+      fi
     done
     decide "$(jq -c --argjson a "$answers" '{behavior: "allow", updatedInput: (.tool_input + {answers: $a})}' <<<"$input")" ;;
 
@@ -170,7 +177,7 @@ case "$tool" in
   WebFetch) detail=$(jq -r '.tool_input.url' <<<"$input") ;;
   *) detail=$(jq -c '.tool_input' <<<"$input") ;;
 esac
-detail=$(printf '%s' "$detail" | head -c 1500)
+detail=$(printf '%s' "$detail" | jq -Rrs 'if length > 1500 then .[:1500] + "…" else . end')
 name=$tool
 case "$tool" in mcp__*) name=$(awk -F__ '{print $2 ": " $3}' <<<"$tool") ;; esac
 
@@ -179,7 +186,7 @@ rules=$(jq -c '[.permission_suggestions[]? | select(.type == "addRules")]' <<<"$
 choices='["Allow","Deny"]'
 [ "$rules" != "[]" ] && choices='["Allow","Allow always","Deny"]'
 passkey=null
-[ "$BIUBIUBIU_ASK_PASSKEY" = 1 ] && passkey='["Allow","Allow always"]'
+[ "$BIUBIUBIU_ASK_PASSKEY" = 1 ] && passkey=$(jq -c 'map(select(. != "Deny"))' <<<"$choices")
 
 ask "🔐 $name · $where" "$detail" "$choices" "" "$passkey" || give_up
 reply=$answer
