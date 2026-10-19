@@ -8,6 +8,7 @@ All examples use `https://push.example.com`; replace it with your own domain.
 - [Rate limits](#rate-limits)
 - [CORS](#cors)
 - [Bark-compatible endpoints](#bark-compatible-endpoints)
+- [Webhook templates](#webhook-templates)
 - [JSON API](#json-api)
 - [User accounts](#user-accounts)
 - [MCP](#mcp)
@@ -137,6 +138,43 @@ sent with the body `Empty Message`.
 \* `sound`/`call`/`volume` are accepted for compatibility but ignored — Web Push
 cannot control sounds or critical alerts. See [Platform notes](platforms.md) for
 other Web Push limitations.
+
+## Webhook templates
+
+Point a service's webhook straight at biubiubiu and a template turns its JSON into a
+readable notification, with no script in between. Add `?template=<name>` to either
+send route:
+
+```bash
+# Device key in the URL, for services that can't set headers (GitHub)
+https://push.example.com/<deviceKey>?template=github
+
+# API token with the send scope; pick the target in the query (toGroup, userId, or deviceKeys=a,b)
+curl -X POST "https://push.example.com/api/send?template=alertmanager&toGroup=oncall" \
+  -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" -d @alert.json
+```
+
+| Template | Maps | Notes |
+| --- | --- | --- |
+| `github` | `push`, `pull_request`, `issues`, `issue_comment`, `release`, `workflow_run`, `star`, `ping`; other events become a one-line summary | Reads `X-GitHub-Event`. Either content type works (`application/json`, or GitHub's default form body). A PR, issue or workflow run updates one notification in place. A failed run is `timeSensitive`. Group `github` |
+| `alertmanager` | Prometheus Alertmanager's webhook | `[FIRING:2] HighLatency` with one line per alert (its `summary`). Firing is `timeSensitive`, and the resolved notification replaces the firing one. Group `alerts` |
+| `grafana` | Grafana alerting's webhook contact point | Same as `alertmanager`, but uses Grafana's title and links to the panel or dashboard |
+| `custom` | Any JSON object | Build the message yourself with placeholders (below). With no `title` or `body` set, the body is the JSON itself. Group `webhook` |
+
+Message parameters in the query string (the ones listed for the Bark endpoints, such as
+`title`, `body`, `group`, `level`, `url`, `id`) override what the template produces. In their
+values, `{{dot.path}}` is filled in from the webhook body, with arrays indexed by number:
+
+```text
+/<deviceKey>?template=custom&title={{job.name}}&body=Exit%20code%20{{job.result.code}}
+/api/send?template=alertmanager&level=critical&body={{commonAnnotations.description}}
+```
+
+The webhook body's own fields never become message parameters. For example, GitHub's
+`action` is not read as the notification's `action`. Template sends need `POST`, count
+against the same rate limit, and return the same responses as the route they use.
+Services that already speak Bark, such as Uptime Kuma, need no template: use the
+[Bark-compatible endpoints](#bark-compatible-endpoints).
 
 ## JSON API
 
