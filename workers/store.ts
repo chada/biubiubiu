@@ -530,12 +530,17 @@ export async function countUnread(db: D1Database): Promise<number> {
   return row?.count ?? 0;
 }
 
+// Reading a message acknowledges it: its re-alerts stop (here and in the device inbox below).
+
 export async function markMessageRead(db: D1Database, id: string): Promise<void> {
-  await db.prepare('UPDATE messages SET read = 1 WHERE id = ?').bind(id).run();
+  await db.batch([
+    db.prepare('UPDATE messages SET read = 1 WHERE id = ?').bind(id),
+    db.prepare('DELETE FROM realerts WHERE message_id = ?').bind(id),
+  ]);
 }
 
 export async function markAllMessagesRead(db: D1Database): Promise<void> {
-  await db.prepare('UPDATE messages SET read = 1 WHERE read = 0').run();
+  await db.batch([db.prepare('UPDATE messages SET read = 1 WHERE read = 0'), db.prepare('DELETE FROM realerts')]);
 }
 
 export async function deleteMessage(db: D1Database, id: string): Promise<number> {
@@ -680,14 +685,17 @@ export async function countDeviceUnread(db: D1Database, deviceId: string): Promi
   return row?.count ?? 0;
 }
 
+/** The caller checked that `id` is in this device's inbox. */
 export async function markDeviceMessageRead(db: D1Database, deviceId: string, id: string): Promise<void> {
-  await db
-    .prepare(
-      `UPDATE push_logs SET read_at = ?
-       WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NULL`
-    )
-    .bind(Date.now(), deviceId, id)
-    .run();
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE push_logs SET read_at = ?
+         WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NULL`
+      )
+      .bind(Date.now(), deviceId, id),
+    db.prepare('DELETE FROM realerts WHERE message_id = ?').bind(id),
+  ]);
 }
 
 export async function markDeviceMessageUnread(db: D1Database, deviceId: string, id: string): Promise<void> {
@@ -701,13 +709,20 @@ export async function markDeviceMessageUnread(db: D1Database, deviceId: string, 
 }
 
 export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string): Promise<void> {
-  await db
-    .prepare(
-      `UPDATE push_logs SET read_at = ?
-       WHERE device_id = ? AND status = 'sent' AND hidden = 0 AND read_at IS NULL`
-    )
-    .bind(Date.now(), deviceId)
-    .run();
+  await db.batch([
+    db
+      .prepare(
+        `DELETE FROM realerts WHERE message_id IN (
+           SELECT message_id FROM push_logs WHERE device_id = ? AND status = 'sent' AND hidden = 0)`
+      )
+      .bind(deviceId),
+    db
+      .prepare(
+        `UPDATE push_logs SET read_at = ?
+         WHERE device_id = ? AND status = 'sent' AND hidden = 0 AND read_at IS NULL`
+      )
+      .bind(Date.now(), deviceId),
+  ]);
 }
 
 /** Hides a message from one device's inbox; the archived message itself is kept. */
@@ -750,7 +765,8 @@ export interface PushLogWithMessage extends PushLogRow {
   message_group: string | null;
 }
 
-export const PUSH_LOG_STATUSES = ['sent', 'failed', 'skipped'] as const;
+/** `realert`: a critical message pushed again to a device that already has it in its inbox. */
+export const PUSH_LOG_STATUSES = ['sent', 'failed', 'skipped', 'realert'] as const;
 export type PushLogStatus = (typeof PUSH_LOG_STATUSES)[number];
 
 export interface PushLogListOptions {
@@ -915,6 +931,65 @@ export async function completeScheduled(
     .prepare('UPDATE scheduled SET status = ?, sent_at = ?, error = ? WHERE id = ?')
     .bind(status, Date.now(), error ?? null, id)
     .run();
+}
+
+// ---------------------------------------------------------------- re-alerts
+
+export async function insertRealert(
+  db: D1Database,
+  row: { message_id: string; payload: string; retry_seconds: number; next_alert_at: number; expire_at: number }
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO realerts (message_id, payload, retry_seconds, next_alert_at, expire_at) VALUES (?, ?, ?, ?, ?)`
+    )
+    .bind(row.message_id, row.payload, row.retry_seconds, row.next_alert_at, row.expire_at)
+    .run();
+}
+
+/**
+ * Drops re-alerts whose next one falls after `expire_at`, then lists those due at `at`. A due
+ * re-alert still goes out when the cron runs a little after `expire_at`.
+ */
+export async function dueRealerts(
+  db: D1Database,
+  at: number,
+  limit = 50
+): Promise<{ message_id: string; next_alert_at: number; retry_seconds: number }[]> {
+  await db.prepare('DELETE FROM realerts WHERE next_alert_at > expire_at').run();
+  const { results } = await db
+    .prepare(
+      `SELECT message_id, next_alert_at, retry_seconds FROM realerts
+       WHERE next_alert_at <= ? ORDER BY next_alert_at LIMIT ?`
+    )
+    .bind(at, limit)
+    .all<{ message_id: string; next_alert_at: number; retry_seconds: number }>();
+  return results ?? [];
+}
+
+/** Moves a due re-alert to `next`; its payload, or null when another run claimed it first. */
+export async function claimRealert(db: D1Database, messageId: string, due: number, next: number): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `UPDATE realerts SET next_alert_at = ? WHERE message_id = ? AND next_alert_at = ? RETURNING payload`
+    )
+    .bind(next, messageId, due)
+    .first<{ payload: string }>();
+  return row?.payload ?? null;
+}
+
+/** Ends a message's re-alerts without it being read (its sender's account is gone). */
+export async function ackRealert(db: D1Database, messageId: string): Promise<void> {
+  await db.prepare('DELETE FROM realerts WHERE message_id = ?').bind(messageId).run();
+}
+
+/** Devices that already have `messageId` in their inbox. */
+export async function devicesWithMessage(db: D1Database, messageId: string): Promise<Set<string>> {
+  const { results } = await db
+    .prepare(`SELECT DISTINCT device_id FROM push_logs WHERE message_id = ? AND status = 'sent'`)
+    .bind(messageId)
+    .all<{ device_id: string }>();
+  return new Set((results ?? []).map((r) => r.device_id));
 }
 
 // ---------------------------------------------------------------- api tokens

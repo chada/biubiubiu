@@ -167,6 +167,7 @@ export const es = {
   "activity.status.sent": "Enviado",
   "activity.status.failed": "Fallido",
   "activity.status.skipped": "Omitido",
+  "activity.status.realert": "Alerta repetida",
   "activity.filter.status": "Estado",
   "activity.filter.allStatuses": "Todos los estados",
   "activity.filter.device": "Dispositivo",

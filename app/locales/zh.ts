@@ -164,6 +164,7 @@ export const zh = {
   "activity.status.sent": "已送达",
   "activity.status.failed": "失败",
   "activity.status.skipped": "已跳过",
+  "activity.status.realert": "再次提醒",
   "activity.filter.status": "状态",
   "activity.filter.allStatuses": "全部状态",
   "activity.filter.device": "设备",

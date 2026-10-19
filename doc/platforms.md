@@ -31,3 +31,6 @@ Web Push on iOS cannot:
 Accordingly, `sound`, `call` and `volume` are accepted but ignored, `level` is
 mapped to the Web Push `Urgency` header (delivery priority only), and
 `icon`/`image` are best-effort.
+
+What Web Push can do is send again: a `critical` message with `retry` is
+[re-alerted](api.md#re-alerts) until it is opened or marked read.

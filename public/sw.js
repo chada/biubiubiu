@@ -212,6 +212,7 @@ async function handlePush(event) {
         choices: data.choices ?? plain.choices,
         allowText: data.allowText ?? plain.allowText,
         passkeyChoices: data.passkeyChoices ?? plain.passkeyChoices,
+        ack: data.ack,
       };
     } catch {
       data = texts.undecryptable;
@@ -261,6 +262,7 @@ async function handlePush(event) {
       messageId: data.messageId || "",
       choices: Array.isArray(data.choices) ? data.choices : [],
       question: Boolean(isQuestion),
+      ack: data.ack === true,
     },
   };
   // Answers the asker marked high-risk need a passkey, which only the app can ask for.
@@ -341,6 +343,21 @@ async function answerQuestion(messageId, choice) {
   }
 }
 
+/** Marks a message read, which acknowledges it and stops its re-alerts. Best effort. */
+async function acknowledge(messageId) {
+  try {
+    const registrationInfo = (await idbGet("registration")) || {};
+    if (!registrationInfo.deviceSecret) return;
+    await fetch("/api/me/messages/" + encodeURIComponent(messageId) + "/read", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Authorization: "Device " + registrationInfo.deviceSecret },
+    });
+  } catch {
+    /* opening the message marks it read too */
+  }
+}
+
 async function notifyClients() {
   const clients = await self.clients.matchAll({ type: "window" });
   for (const client of clients) client.postMessage({ type: "pushed" });
@@ -380,7 +397,8 @@ self.addEventListener("notificationclick", (event) => {
     : data.messageId
       ? "/messages/" + encodeURIComponent(data.messageId)
       : "/";
-  event.waitUntil(openUrl(target));
+  // A re-alerting message is acknowledged by the tap itself, even when it opens another url.
+  event.waitUntil(Promise.all([openUrl(target), data.ack && data.messageId ? acknowledge(data.messageId) : null]));
 });
 
 /** Focuses an open app window on `target`, or opens one. */

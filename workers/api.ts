@@ -198,6 +198,7 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
   }
   const input = normalizeMessage(body);
   if (input.choices) input.askedBy = askerKey(c.get('principal'));
+  if (input.retry) input.rateKey = c.get('principal').rateKey;
   const target = scopedTarget(normalizeTarget(body), c.get('principal'));
   const scheduledAt = parseTime(body.scheduledAt);
 

@@ -4,7 +4,9 @@ import type { DeliveryResult, DeviceRow, Env, MessageInput, PushPayload, SendTar
 import {
   deleteDeviceStatement,
   deleteMessagesByNotifId,
+  devicesWithMessage,
   insertMessage,
+  insertRealert,
   listDevicesForTarget,
   pushLogStatement,
   recipientsOf,
@@ -106,6 +108,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
     if (messageId) payload.messageId = messageId;
     if (input.choices) payload.choices = input.choices;
     if (input.allowText) payload.allowText = true;
+    if (input.retry) payload.ack = true;
     addPasskeyFields(payload, input);
     const bytes = payloadBytes(payload);
     if (bytes > PAYLOAD_BUDGET_BYTES) {
@@ -132,6 +135,7 @@ export function buildPayload(input: MessageInput, messageId?: string): PushPaylo
   if (messageId) payload.messageId = messageId;
   if (input.choices) payload.choices = input.choices;
   if (input.allowText) payload.allowText = true;
+  if (input.retry) payload.ack = true;
   addPasskeyFields(payload, input);
 
   if (payloadBytes(payload) <= PAYLOAD_BUDGET_BYTES) return payload;
@@ -238,7 +242,8 @@ function recordOutcome(
   device: DeviceRow,
   outcome: SendOutcome,
   title: string | null,
-  now: number
+  now: number,
+  sentStatus: 'sent' | 'realert' = 'sent'
 ): void {
   if (outcome.ok) result.sent++;
   else result.failed++;
@@ -248,7 +253,7 @@ function recordOutcome(
       device_id: device.id,
       device_name: device.name,
       title,
-      status: outcome.ok ? 'sent' : 'failed',
+      status: outcome.ok ? sentStatus : 'failed',
       http_status: outcome.status,
       error: outcome.error ?? null,
       created_at: now,
@@ -298,7 +303,9 @@ export async function deliverMessage(
 
   // Built (and size-checked) before archiving, so an oversize encrypted message leaves no history.
   const messageId = input.isArchive ? crypto.randomUUID() : null;
-  const payload = buildPayload(input, messageId ?? undefined);
+  // A re-alert replaces its notification, which needs an id; the message's own will do.
+  const sendInput = input.retry && messageId && !input.notifId ? { ...input, notifId: messageId } : input;
+  const payload = buildPayload(sendInput, messageId ?? undefined);
 
   const devices = await listDevicesForTarget(env.DB, target);
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
@@ -350,13 +357,24 @@ export async function deliverMessage(
       passkey_text: input.choices && input.passkeyText ? 1 : 0,
       answer_verified: 0,
     });
+    // Counted from delivery, so a scheduled message re-alerts for its full window.
+    if (input.retry && input.expire && devices.length > 0) {
+      const expireAt = now + input.expire * 1000;
+      await insertRealert(env.DB, {
+        message_id: messageId,
+        payload: JSON.stringify({ input: sendInput, target }),
+        retry_seconds: input.retry,
+        next_alert_at: now + input.retry * 1000,
+        expire_at: input.ttl ? Math.min(expireAt, now + input.ttl * 1000) : expireAt,
+      });
+    }
   }
 
   // Muted devices resolve to null without a request.
   const outcomes = await mapLimit(devices, SEND_CONCURRENCY, async (device) =>
     parseJsonArray(device.muted_groups).includes(input.group)
       ? null
-      : sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep)
+      : sendToDevice(env, privateJWK, device, payload, sendInput, fetchImpl, sleep)
   );
 
   const statements: D1PreparedStatement[] = [];
@@ -385,6 +403,40 @@ export async function deliverMessage(
   });
   await runBatch(env, statements);
 
+  return result;
+}
+
+/**
+ * Pushes an unacknowledged critical message again, replacing its notification. Devices that
+ * already have it log `realert`; one that missed the first push gets it in its inbox (`sent`).
+ * Muted devices are skipped without a log row, so a muted group stays quiet.
+ */
+export async function realertMessage(
+  env: Env,
+  messageId: string,
+  input: MessageInput,
+  target: SendTarget,
+  options: DeliverOptions = {}
+): Promise<DeliveryResult> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
+  const { privateJWK } = await getVapidKeys(env);
+  const payload = buildPayload(input, messageId);
+  const devices = (await listDevicesForTarget(env.DB, target)).filter(
+    (d) => !parseJsonArray(d.muted_groups).includes(input.group)
+  );
+  const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
+  const inbox = await devicesWithMessage(env.DB, messageId);
+  const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
+    sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep)
+  );
+  const statements: D1PreparedStatement[] = [];
+  const now = Date.now();
+  const logTitle = input.ciphertext ? null : input.title || null;
+  devices.forEach((device, i) =>
+    recordOutcome(env, result, statements, device, outcomes[i], logTitle, now, inbox.has(device.id) ? 'realert' : 'sent')
+  );
+  await runBatch(env, statements);
   return result;
 }
 

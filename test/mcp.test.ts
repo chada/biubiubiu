@@ -128,6 +128,16 @@ describe("mcp endpoint", () => {
     const payload = JSON.parse(body.result?.content?.[0]?.text ?? "{}") as { total: number };
     expect(payload.total).toBe(1);
   });
+
+  it("re-alerts a critical send_notification with retry, counted against the caller's limit", async () => {
+    await registerDevice();
+    const res = await toolCall("send_notification", { body: "prod down", level: "critical", retry: 30, expire: 600 });
+    const body = (await res.json()) as ToolResult;
+    expect(body.result?.isError).toBeFalsy();
+    const row = await env.DB.prepare("SELECT payload, retry_seconds FROM realerts").first<{ payload: string; retry_seconds: number }>();
+    expect(row?.retry_seconds).toBe(60);
+    expect(JSON.parse(row!.payload).input.rateKey).toBe(await sha256Hex(MASTER_KEY));
+  });
 });
 
 describe("mcp empty sends", () => {

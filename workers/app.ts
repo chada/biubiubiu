@@ -5,7 +5,7 @@ import { PayloadTooLargeError } from './deliver';
 import { withInstallCookie } from './install';
 import { handleMcpRequest } from './mcp';
 import { PasskeyNotEnrolledError } from './passkeys';
-import { closeExpiredQuestions, runCleanup, runDueScheduled } from './scheduled';
+import { closeExpiredQuestions, runCleanup, runDueRealerts, runDueScheduled } from './scheduled';
 import type { Env } from './types';
 import { VapidKeyError } from './vapid';
 
@@ -49,5 +49,6 @@ export default {
     }
     ctx.waitUntil(runDueScheduled(env as unknown as Env));
     ctx.waitUntil(closeExpiredQuestions(env as unknown as Env));
+    ctx.waitUntil(runDueRealerts(env as unknown as Env));
   },
 } satisfies ExportedHandler<Env>;

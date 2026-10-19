@@ -88,7 +88,8 @@ Both limits use the Workers Rate Limiting binding (see [Deployment](deployment.m
 - **Sending:** 60 requests per minute (`RATE_LIMIT_PER_MINUTE`) per credential
   (token, master key or admin session) on `/api/send`, `/api/schedule`, Bark
   `/push` with `device_keys` and the MCP send tools, and per device key on the
-  Bark device routes. Over the limit: `429`.
+  Bark device routes. Over the limit: `429`. [Re-alerts](#re-alerts) count
+  against the limit of the credential or device key that sent the message.
 - **Failed authentication:** 10 per minute per client IP. A bad master key,
   token, session cookie or device secret, a Bark request for an unknown device
   key, and a subscribe that carries an invalid credential all count; successful
@@ -129,7 +130,8 @@ curl -X POST "https://push.example.com/push" \
 Supported parameters: `title`, `subtitle`, `body`, `markdown`, `url`, `group`,
 `icon`, `image`, `badge`, `level` (active / timeSensitive / passive / critical),
 `copy`, `action`, `sound`\*, `call`\*, `volume`\*, `ciphertext`, `iv`,
-`isArchive`, `ttl`, `id`, `delete`, `device_key`, `device_keys`.
+`isArchive`, `ttl`, `id`, `delete`, `retry`, `expire` ([re-alerts](#re-alerts)),
+`device_key`, `device_keys`.
 
 Responses use the envelope `{"code":200,"message":"success","timestamp":…,"data":{…}}`.
 `isArchive` accepts `1`/`true` and `0`/`false`, like the JSON API; it defaults to archiving.
@@ -214,8 +216,9 @@ curl -X POST https://push.example.com/ -H "Content-Type: application/json" \
 A `POST /<deviceKey>` counts as an ntfy publish when it has ntfy's headers or query params
 (`message`, `priority`, `tags`, `click`, `attach`) or a plain-text body. A urlencoded body
 (`curl -d`) also counts, unless it carries Bark's `title`, `body` or similar fields, so Bark
-form and JSON sends work as before. Bark query params such as `group`, `level`, `id` and
-`ttl` still apply. Other ntfy features (`Delay`, `Email`, `Actions` buttons, file uploads,
+form and JSON sends work as before. Bark query params such as `group`, `level`, `id`,
+`ttl`, `retry` and `expire` still apply, so `Priority: 5` plus `?retry=120` re-alerts until
+acknowledged (see [Re-alerts](#re-alerts)). Other ntfy features (`Delay`, `Email`, `Actions` buttons, file uploads,
 subscribing) are not supported.
 
 ## JSON API
@@ -232,6 +235,9 @@ curl -X POST https://push.example.com/api/send \
 -d '{"body":"job done","toGroup":"vip","badge":1,"id":"deploy-status","ttl":3600}'
 -d '{"body":"later","scheduledAt":"2026-10-11T09:00:00Z"}'
 -d '{"ciphertext":"…","iv":"1234567890123456"}'
+
+# Critical: push again every 2 minutes until someone opens it (at most 1 hour)
+-d '{"title":"Prod down","body":"api p99 > 5s","level":"critical","retry":120,"expire":3600}'
 
 # Ask a question with answer buttons, then long-poll for the answer
 -d '{"title":"Deploy?","body":"v2.3.1 passed staging","choices":["Ship it","Hold"],"answerWithin":1800}'
@@ -329,6 +335,36 @@ answered or expires, the other devices' notifications are replaced with the outc
 (no buttons), so a stale question can't be tapped. On a device where the notification
 was already dismissed, this shows a silent notification with the outcome.
 
+### Re-alerts
+
+Web Push can't play an alarm or break through Focus / Do Not Disturb, so a critical
+notification can still go unnoticed. Add `retry` to a `level: "critical"` send and it is
+pushed again until someone acknowledges it:
+
+```json
+{"title":"Prod down","body":"api p99 > 5s","level":"critical","retry":120,"expire":3600}
+```
+
+- `retry`: seconds between re-alerts, at least 60 (the cron runs every minute).
+- `expire`: seconds after delivery when re-alerting stops; default 3600, at most 10800
+  (3 hours), never less than `retry`, and never past the message's `ttl`.
+- **Acknowledged** means the message was opened or tapped on any device it reached
+  (tapping counts even when it opens the `url`), answered if it is a question, or marked
+  read in the message center (`POST /api/me/messages/:id/read`, `/api/messages/:id/read`,
+  or either `read-all`). Re-alerts then stop for every device. Deleting or replacing the
+  message (same `id`) stops them too.
+- Each re-alert is the same message with the same `id`, so it replaces the notification
+  (re-notifying) instead of adding another; without an `id`, the message id is used. It
+  goes to the original target's devices and is logged as `realert` (or `sent` for a device
+  that didn't have the message yet, which then gets it in its inbox). Muted groups stay
+  muted.
+- A re-alert counts against the sender's [send limit](#rate-limits); one that would go
+  over it is skipped and the next one tries again.
+- A scheduled send starts its re-alert clock when it is delivered. Encrypted messages are
+  re-sent as they are.
+- `retry` and `expire` are ignored on other levels. A re-alerting message is always
+  archived, since acknowledging it needs a message.
+
 ### Delivery behaviour
 
 - **Long messages.** A Web Push payload is limited to about 4 KB, so the
@@ -347,7 +383,7 @@ was already dismissed, this shows a silent notification with the outcome.
   `sending` for more than 10 minutes (an interrupted run) is marked `failed`
   rather than retried, to avoid sending it twice.
 - **Delivery logs** (`GET /api/logs`) record one row per device. Filter with
-  `status` (`sent`, `failed` or `skipped`), `device` (a device id) and
+  `status` (`sent`, `failed`, `skipped` or `realert`), `device` (a device id) and
   `since`/`until` (ms timestamps; `since` inclusive, `until` exclusive). Results
   come `limit` at a time (default 100, at most 500); while `nextCursor` is not
   null, pass it back as `cursor` with the same filters for the next, older page. A 403 from the
@@ -541,6 +577,9 @@ rather than one of the choices. With `require_passkey` (a list of choices, or `t
 those answers count only after a passkey confirmation, and the result says
 `verified: true`. Past its deadline it returns
 `expired: true`, and the agent should take the safe path.
+
+`send_notification` also takes `retry` and `expire` for a `critical` message, to
+[re-alert](#re-alerts) until the user opens it.
 
 ## End-to-end encryption
 

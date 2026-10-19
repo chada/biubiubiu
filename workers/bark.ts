@@ -192,6 +192,7 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
     if (await overSendLimit(env, rateKey)) return RATE_LIMITED();
 
     const input = barkMessage(params, path);
+    if (input.retry) input.rateKey = rateKey;
     const passkeyError = passkeyRequirementError(params.requirePasskey, input);
     if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
     const result = await deliverMessage(env, input, target);
@@ -205,6 +206,7 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
   if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
 
   const input = barkMessage(params, path);
+  if (input.retry) input.rateKey = `device:${deviceKey}`;
   const passkeyError = passkeyRequirementError(params.requirePasskey, input);
   if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
   const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });
@@ -253,6 +255,7 @@ async function sendToDevice(request: Request, env: Env, deviceKey: string, param
 
   const input = normalizeMessage(params);
   if (isEmptyMessage(input)) input.body = 'Empty Message';
+  if (input.retry) input.rateKey = `device:${deviceKey}`;
   const passkeyError = passkeyRequirementError(params.requirePasskey, input);
   if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
   const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });

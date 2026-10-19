@@ -167,6 +167,7 @@ export const en = {
   "activity.status.sent": "Sent",
   "activity.status.failed": "Failed",
   "activity.status.skipped": "Skipped",
+  "activity.status.realert": "Re-alert",
   "activity.filter.status": "Status",
   "activity.filter.allStatuses": "All statuses",
   "activity.filter.device": "Device",

@@ -14,7 +14,7 @@ import { EMOJI } from './templates';
 type Params = Record<string, unknown>;
 
 /** Bark-style query params that still apply to an ntfy-style publish. */
-const BARK_OVERRIDES = ['group', 'level', 'id', 'ttl', 'isArchive', 'url', 'icon', 'image', 'copy', 'badge'];
+const BARK_OVERRIDES = ['group', 'level', 'id', 'ttl', 'isArchive', 'url', 'icon', 'image', 'copy', 'badge', 'retry', 'expire'];
 
 /** Form keys that make a urlencoded body a Bark send rather than an ntfy message. */
 const BARK_MESSAGE_KEYS = ['title', 'subtitle', 'body', 'markdown', 'ciphertext', 'delete', 'choices', 'allowText'];
