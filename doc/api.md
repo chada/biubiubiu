@@ -9,6 +9,7 @@ All examples use `https://push.example.com`; replace it with your own domain.
 - [CORS](#cors)
 - [Bark-compatible endpoints](#bark-compatible-endpoints)
 - [Webhook templates](#webhook-templates)
+- [ntfy-style publishing](#ntfy-style-publishing)
 - [JSON API](#json-api)
 - [User accounts](#user-accounts)
 - [MCP](#mcp)
@@ -172,6 +173,9 @@ values, `{{dot.path}}` is filled in from the webhook body, with arrays indexed b
 /api/send?template=alertmanager&level=critical&body={{commonAnnotations.description}}
 ```
 
+For example, a Cloudflare Notifications webhook destination needs only this URL:
+`https://push.example.com/<deviceKey>?template=custom&title={{name}}&body={{text}}`.
+
 The webhook body's own fields never become message parameters. For example, GitHub's
 `action` is not read as the notification's `action`. Template sends need `POST`, count
 against the same rate limit, and return the same responses as the route they use.
@@ -179,6 +183,40 @@ Services that already speak Bark, such as Uptime Kuma, need no template: use the
 [Bark-compatible endpoints](#bark-compatible-endpoints). A few tools only accept a Slack or
 Discord URL on that service's own domain (`hooks.slack.com`, `discord.com`); for those,
 use `custom` or the tool's generic webhook option instead.
+
+## ntfy-style publishing
+
+Tools with built-in [ntfy](https://ntfy.sh) support can publish here too. Examples include
+Sonarr, Radarr and the other *arr apps, Watchtower, Uptime Kuma, changedetection.io,
+Apprise and Home Assistant. Set the server to your biubiubiu URL and the **topic to a
+device key**. Only publishing is supported.
+
+```bash
+# The message as a plain-text body, with ntfy's headers (or the same names as query params)
+curl -H "Title: Backup" -H "Priority: high" -H "Tags: warning" \
+  -d "nightly backup failed on nas-1" https://push.example.com/<deviceKey>
+
+# ntfy's JSON form, posted to the server root
+curl -X POST https://push.example.com/ -H "Content-Type: application/json" \
+  -d '{"topic":"<deviceKey>","title":"Backup","message":"failed","priority":4,"tags":["warning"]}'
+```
+
+| ntfy | biubiubiu |
+| --- | --- |
+| body, `Message` / `message` | `body`. An empty publish is sent as "triggered", as in ntfy |
+| `Title` / `X-Title` / `title` | `title`. RFC 2047 encoded headers (`=?UTF-8?B?…?=`) are decoded |
+| `Priority` 1–5 or `min`…`urgent` | 1–2 → `passive`, 3 → `active`, 4 → `timeSensitive`, 5 → `critical` |
+| `Tags` | Tags that name an emoji (`warning`, `rotating_light`, `tada`…) prefix the title. Others are dropped |
+| `Click`, or the first `view` action | `url` |
+| `Icon`, `Attach` | `icon`, `image` (an attachment URL is shown as the notification image) |
+| `Markdown: yes`, or `Content-Type: text/markdown` | Markdown body |
+
+A `POST /<deviceKey>` counts as an ntfy publish when it has ntfy's headers or query params
+(`message`, `priority`, `tags`, `click`, `attach`) or a plain-text body. A urlencoded body
+(`curl -d`) also counts, unless it carries Bark's `title`, `body` or similar fields, so Bark
+form and JSON sends work as before. Bark query params such as `group`, `level`, `id` and
+`ttl` still apply. Other ntfy features (`Delay`, `Email`, `Actions` buttons, file uploads,
+subscribing) are not supported.
 
 ## JSON API
 

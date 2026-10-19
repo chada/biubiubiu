@@ -278,8 +278,8 @@ function isRed(color: unknown): boolean {
   return r >= 0xb0 && g < 0x70 && b < 0x70;
 }
 
-/** The shortcodes alerting tools use most; any other `:name:` is left as is. */
-const EMOJI: Record<string, string> = {
+/** The shortcodes alerting tools use most (Slack `:name:`, ntfy tags); any other is left as is. */
+export const EMOJI: Record<string, string> = {
   rocket: '🚀',
   white_check_mark: '✅',
   heavy_check_mark: '✔️',
@@ -292,6 +292,13 @@ const EMOJI: Record<string, string> = {
   large_yellow_circle: '🟡',
   tada: '🎉',
   bell: '🔔',
+  skull: '💀',
+  '+1': '👍',
+  '-1': '👎',
+  no_entry: '⛔',
+  loudspeaker: '📢',
+  partying_face: '🥳',
+  floppy_disk: '💾',
 };
 
 /** Slack mrkdwn → Markdown: links, mentions, *bold*, ~strike~, common emoji and HTML entities. */
