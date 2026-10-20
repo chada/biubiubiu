@@ -115,6 +115,7 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "POST /api/account/password-reset": "accounts",
   "POST /api/admin/users/:id/reset": "accounts",
   "GET /api/vapid-key": "public",
+  "GET /api/version": "public",
   "POST /api/subscribe": "public",
   "POST /api/admin/session": "public",
   "GET /api/admin/session": "public",
@@ -525,7 +526,7 @@ describe("CORS", () => {
     );
 
   it("answers preflight for the public send endpoints with *", async () => {
-    for (const path of ["/api/send", "/api/schedule", "/api/vapid-key"]) {
+    for (const path of ["/api/send", "/api/schedule", "/api/vapid-key", "/api/version"]) {
       const res = await preflight(path);
       expect(res.status, path).toBe(204);
       expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");

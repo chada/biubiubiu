@@ -101,7 +101,7 @@ consistent, so treat them as abuse protection, not exact quotas.
 ## CORS
 
 Only the endpoints meant for third-party callers send CORS headers:
-`POST /api/send`, `POST /api/schedule` and `GET /api/vapid-key` (with preflight).
+`POST /api/send`, `POST /api/schedule`, `GET /api/vapid-key` and `GET /api/version` (with preflight).
 They allow any origin (`*`, no credentials) unless `CORS_ORIGINS` is set to a
 comma-separated allow-list. Admin, device, session and token endpoints send no
 CORS headers, so other origins cannot call them from a browser. Bark routes
@@ -259,6 +259,7 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
 | `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
 | `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
+| `GET /api/version` | public | The release this server runs: `{"version":"0.1.0","commit":"b7f3df1"}` |
 
 A send needs a `title`, `subtitle`, `body` (or Markdown `markdown`) or
 `ciphertext`; without one, `/api/send` and `/api/schedule` return `400`

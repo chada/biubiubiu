@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { existsSync } from "fs";
 import path from "path";
 import { defineConfig } from "vite";
+import { buildDefines } from "./scripts/build-info.mjs";
 
 // An explicit deployment config wins over the personal and generic defaults.
 // The build output, and so `wrangler deploy`, follow the same selection.
@@ -20,6 +21,7 @@ export default defineConfig({
     tailwindcss(),
     reactRouter(),
   ],
+  define: buildDefines(),
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./app"),
