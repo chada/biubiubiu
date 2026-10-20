@@ -317,6 +317,52 @@ Create its database first and put the ID in that config. Set its secrets with
 keep using `wrangler.local.jsonc`. If you build separately, set it there too so the generated
 deployment config targets the intended Worker.
 
+### Versions and updating
+
+biubiubiu is released as numbered versions ([semver](https://semver.org/)) on
+the [releases page](https://github.com/chada/biubiubiu/releases), each with
+notes on what changed. `CHANGELOG.md` collects them. Until 1.0, a minor release
+(0.2.0 → 0.3.0) may include breaking changes; its notes say what to do.
+
+**Which version am I running?** The dashboard's **Settings** page shows it,
+along with the commit it was built from and whether a newer release is out
+(your browser asks GitHub; the Worker makes no outbound calls). Or ask the
+server:
+
+```bash
+curl https://push.example.com/api/version
+```
+
+To hear about new releases, **Watch → Custom → Releases** on the GitHub
+repository.
+
+**Updating.** Read the release notes first, especially for new migrations or
+secrets; back up D1 before a release that migrates
+(`npx wrangler d1 export DB --remote --output backup.sql`). Then deploy that
+release's tag:
+
+- **One click copy:** Cloudflare's copy isn't a GitHub fork, so pull the
+  release in from upstream and push; Workers Builds redeploys.
+
+  ```bash
+  git remote add upstream https://github.com/chada/biubiubiu.git   # once
+  git fetch upstream --tags
+  git merge v0.2.0
+  git push
+  ```
+
+- **Manual deploys:** check out the tag and deploy as usual.
+
+  ```bash
+  git fetch --tags
+  git checkout v0.2.0
+  npm ci
+  npm run deploy
+  ```
+
+`main` moves ahead of the latest release between releases; deploy a tag for a
+version that has release notes.
+
 ### Upgrade notes
 
 - Migration `0002` adds the device secret column; `0004` adds the

@@ -61,6 +61,20 @@ CI runs the same checks, plus `npm run site:build`, on every pull request.
 Merges to `main` deploy biubiubiu.app and the project's own instance automatically; you don't
 need to do anything for that.
 
+## Releases
+
+Versions are cut by [release-please](https://github.com/googleapis/release-please). It keeps a
+`chore(main): release x.y.z` pull request open that bumps `package.json` and `CHANGELOG.md` from
+the commits merged since the last release; a maintainer merges it when a release is ready, which
+tags `vX.Y.Z` and publishes the GitHub release. That's why titles matter:
+
+- `feat:` adds a Features entry and bumps the minor version; `fix:` and `perf:` bump the patch.
+- `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change (a minor bump until 1.0).
+- `docs:`, `chore:`, `test:`, `refactor:`, `ci:` and changes only under `site/` or `.github/`
+  stay out of the changelog.
+
+Write titles for the people who self-host: the changelog is how they decide whether to update.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).

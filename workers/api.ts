@@ -110,6 +110,7 @@ import {
 } from './util';
 import { VapidKeyError, getVapidKeys } from './vapid';
 import { answerPause, wakeAnswerWaiters } from './waiter';
+import { COMMIT, VERSION } from '../app/lib/version';
 import {
   PasskeyNotEnrolledError,
   answerNeedsPasskey,
@@ -244,11 +245,14 @@ const publicCors = cors({
   allowHeaders: ['Authorization', 'Content-Type', 'X-API-Key'],
   maxAge: 86400,
 });
-for (const path of ['/api/send', '/api/schedule', '/api/vapid-key', '/api/questions/*']) api.use(path, publicCors);
+for (const path of ['/api/send', '/api/schedule', '/api/vapid-key', '/api/version', '/api/questions/*']) api.use(path, publicCors);
 
 // ---------------------------------------------------------------- public API
 
 api.get('/api/vapid-key', async (c) => c.json({ publicKey: (await getVapidKeys(c.env)).publicKey }));
+
+// The release this server runs; the same values are in the public JavaScript bundle.
+api.get('/api/version', (c) => c.json({ version: VERSION, commit: COMMIT }));
 
 api.post('/api/subscribe', async (c) => {
   const body = await c.req.json<{

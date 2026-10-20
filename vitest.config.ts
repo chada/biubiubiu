@@ -1,6 +1,7 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 import { FIXTURES } from "./test/fixtures";
+import { buildDefines } from "./scripts/build-info.mjs";
 
 export default defineConfig({
   plugins: [
@@ -29,6 +30,7 @@ export default defineConfig({
       };
     }),
   ],
+  define: buildDefines(),
   test: {
     // Session worktrees under .claude/ hold their own copies of the tests.
     exclude: [...configDefaults.exclude, ".claude/**"],

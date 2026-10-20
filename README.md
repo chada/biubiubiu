@@ -103,7 +103,8 @@ supported parameters and Web Push limitations.
 ## Documentation
 
 - [API reference](doc/api.md) — authentication, endpoints, MCP, encryption
-- [Deployment](doc/deployment.md) — local development, secrets, D1, custom domain
+- [Deployment](doc/deployment.md) — local development, secrets, D1, custom domain, updating
+- [Changelog](CHANGELOG.md) — what each release changed ([releases](https://github.com/chada/biubiubiu/releases))
 - [AI agents](doc/agents.md) — MCP setup, the notify skill, Claude Code hooks
 - [Platform notes](doc/platforms.md) — iOS setup and Web Push limitations
 

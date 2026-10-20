@@ -9,6 +9,7 @@ import { readInstallId, withInstallCookie } from "../workers/install";
 import { b64url, b64urlDecode, utf8Length } from "../workers/util";
 import { VapidKeyError, parseVapidPrivateKey } from "../workers/vapid";
 import { FIXTURES, MASTER_KEY } from "./fixtures";
+import pkg from "../package.json";
 import { putInGroups, resetGroups } from "./group-helpers";
 
 const ORIGIN = "https://pwa.test";
@@ -423,6 +424,14 @@ describe("vapid keys", () => {
       noKeys
     );
     expect(sent.body.sent).toBe(1);
+  });
+});
+
+describe("version", () => {
+  it("reports the package version without a token", async () => {
+    const res = await jsonCall<{ version: string; commit: string | null }>("/api/version");
+    expect(res.status).toBe(200);
+    expect(res.body.version).toBe(pkg.version);
   });
 });
 

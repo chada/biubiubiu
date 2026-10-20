@@ -1,0 +1,31 @@
+name: Release
+
+# Keeps a "chore(main): release x.y.z" PR open that bumps package.json and CHANGELOG.md from
+# the Conventional Commits merged since the last release. Merging that PR tags vX.Y.Z and
+# publishes the GitHub release; until then, merges to main ship to push.biubiubiu.app only.
+#
+# RELEASE_PLEASE_TOKEN is a fine-grained token (contents and pull requests: read and write) so
+# the release PR runs CI like any other; PRs opened with GITHUB_TOKEN don't trigger workflows.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.repository == 'chada/biubiubiu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
