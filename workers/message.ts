@@ -1,4 +1,4 @@
-import type { MessageInput, SendTarget } from './types';
+import type { MessageInput, MessageLevel, SendTarget } from './types';
 import { isTrue, normalizeLevel, toInt } from './util';
 
 export const MAX_CHOICES = 4;
@@ -14,6 +14,24 @@ export function normalizeAnswerWithin(value: unknown): number {
   const seconds = toInt(value);
   if (seconds === undefined || seconds <= 0) return DEFAULT_ANSWER_WITHIN_SECONDS;
   return Math.min(Math.max(seconds, 60), MAX_ANSWER_WITHIN_SECONDS);
+}
+
+/** Re-alert bounds: the cron runs every minute; re-alerting stops after 3 hours at most. */
+export const MIN_RETRY_SECONDS = 60;
+export const DEFAULT_EXPIRE_SECONDS = 3600;
+export const MAX_EXPIRE_SECONDS = 3 * 3600;
+
+/**
+ * `retry` / `expire` for a critical message: retry clamped to 1 minute .. 3 hours, expire
+ * (default 1 hour) to `retry` .. 3 hours. Empty for other levels or without a positive retry.
+ */
+export function normalizeRealert(level: MessageLevel, retry: unknown, expire: unknown): Pick<MessageInput, 'retry' | 'expire'> {
+  const seconds = toInt(retry);
+  if (level !== 'critical' || seconds === undefined || seconds <= 0) return {};
+  const every = Math.min(Math.max(seconds, MIN_RETRY_SECONDS), MAX_EXPIRE_SECONDS);
+  const until = toInt(expire);
+  const stop = until === undefined || until <= 0 ? DEFAULT_EXPIRE_SECONDS : until;
+  return { retry: every, expire: Math.min(Math.max(stop, every), MAX_EXPIRE_SECONDS) };
 }
 
 /**
@@ -103,6 +121,8 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
   const allowText = isTrue(params.allowText);
   // A question that takes a typed answer may have no buttons at all.
   const choices = normalizeChoices(params.choices) ?? (allowText ? [] : undefined);
+  const level = normalizeLevel(params.level);
+  const realert = normalizeRealert(level, params.retry, params.expire);
   return {
     title: String(params.title ?? '').trim(),
     subtitle: String(params.subtitle ?? '').trim(),
@@ -112,13 +132,13 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
     group: String(params.group ?? 'default').trim() || 'default',
     icon: params.icon ? String(params.icon) : undefined,
     image: params.image ? String(params.image) : undefined,
-    level: normalizeLevel(params.level),
+    level,
     badge: toInt(params.badge),
     copy: params.copy ? String(params.copy) : undefined,
     action: params.action ? String(params.action) : undefined,
     notifId: id !== undefined && id !== null && String(id) !== '' ? String(id) : undefined,
-    // A question needs an archived message to hold its answer.
-    isArchive: choices || params.isArchive === undefined ? true : isTrue(params.isArchive),
+    // A question needs an archived message to hold its answer, a re-alert one to acknowledge.
+    isArchive: choices || realert.retry || params.isArchive === undefined ? true : isTrue(params.isArchive),
     ttl: toInt(params.ttl),
     ciphertext: params.ciphertext ? String(params.ciphertext) : undefined,
     iv: params.iv !== undefined && params.iv !== null ? String(params.iv) : undefined,
@@ -127,6 +147,7 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
     answerWithin: choices ? normalizeAnswerWithin(params.answerWithin) : undefined,
     allowText: allowText || undefined,
     ...normalizePasskey(params.requirePasskey, choices, allowText),
+    ...realert,
   };
 }
 

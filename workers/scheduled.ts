@@ -1,16 +1,19 @@
 import { isAccountsMode } from './accounts';
 import { cleanupAccounts } from './account-store';
-import { isActiveUser } from './auth';
-import { deliverMessage, notifyQuestionClosed, type DeliverOptions } from './deliver';
+import { isActiveUser, overSendLimit } from './auth';
+import { deliverMessage, notifyQuestionClosed, realertMessage, type DeliverOptions } from './deliver';
 import { deleteExpiredChallenges } from './passkeys';
 import {
+  ackRealert,
   claimExpiredQuestions,
+  claimRealert,
   claimScheduled,
   completeScheduled,
   deleteExpiredMessages,
   pruneDeliveryLogs,
   pruneInactiveDevices,
   pruneScheduled,
+  dueRealerts,
   dueScheduled,
   failStaleScheduled,
 } from './store';
@@ -68,6 +71,40 @@ export async function runDueScheduled(
     }
   }
   return { sent, failed };
+}
+
+/**
+ * Pushes every unacknowledged critical message whose next re-alert is due. Every-minute cron.
+ * Each row is claimed by moving its next_alert_at, so overlapping runs never send it twice.
+ * A re-alert counts against its sender's send limit; when that is exhausted it is skipped.
+ */
+export async function runDueRealerts(
+  env: Env,
+  at = Date.now(),
+  options: DeliverOptions = {}
+): Promise<{ sent: number; skipped: number }> {
+  let sent = 0;
+  let skipped = 0;
+  for (const row of await dueRealerts(env.DB, at)) {
+    const raw = await claimRealert(env.DB, row.message_id, row.next_alert_at, at + row.retry_seconds * 1000);
+    if (raw === null) continue;
+    try {
+      const { input, target } = JSON.parse(raw) as ScheduledPayload;
+      if (target.ownerScope && !(await isActiveUser(env, target.ownerScope))) {
+        await ackRealert(env.DB, row.message_id);
+        continue;
+      }
+      if (input.rateKey && (await overSendLimit(env, input.rateKey))) {
+        skipped++;
+        continue;
+      }
+      await realertMessage(env, row.message_id, input, target, options);
+      sent++;
+    } catch {
+      /* best effort: the next re-alert tries again */
+    }
+  }
+  return { sent, skipped };
 }
 
 /** Tells recipients of questions that passed their deadline unanswered. Every-minute cron. */

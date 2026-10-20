@@ -20,12 +20,14 @@ const STATUS_STYLE: Record<string, string> = {
   sent: "bg-green-500/10 text-green-700 border-green-500/30",
   failed: "bg-red-500/10 text-red-600 border-red-500/30",
   skipped: "bg-muted text-muted-foreground",
+  realert: "bg-amber-500/10 text-amber-700 border-amber-500/30",
 };
 
 const STATUS_LABEL: Record<string, MessageKey> = {
   sent: "activity.status.sent",
   failed: "activity.status.failed",
   skipped: "activity.status.skipped",
+  realert: "activity.status.realert",
 };
 
 /** Select value for "no filter"; never a status, device id or range. */

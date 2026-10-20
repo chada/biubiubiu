@@ -134,6 +134,14 @@ function createServer(env: Env, principal: Principal): McpServer {
         id: z.string().optional().describe('Notification id; a later message with the same id replaces this one'),
         level: levelSchema.optional().describe('Notification level (best effort on Web Push)'),
         ttl: z.number().optional().describe('History retention in seconds'),
+        retry: z
+          .number()
+          .optional()
+          .describe(
+            'Critical level only: push it again every this many seconds (min 60) until it is opened or ' +
+              'marked read. Use for alerts that must not be missed.'
+          ),
+        expire: z.number().optional().describe('With retry: stop re-alerting after this many seconds (default 3600, max 10800)'),
         device_keys: z.array(z.string()).optional().describe('Specific device keys to target'),
         to_group: z.string().optional().describe('Send to devices in this device group'),
       },
@@ -143,6 +151,7 @@ function createServer(env: Env, principal: Principal): McpServer {
       if (blocked) return blocked;
       const input = buildInput(args);
       if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
+      if (input.retry) input.rateKey = principal.rateKey;
       try {
         const result = await deliverMessage(env, input, scopedTarget(buildTarget(args), principal));
         return textResult(result);

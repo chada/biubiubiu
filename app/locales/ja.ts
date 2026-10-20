@@ -165,6 +165,7 @@ export const ja = {
   "activity.status.sent": "送信済み",
   "activity.status.failed": "失敗",
   "activity.status.skipped": "スキップ",
+  "activity.status.realert": "再通知",
   "activity.filter.status": "ステータス",
   "activity.filter.allStatuses": "すべてのステータス",
   "activity.filter.device": "デバイス",

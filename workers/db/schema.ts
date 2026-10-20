@@ -324,3 +324,22 @@ export const webauthnChallenges = sqliteTable(
   },
   (table) => [index('idx_webauthn_challenges_expires').on(table.expiresAt)]
 );
+
+/**
+ * Critical messages sent with `retry`: re-sent by the every-minute cron until acknowledged
+ * (opened or marked read) or `expire_at`. The row is deleted when either happens.
+ */
+export const realerts = sqliteTable(
+  'realerts',
+  {
+    messageId: text('message_id')
+      .primaryKey()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    /** JSON { input, target } to send again. */
+    payload: text('payload').notNull(),
+    retrySeconds: integer('retry_seconds').notNull(),
+    nextAlertAt: integer('next_alert_at').notNull(),
+    expireAt: integer('expire_at').notNull(),
+  },
+  (table) => [index('idx_realerts_next').on(table.nextAlertAt)]
+);

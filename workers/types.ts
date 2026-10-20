@@ -189,6 +189,12 @@ export interface MessageInput {
   passkeyText?: boolean;
   /** Set by the server, never from the request: who asked, so only they can read the answer. */
   askedBy?: string;
+  /** Critical only: seconds between re-alerts until the message is acknowledged. */
+  retry?: number;
+  /** Seconds after delivery that re-alerts stop; set whenever `retry` is. */
+  expire?: number;
+  /** Set by the server, never from the request: the send limiter key re-alerts count against. */
+  rateKey?: string;
 }
 
 /** Who should receive a message. */
@@ -241,6 +247,8 @@ export interface PushPayload {
   answer?: string;
   /** `question-closed`: the device that answered. */
   answeredBy?: string;
+  /** Re-alerted until acknowledged: tapping the notification marks the message read. */
+  ack?: boolean;
 }
 
 export interface DeliveryResult {

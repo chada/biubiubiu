@@ -165,6 +165,7 @@ export const ko = {
   "activity.status.sent": "전송됨",
   "activity.status.failed": "실패",
   "activity.status.skipped": "건너뜀",
+  "activity.status.realert": "재알림",
   "activity.filter.status": "상태",
   "activity.filter.allStatuses": "모든 상태",
   "activity.filter.device": "기기",
