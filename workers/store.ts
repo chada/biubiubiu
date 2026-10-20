@@ -948,15 +948,23 @@ export async function insertRealert(
 }
 
 /**
- * Drops re-alerts whose next one falls after `expire_at`, then lists those due at `at`. A due
- * re-alert still goes out when the cron runs a little after `expire_at`.
+ * Drops re-alerts whose next one falls after `expire_at`, and those of questions past their
+ * deadline (re-sending one would bring back a question nobody can answer), then lists those
+ * due at `at`. A due re-alert still goes out when the cron runs a little after `expire_at`.
  */
 export async function dueRealerts(
   db: D1Database,
   at: number,
   limit = 50
 ): Promise<{ message_id: string; next_alert_at: number; retry_seconds: number }[]> {
-  await db.prepare('DELETE FROM realerts WHERE next_alert_at > expire_at').run();
+  await db
+    .prepare(
+      `DELETE FROM realerts WHERE next_alert_at > expire_at
+         OR message_id IN (SELECT r.message_id FROM realerts r JOIN messages m ON m.id = r.message_id
+                           WHERE m.deadline_at <= ?)`
+    )
+    .bind(at)
+    .run();
   const { results } = await db
     .prepare(
       `SELECT message_id, next_alert_at, retry_seconds FROM realerts

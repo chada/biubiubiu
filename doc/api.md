@@ -352,7 +352,8 @@ pushed again until someone acknowledges it:
   (tapping counts even when it opens the `url`), answered if it is a question, or marked
   read in the message center (`POST /api/me/messages/:id/read`, `/api/messages/:id/read`,
   or either `read-all`). Re-alerts then stop for every device. Deleting or replacing the
-  message (same `id`) stops them too.
+  message (same `id`) stops them too, and so does a question passing its `answerWithin`
+  deadline unanswered.
 - Each re-alert is the same message with the same `id`, so it replaces the notification
   (re-notifying) instead of adding another; without an `id`, the message id is used. It
   goes to the original target's devices and is logged as `realert` (or `sent` for a device

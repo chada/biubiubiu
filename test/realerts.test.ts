@@ -219,6 +219,15 @@ describe("re-alerts", () => {
     expect(await realert(id)).toBeNull();
   });
 
+  it("stops when a re-alerting question expires unanswered", async () => {
+    await subscribe("phone");
+    const id = await send({ level: "critical", retry: 60, expire: 3600, choices: ["Ack"], answerWithin: 120 });
+    expect(await cron(61)).toEqual({ sent: 1, skipped: 0 });
+    // Past the deadline, before or after closeExpiredQuestions has run.
+    expect(await cron(121)).toEqual({ sent: 0, skipped: 0 });
+    expect(await realert(id)).toBeNull();
+  });
+
   it("is not acknowledged by a device the message never reached", async () => {
     const phone = await subscribe("phone");
     const other = await subscribe("other");
