@@ -571,7 +571,7 @@ p {
 }
 
 /* Bento: the features as cards, a small product mock above each title.
-   Six columns: three cards on the first and last rows, two wide ones between. */
+   Six columns: rows of three cards, then two wide ones, alternating. */
 .bento {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -938,6 +938,44 @@ p {
   color: var(--ink);
 }
 
+/* Webhook templates: three services wired into the server, one notification out. */
+.art-hook {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 400px;
+  height: 120px;
+}
+.art-hook .art-wires {
+  min-width: 24px;
+}
+.art-hook .art-node,
+.art-hook .art-notif {
+  flex: none;
+}
+.art-hook .art-notif {
+  width: 180px;
+  margin-left: var(--space-3);
+}
+
+/* Re-alerts: a critical notification and its log, sent again until it is opened. */
+.art-realert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.art-realert .art-notif {
+  flex: none;
+  width: 200px;
+}
+.art-realert .art-list {
+  width: 180px;
+}
+.art-realert .art-row > span {
+  flex: 1;
+  color: var(--ink);
+}
+
 /* Small screens on the tablet and phone: the notification as a bar. */
 .art-dev s {
   display: block;
@@ -1075,6 +1113,38 @@ p {
     animation-delay: 1.35s;
   }
 
+  /* Webhook templates: GitHub's route draws in, then its notification lands. */
+  .art-hook .art-notif {
+    animation: art-in-down 0.45s var(--ease) 1.1s both;
+  }
+
+  /* Re-alerts: the bell rings again each time, until the tap stops it. */
+  .art-realert .art-notif {
+    animation: art-in-down 0.45s var(--ease) 0.2s both;
+  }
+  .art-realert .art-row {
+    animation: art-in-down 0.35s var(--ease) both;
+  }
+  .art-realert .art-row:nth-child(1) {
+    animation-delay: 0.4s;
+  }
+  .art-realert .art-row:nth-child(2) {
+    animation-delay: 1.1s;
+  }
+  .art-realert .art-row:nth-child(3) {
+    animation-delay: 1.9s;
+  }
+  .art-realert .art-row:nth-child(1) em .icon {
+    animation: art-ring 0.5s ease 0.6s both;
+  }
+  .art-realert .art-row:nth-child(2) em .icon {
+    animation: art-ring 0.5s ease 1.3s both;
+  }
+  .art-realert .art-row:nth-child(3) em .icon path {
+    stroke-dasharray: 24;
+    animation: art-tick 0.35s var(--ease) 2.1s both;
+  }
+
   /* Accounts: the invite goes out. */
   .art-pending {
     animation: art-in-down 0.45s var(--ease) 0.6s both;
@@ -1172,6 +1242,16 @@ p {
   }
   50% {
     box-shadow: 0 0 0 8px var(--accent-soft);
+  }
+}
+@keyframes art-ring {
+  20%,
+  60% {
+    transform: rotate(-14deg);
+  }
+  40%,
+  80% {
+    transform: rotate(14deg);
   }
 }
 @keyframes art-tick {
@@ -1514,6 +1594,7 @@ p {
   border-radius: var(--radius-md);
   padding: var(--space-12);
 }
+.send-head,
 .faq-head {
   align-self: start;
   position: sticky;
@@ -1844,6 +1925,7 @@ p {
     grid-template-columns: 1fr;
     gap: var(--space-8);
   }
+  .send-head,
   .faq-head {
     position: static;
   }
@@ -1920,6 +2002,11 @@ p {
   }
   .bento-wide {
     grid-column: span 1;
+  }
+  .art-hook .art-wires,
+  .art-hook .art-node,
+  .art-realert .art-notif {
+    display: none;
   }
   .faq-card {
     padding: var(--space-8) var(--space-4);

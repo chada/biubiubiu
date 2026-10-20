@@ -3,7 +3,7 @@ export default {
     og_alt: 'biubiubiu: あらゆる場所から、スマホへ直接プッシュ',
     title: 'biubiubiu: Cloudflare で動くセルフホスト型 Web Push',
     description:
-      'スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエスト 1 本でプッシュ通知を送信。Cloudflare Workers と D1 でセルフホストでき、Bark 互換、AI エージェント向けの MCP サーバーも内蔵。',
+      'スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエスト 1 本でプッシュ通知を送信。Cloudflare Workers と D1 でセルフホストでき、Bark・ntfy 互換、AI エージェント向けの MCP サーバーも内蔵。',
   },
   nav: { features: '機能', agents: 'AI エージェント', faq: 'FAQ', docs: 'ドキュメント', github: 'GitHub', deploy: 'デプロイ' },
   hero: {
@@ -48,10 +48,11 @@ export default {
     eyebrow: '1 行で送信',
     title: 'HTTP リクエストを送れるなら、あなたに届けられる。',
     lede:
-      'ちょっとした通知なら URL にデバイスキーを入れるだけ。JSON API ではトークン、デバイスグループ、Markdown、予約配信、エンドツーエンド暗号化、ボタン・自由入力・パスキー確認に対応した質問が使えます。',
+      'ちょっとした通知なら URL にデバイスキーを入れるだけ。JSON API ではトークン、デバイスグループ、Markdown、予約配信、エンドツーエンド暗号化、ボタン・自由入力・パスキー確認に対応した質問が使えます。Webhook テンプレートで GitHub、Grafana、Alertmanager をそのまま受け付け、緊急の通知は開くまで繰り返し届きます。',
     c1: 'デバイスキーで手軽に GET',
     c2: 'API トークンで全デバイスに JSON を送信',
     c3: '質問を送って回答を待つ',
+    c4: '緊急：開かれるまで再送',
   },
   features: {
     eyebrow: '機能',
@@ -65,6 +66,8 @@ export default {
       { t: '予約配信', d: '<code>scheduledAt</code> を指定してキューに追加すると、毎分実行される cron が時間どおりに配信します。' },
       { t: 'エンドツーエンド暗号化', d: 'Bark 互換の AES-CBC ペイロードを端末側で復号。サーバーが見るのは暗号文だけです。' },
       { t: '信頼性の高い配信', d: '自動リトライ、失効した購読の整理、購読の自己修復、デバイス別の配信ログ。' },
+      { t: 'Webhook テンプレート', d: '<code>?template=github</code> を付けるだけで GitHub、Grafana、Alertmanager の Webhook を直接受け取れます。Slack、Discord、ntfy に送れるツールもそのまま使えます。' },
+      { t: '確認されるまで再通知', d: '<code>critical</code> のメッセージに <code>retry</code> を付けると、誰かが開くまで数分おきに再送します。' },
     ],
   },
   agents: {
@@ -105,6 +108,7 @@ export default {
       disk: { title: 'ディスク使用率 87%', body: 'web-02 の /var の空きが少なくなっています。' },
       agent: { title: 'Claude Code が完了', body: '受信箱をリファクタリングし、テストを更新しました。あなたの番です。' },
       merge: { title: 'PR #49 をマージしますか？', choices: ['マージ', '待つ'] },
+      down: { title: 'api-01 がダウン' },
       ask: { title: '修正はどのブランチに入れますか？', body: 'このバグは main と release/2.4 の両方にあります。片方をすぐ修正して PR を作れます。', choices: ['main', 'release/2.4'] },
     },
   },
@@ -138,9 +142,9 @@ export default {
       { q: 'biubiubiu とは何ですか？', a: 'biubiubiu は、Cloudflare Workers と D1 でセルフホストする、無料でオープンソースの Web Push 通知サーバーです。スクリプト、cron ジョブ、CI パイプライン、AI エージェントから HTTP リクエストを 1 本送ると、標準の Web Push プロトコルでスマホ、タブレット、デスクトップに通知を届けます。' },
       { q: '費用はかかりますか？', a: 'biubiubiu 自体は無料です。ご自身の Cloudflare アカウントで動作し、デフォルトのマスターキーモードは Workers の無料プランに収まります。オプションのアカウントモードだけは、パスワードのハッシュ化に無料プランを超える CPU 時間が必要なため Workers Paid が必要です。' },
       { q: 'アプリをインストールせずに iPhone で使えますか？', a: 'はい。iOS / iPadOS 16.4 以降では、Safari でサーバーを開いてホーム画面に追加し、通知を許可するだけです。Android とデスクトップでは、Chrome、Edge、Firefox、Safari がブラウザのままプッシュを受信できます。' },
-      { q: 'Bark の代わりに使えますか？Android でも？', a: 'はい。biubiubiu は Bark の URL と JSON API のスタイルに従っているので、サーバーアドレスとデバイスキーを差し替えるだけで既存の Bark スクリプトや iOS ショートカットがそのまま動き、Android やデスクトップにも届くようになります。カスタムサウンドや重大な通知など、Web Push では実現できない Bark のオプションもあります。' },
+      { q: 'Bark の代わりに使えますか？Android でも？', a: 'はい。biubiubiu は Bark の URL と JSON API のスタイルに従っているので、サーバーアドレスとデバイスキーを差し替えるだけで既存の Bark スクリプトや iOS ショートカットがそのまま動き、Android やデスクトップにも届くようになります。カスタムサウンドや重大な通知のアラーム音など、Web Push では実現できない Bark のオプションもありますが、緊急のメッセージは開くまで再通知できます。' },
       { q: 'Claude Code などの AI エージェントからどう通知されますか？', a: '<code>/mcp</code> の MCP サーバーを任意の MCP クライアントに追加すると（Claude Code ならコマンド 1 つ）、エージェントは <code>send_notification</code> ツールと、回答ボタンや返信欄付きの質問を送り、答えた瞬間に結果を返す <code>ask_human</code> ツール（危険な回答はパスキーによる Face ID や Touch ID の確認を必須にできます）を使えるようになります。Agent Skill（<code>npx skills add chada/biubiubiu</code> でインストール）と Claude Code のフックも用意しています。' },
-      { q: 'ntfy、Gotify、Pushover との違いは？', a: 'Pushover は有料のホスティングサービスで、セルフホストの ntfy や Gotify は稼働させ続けるサーバーが必要です。biubiubiu はご自身の Cloudflare アカウント上でサーバーレスに動くため、パッチ適用や常時稼働の手間がありません。ネイティブアプリなしで標準の Web Push で届き、AI エージェント向けの MCP サーバーも内蔵しています。' },
+      { q: 'ntfy、Gotify、Pushover との違いは？', a: 'Pushover は有料のホスティングサービスで、セルフホストの ntfy や Gotify は稼働させ続けるサーバーが必要です。biubiubiu はご自身の Cloudflare アカウント上でサーバーレスに動くため、パッチ適用や常時稼働の手間がありません。ネイティブアプリなしで標準の Web Push で届き、AI エージェント向けの MCP サーバーも内蔵しています。ntfy に対応したツールはデバイスキーをトピックにしてそのまま送信でき、緊急のメッセージは Pushover の緊急優先度のように確認されるまで再通知されます。' },
       { q: '通知の内容は誰が読めますか？', a: 'あなただけです。メッセージはご自身の Cloudflare アカウントの D1 データベースに保存されます。エンドツーエンド暗号化を有効にすると、内容は送信前に暗号化されデバイス上で復号されるため、サーバーには暗号文しか見えません。' },
     ],
   },

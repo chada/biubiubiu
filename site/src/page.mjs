@@ -21,6 +21,8 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  webhook: '<path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/>',
   hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
@@ -59,6 +61,11 @@ const SNIPPETS = {
     'curl -X POST https://push.example.com/api/send \\',
     '  -H "Authorization: Bearer $TOKEN" \\',
     '  -d \'{"title":"Deploy?","choices":["Ship it","Hold"]}\'',
+  ],
+  critical: [
+    'curl -X POST https://push.example.com/api/send \\',
+    '  -H "Authorization: Bearer $TOKEN" \\',
+    '  -d \'{"title":"Prod down","level":"critical","retry":120}\'',
   ],
   skill: ['npx skills add chada/biubiubiu --skill biubiubiu-notify'],
   mcp: [
@@ -122,6 +129,20 @@ function featureArt(key, t) {
       <div class="art-row"><code>503</code><span>Pixel 8</span><em class="art-warn">retry 1</em></div>
       <div class="art-row"><code>201</code><span>Pixel 8</span><em>${icon('check')}</em></div>
       <div class="art-row"><code>410</code><span>old tablet</span><em class="art-off">removed</em></div>
+    </div>`,
+    webhook: `<div class="art-hook">
+      <div class="art-chips"><span class="art-on">github</span><span>grafana</span><span>alertmanager</span></div>
+      <svg class="art-wires" viewBox="0 0 200 120" preserveAspectRatio="none"><path d="M0 21 C 100 21, 100 60, 200 60"/><path d="M0 60 H 200"/><path d="M0 99 C 100 99, 100 60, 200 60"/><path class="art-route" pathLength="1" d="M0 21 C 100 21, 100 60, 200 60"/></svg>
+      <span class="art-node">${icon('webhook')}</span>
+      ${notif(demo.ci.title, '<code>?template=github</code>')}
+    </div>`,
+    bell: `<div class="art-realert">
+      ${notif(demo.down.title, '<code>"level": "critical"</code>')}
+      <div class="art-list">
+        <div class="art-row"><code>09:00</code><span>sent</span><em>${icon('bell')}</em></div>
+        <div class="art-row"><code>09:02</code><span>re-alert</span><em>${icon('bell')}</em></div>
+        <div class="art-row"><code>09:03</code><span>opened</span><em>${icon('check')}</em></div>
+      </div>
     </div>`,
   };
   return `<div class="bento-art" aria-hidden="true">${art[key]}</div>`;
@@ -343,7 +364,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
 
       <section class="section" id="send">
         <div class="wrap split">
-          <div>
+          <div class="send-head">
             <p class="eyebrow">${t.send.eyebrow}</p>
             <h2>${t.send.title}</h2>
             <p class="lede">${t.send.lede}</p>
@@ -352,6 +373,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             ${codeBlock(t.send.c1, SNIPPETS.get, t)}
             ${codeBlock(t.send.c2, SNIPPETS.post, t)}
             ${codeBlock(t.send.c3, SNIPPETS.ask, t)}
+            ${codeBlock(t.send.c4, SNIPPETS.critical, t)}
           </div>
         </div>
       </section>
@@ -362,7 +384,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <h2>${t.features.title}</h2>
           <div class="bento">
             ${t.features.items
-              .map((f, i) => `<article class="bento-card${i === 3 || i === 4 ? ' bento-wide' : ''}">${featureArt(f.icon, t)}<div class="bento-text"><h3>${f.t}</h3><p>${f.d}</p></div></article>`)
+              .map((f, i) => `<article class="bento-card${i === 3 || i === 4 || i >= 8 ? ' bento-wide' : ''}">${featureArt(f.icon, t)}<div class="bento-text"><h3>${f.t}</h3><p>${f.d}</p></div></article>`)
               .join('\n            ')}
           </div>
         </div>

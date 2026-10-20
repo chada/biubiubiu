@@ -3,7 +3,7 @@ export default {
     og_alt: 'biubiubiu: notificaciones push desde cualquier sitio, directas a tu móvil',
     title: 'biubiubiu: Web Push autoalojado en Cloudflare',
     description:
-      'Envía notificaciones push desde cualquier script, tarea cron, CI o agente de IA con una sola petición HTTP. Autoalojado en Cloudflare Workers y D1, compatible con Bark y con un servidor MCP para agentes de IA.',
+      'Envía notificaciones push desde cualquier script, tarea cron, CI o agente de IA con una sola petición HTTP. Autoalojado en Cloudflare Workers y D1, compatible con Bark y ntfy, y con un servidor MCP para agentes de IA.',
   },
   nav: { features: 'Funciones', agents: 'Agentes de IA', faq: 'Preguntas', docs: 'Documentación', github: 'GitHub', deploy: 'Desplegar' },
   hero: {
@@ -48,10 +48,11 @@ export default {
     eyebrow: 'Una línea para enviar',
     title: 'Si puede hacer una petición HTTP, puede avisarte.',
     lede:
-      'Para un aviso rápido basta con una clave de dispositivo en la URL. La API JSON añade tokens, grupos de dispositivos, Markdown, envíos programados, cifrado de extremo a extremo y preguntas con botones, respuestas escritas y confirmación con passkey.',
+      'Para un aviso rápido basta con una clave de dispositivo en la URL. La API JSON añade tokens, grupos de dispositivos, Markdown, envíos programados, cifrado de extremo a extremo y preguntas con botones, respuestas escritas y confirmación con passkey. Las plantillas de webhook aceptan GitHub, Grafana y Alertmanager tal cual, y las alertas críticas se repiten hasta que las abres.',
     c1: 'GET rápido con una clave de dispositivo',
     c2: 'JSON a todos los dispositivos, con un token de API',
     c3: 'Haz una pregunta y espera la respuesta',
+    c4: 'Crítica: se reenvía hasta que alguien la abra',
   },
   features: {
     eyebrow: 'Funciones',
@@ -65,6 +66,8 @@ export default {
       { t: 'Envíos programados', d: 'Encola un mensaje con <code>scheduledAt</code>; un cron que corre cada minuto lo entrega a tiempo.' },
       { t: 'Cifrado de extremo a extremo', d: 'Cargas AES-CBC compatibles con Bark que se descifran en el dispositivo. El servidor solo ve texto cifrado.' },
       { t: 'Entrega fiable', d: 'Reintentos automáticos, limpieza de suscripciones caducadas, autorreparación de suscripciones y registros de entrega por dispositivo.' },
+      { t: 'Plantillas de webhook', d: 'Apunta GitHub, Grafana o Alertmanager directamente a tu servidor con <code>?template=github</code>. Todo lo que publica en Slack, Discord o ntfy también funciona.' },
+      { t: 'Alertas repetidas hasta confirmar', d: 'Envía un mensaje <code>critical</code> con <code>retry</code> y se vuelve a enviar cada pocos minutos hasta que alguien lo abra.' },
     ],
   },
   agents: {
@@ -105,6 +108,7 @@ export default {
       disk: { title: 'Disco al 87 %', body: '/var en web-02 se está llenando.' },
       agent: { title: 'Claude Code terminó', body: 'Refactoricé la bandeja de entrada y actualicé las pruebas. Te toca.' },
       merge: { title: '¿Fusionar el PR #49?', choices: ['Fusionar', 'Esperar'] },
+      down: { title: 'api-01 está caído' },
       ask: { title: '¿En qué rama va el arreglo?', body: 'El error está en main y en release/2.4. Puedo corregir una ahora y abrir un PR.', choices: ['main', 'release/2.4'] },
     },
   },
@@ -138,9 +142,9 @@ export default {
       { q: '¿Qué es biubiubiu?', a: 'biubiubiu es un servidor de notificaciones Web Push gratuito y de código abierto que alojas tú mismo en Cloudflare Workers y D1. Un script, una tarea cron, un pipeline de CI o un agente de IA le envía una petición HTTP, y él envía una notificación a tu móvil, tableta o escritorio mediante el protocolo estándar Web Push.' },
       { q: '¿Cuánto cuesta?', a: 'biubiubiu es gratuito. Funciona en tu propia cuenta de Cloudflare, y el modo predeterminado con clave maestra cabe en el plan gratuito de Workers. Solo el modo de cuentas opcional necesita Workers Paid, porque el hash de contraseñas usa más tiempo de CPU del que permite el plan gratuito.' },
       { q: '¿Funciona en iPhone sin instalar una app?', a: 'Sí. En iOS y iPadOS 16.4 o posterior, abre tu servidor en Safari, añádelo a la pantalla de inicio y activa las notificaciones. En Android y en escritorio, Chrome, Edge, Firefox y Safari reciben push directamente en el navegador.' },
-      { q: '¿Puedo usarlo como alternativa a Bark, también en Android?', a: 'Sí. biubiubiu sigue el estilo de URL y API JSON de Bark, así que tus scripts y Atajos de iOS para Bark siguen funcionando al cambiar la dirección del servidor y la clave del dispositivo, y los mensajes ahora llegan también a Android y al escritorio. Algunas opciones de Bark, como sonidos personalizados y alertas críticas, no son posibles con Web Push.' },
+      { q: '¿Puedo usarlo como alternativa a Bark, también en Android?', a: 'Sí. biubiubiu sigue el estilo de URL y API JSON de Bark, así que tus scripts y Atajos de iOS para Bark siguen funcionando al cambiar la dirección del servidor y la clave del dispositivo, y los mensajes ahora llegan también a Android y al escritorio. Algunas opciones de Bark, como sonidos personalizados y alertas críticas con alarma, no son posibles con Web Push, pero un mensaje crítico puede repetirse hasta que lo abras.' },
       { q: '¿Cómo me avisan agentes de IA como Claude Code?', a: 'Añade el servidor MCP en <code>/mcp</code> a cualquier cliente MCP (un solo comando en Claude Code) y el agente obtiene la herramienta <code>send_notification</code> y la herramienta <code>ask_human</code>, que envía una pregunta con botones o un cuadro de respuesta y devuelve tu respuesta en cuanto contestas; las respuestas de riesgo pueden exigir una passkey (Face ID o Touch ID). También incluye una Agent Skill (se instala con <code>npx skills add chada/biubiubiu</code>) y hooks para Claude Code.' },
-      { q: '¿En qué se diferencia de ntfy, Gotify o Pushover?', a: 'Pushover es un servicio alojado de pago, y ntfy o Gotify autoalojados necesitan un servidor que mantengas en marcha. biubiubiu funciona sin servidores en tu propia cuenta de Cloudflare, así que no hay nada que parchear ni mantener en línea; entrega mediante Web Push estándar sin app nativa e incluye un servidor MCP para agentes de IA.' },
+      { q: '¿En qué se diferencia de ntfy, Gotify o Pushover?', a: 'Pushover es un servicio alojado de pago, y ntfy o Gotify autoalojados necesitan un servidor que mantengas en marcha. biubiubiu funciona sin servidores en tu propia cuenta de Cloudflare, así que no hay nada que parchear ni mantener en línea; entrega mediante Web Push estándar sin app nativa e incluye un servidor MCP para agentes de IA. Las herramientas con soporte integrado para ntfy pueden publicar en él usando una clave de dispositivo como tema, y los mensajes críticos se repiten hasta que los confirmas, como la prioridad de emergencia de Pushover.' },
       { q: '¿Quién puede leer mis notificaciones?', a: 'Solo tú. Los mensajes se guardan en la base de datos D1 de tu propia cuenta de Cloudflare. Con el cifrado de extremo a extremo activado, el contenido se cifra antes de enviarse y se descifra en el dispositivo, así que el servidor solo ve texto cifrado.' },
     ],
   },
