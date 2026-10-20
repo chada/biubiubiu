@@ -4,7 +4,8 @@ name: Release
 # the Conventional Commits merged since the last release. Merging that PR tags vX.Y.Z and
 # publishes the GitHub release; until then, merges to main ship to push.biubiubiu.app only.
 #
-# RELEASE_PLEASE_TOKEN is a fine-grained token (contents and pull requests: read and write) so
+# RELEASE_PLEASE_TOKEN is a fine-grained token (contents, pull requests and issues:
+# read and write; issues for the release labels) so
 # the release PR runs CI like any other; PRs opened with GITHUB_TOKEN don't trigger workflows.
 on:
   push:
