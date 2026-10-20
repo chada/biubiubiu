@@ -4,7 +4,7 @@ export default {
     og_alt: 'biubiubiu: push notifications from anything, straight to your phone',
     title: 'biubiubiu: self-hosted Web Push on Cloudflare',
     description:
-      'Send push notifications from any script, cron job, CI pipeline or AI agent with one HTTP request. Self-hosted on Cloudflare Workers and D1, Bark-compatible, with an MCP server for AI agents.',
+      'Send push notifications from any script, cron job, CI pipeline or AI agent with one HTTP request. Self-hosted on Cloudflare Workers and D1, Bark- and ntfy-compatible, with an MCP server for AI agents.',
   },
   nav: { features: 'Features', agents: 'AI agents', faq: 'FAQ', docs: 'Docs', github: 'GitHub', deploy: 'Deploy' },
   hero: {
@@ -52,10 +52,11 @@ export default {
     eyebrow: 'One line to send',
     title: 'If it can make an HTTP request, it can reach you.',
     lede:
-      'A device key in the URL is all a quick alert needs. The JSON API adds tokens, device groups, Markdown, scheduling, end-to-end encryption and questions with buttons, typed replies and passkey checks.',
+      'A device key in the URL is all a quick alert needs. The JSON API adds tokens, device groups, Markdown, scheduling, end-to-end encryption and questions with buttons, typed replies and passkey checks. Webhook templates take GitHub, Grafana and Alertmanager as they are, and critical alerts repeat until you open them.',
     c1: 'Quick GET with a device key',
     c2: 'JSON to every device, with an API token',
     c3: 'Ask a question, then wait for the answer',
+    c4: 'Critical: push again until someone opens it',
   },
   features: {
     eyebrow: 'Features',
@@ -69,6 +70,8 @@ export default {
       { icon: 'clock', t: 'Scheduled delivery', d: 'Queue a message with <code>scheduledAt</code>; a per-minute cron delivers it on time.' },
       { icon: 'lock', t: 'End-to-end encryption', d: 'Bark-compatible AES-CBC payloads are decrypted on the device. The server only sees ciphertext.' },
       { icon: 'check', t: 'Reliable delivery', d: 'Automatic retries, dead-subscription cleanup, subscription self-healing and per-device delivery logs.' },
+      { icon: 'webhook', t: 'Webhook templates', d: 'Point GitHub, Grafana or Alertmanager straight at your server with <code>?template=github</code>. Anything that posts to Slack, Discord or ntfy works too.' },
+      { icon: 'bell', t: 'Re-alerts until acknowledged', d: 'Send a <code>critical</code> message with <code>retry</code> and it pushes again every few minutes until someone opens it.' },
     ],
   },
   agents: {
@@ -110,6 +113,7 @@ export default {
       disk: { title: 'Disk 87% full', body: '/var on web-02 is filling up.' },
       agent: { title: 'Claude Code finished', body: 'Refactored the inbox and updated the tests. Your turn.' },
       merge: { title: 'Merge PR #49?', choices: ['Merge', 'Wait'] },
+      down: { title: 'api-01 is down' },
       ask: { title: 'Which branch should the fix go on?', body: 'The bug is on both main and release/2.4. I can patch one now and open a PR.', choices: ['main', 'release/2.4'] },
     },
   },
@@ -143,9 +147,9 @@ export default {
       { q: 'What is biubiubiu?', a: 'biubiubiu is a free, open-source Web Push notification server that you self-host on Cloudflare Workers and D1. A script, cron job, CI pipeline or AI agent sends it one HTTP request, and it pushes a notification to your phone, tablet or desktop through the standard Web Push protocol.' },
       { q: 'How much does it cost?', a: "biubiubiu itself is free. It runs on your own Cloudflare account, and the default master-key mode fits Cloudflare's free Workers plan. Only the optional accounts mode needs Workers Paid, because password hashing uses more CPU time than the free plan allows." },
       { q: 'Does it work on iPhone without installing an app?', a: 'Yes. On iOS and iPadOS 16.4 or later, open your server in Safari, add it to the Home Screen and enable notifications. On Android and desktop, Chrome, Edge, Firefox and Safari receive push straight from the browser.' },
-      { q: 'Can I use it as a Bark alternative, including on Android?', a: 'Yes. biubiubiu follows the URL and JSON API style of Bark, so existing Bark scripts and iOS Shortcuts keep working after you change the server address and device key, and the same messages now reach Android and desktop. A few Bark options, such as custom sounds and critical alerts, are not possible with Web Push.' },
+      { q: 'Can I use it as a Bark alternative, including on Android?', a: 'Yes. biubiubiu follows the URL and JSON API style of Bark, so existing Bark scripts and iOS Shortcuts keep working after you change the server address and device key, and the same messages now reach Android and desktop. A few Bark options, such as custom sounds and alarm-style critical alerts, are not possible with Web Push, but a critical message can re-alert until you open it.' },
       { q: 'How do AI agents like Claude Code notify me?', a: 'Add the MCP server at <code>/mcp</code> to any MCP client (one command for Claude Code) and the agent gets a <code>send_notification</code> tool and an <code>ask_human</code> tool that pushes a question with answer buttons or a reply box and returns your answer the moment you give it; risky answers can require a passkey (Face ID or Touch ID). An Agent Skill (install it with <code>npx skills add chada/biubiubiu</code>) and Claude Code hooks are also included.' },
-      { q: 'How is it different from ntfy, Gotify or Pushover?', a: 'Pushover is a paid hosted service, and a self-hosted ntfy or Gotify needs a server you keep running. biubiubiu runs serverless on your own Cloudflare account, so there is nothing to patch or keep online; it delivers through standard Web Push without a native app, and it includes an MCP server for AI agents.' },
+      { q: 'How is it different from ntfy, Gotify or Pushover?', a: 'Pushover is a paid hosted service, and a self-hosted ntfy or Gotify needs a server you keep running. biubiubiu runs serverless on your own Cloudflare account, so there is nothing to patch or keep online; it delivers through standard Web Push without a native app, and it includes an MCP server for AI agents. Tools with built-in ntfy support can publish to it with a device key as the topic, and critical messages re-alert until acknowledged, like Pushover\'s emergency priority.' },
       { q: 'Who can read my notifications?', a: 'Only you. Messages are stored in the D1 database in your own Cloudflare account. With end-to-end encryption turned on, payloads are encrypted before they are sent and decrypted on the device, so the server only ever sees ciphertext.' },
     ],
   },

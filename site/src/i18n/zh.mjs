@@ -3,7 +3,7 @@ export default {
     og_alt: 'biubiubiu：从任何地方，直接推送到你的手机',
     title: 'biubiubiu：运行在 Cloudflare 上的自托管 Web Push',
     description:
-      '只需一个 HTTP 请求，就能从任意脚本、定时任务、CI 或 AI 智能体发送推送通知。自托管于 Cloudflare Workers 与 D1，兼容 Bark，并为 AI 智能体提供 MCP 服务。',
+      '只需一个 HTTP 请求，就能从任意脚本、定时任务、CI 或 AI 智能体发送推送通知。自托管于 Cloudflare Workers 与 D1，兼容 Bark 和 ntfy，并为 AI 智能体提供 MCP 服务。',
   },
   nav: { features: '功能', agents: 'AI 智能体', faq: '常见问题', docs: '文档', github: 'GitHub', deploy: '部署' },
   hero: {
@@ -48,10 +48,11 @@ export default {
     eyebrow: '一行发送',
     title: '只要能发 HTTP 请求，就能找到你。',
     lede:
-      '简单提醒只需在 URL 中带上设备密钥。JSON API 还支持令牌、设备分组、Markdown、定时推送、端到端加密，以及支持按钮、文字回复和通行密钥确认的提问。',
+      '简单提醒只需在 URL 中带上设备密钥。JSON API 还支持令牌、设备分组、Markdown、定时推送、端到端加密，以及支持按钮、文字回复和通行密钥确认的提问。Webhook 模板可直接接收 GitHub、Grafana 和 Alertmanager，紧急提醒会一直重复，直到你打开为止。',
     c1: '用设备密钥快速 GET',
     c2: '用 API 令牌向所有设备发送 JSON',
     c3: '提出问题并等待回答',
+    c4: '紧急：重复推送，直到有人打开',
   },
   features: {
     eyebrow: '功能',
@@ -65,6 +66,8 @@ export default {
       { t: '定时推送', d: '用 <code>scheduledAt</code> 将消息加入队列，每分钟运行的 cron 会按时送达。' },
       { t: '端到端加密', d: '兼容 Bark 的 AES-CBC 载荷在设备端解密，服务器只能看到密文。' },
       { t: '可靠送达', d: '自动重试、清理失效订阅、订阅自愈，以及按设备记录的推送日志。' },
+      { t: 'Webhook 模板', d: '加上 <code>?template=github</code>，就能让 GitHub、Grafana 或 Alertmanager 直接推送到你的服务器。能发到 Slack、Discord 或 ntfy 的工具也能直接使用。' },
+      { t: '确认前反复提醒', d: '给 <code>critical</code> 消息加上 <code>retry</code>，它会每隔几分钟再推送一次，直到有人打开。' },
     ],
   },
   agents: {
@@ -105,6 +108,7 @@ export default {
       disk: { title: '磁盘已用 87%', body: 'web-02 上的 /var 快满了。' },
       agent: { title: 'Claude Code 已完成', body: '已重构收件箱并更新测试，轮到你了。' },
       merge: { title: '合并 PR #49？', choices: ['合并', '等等'] },
+      down: { title: 'api-01 宕机了' },
       ask: { title: '修复要放在哪个分支？', body: '这个 bug 在 main 和 release/2.4 上都有。我可以先修一个并开 PR。', choices: ['main', 'release/2.4'] },
     },
   },
@@ -138,9 +142,9 @@ export default {
       { q: 'biubiubiu 是什么？', a: 'biubiubiu 是一个免费、开源的 Web Push 通知服务器，自托管在 Cloudflare Workers 和 D1 上。脚本、cron 任务、CI 流水线或 AI 智能体只需发送一个 HTTP 请求，它就会通过标准 Web Push 协议把通知推送到你的手机、平板或电脑。' },
       { q: '需要花钱吗？', a: 'biubiubiu 本身免费。它运行在你自己的 Cloudflare 账号上，默认的主密钥模式在 Workers 免费套餐内即可运行。只有可选的账号模式需要 Workers Paid，因为密码哈希所需的 CPU 时间超出了免费套餐的限制。' },
       { q: '不装 App 也能在 iPhone 上用吗？', a: '可以。在 iOS 和 iPadOS 16.4 及以上版本，用 Safari 打开你的服务器，添加到主屏幕并允许通知即可。在 Android 和电脑上，Chrome、Edge、Firefox 和 Safari 可直接在浏览器中接收推送。' },
-      { q: '能替代 Bark 吗？Android 上也行吗？', a: '可以。biubiubiu 沿用 Bark 的 URL 和 JSON API 风格，只需换成你的服务器地址和设备密钥，现有的 Bark 脚本和 iOS 快捷指令就能继续使用，而且同样的消息还能送达 Android 和电脑。少数 Bark 选项（如自定义铃声和重要警报）无法通过 Web Push 实现。' },
+      { q: '能替代 Bark 吗？Android 上也行吗？', a: '可以。biubiubiu 沿用 Bark 的 URL 和 JSON API 风格，只需换成你的服务器地址和设备密钥，现有的 Bark 脚本和 iOS 快捷指令就能继续使用，而且同样的消息还能送达 Android 和电脑。少数 Bark 选项（如自定义铃声和重要警报的警报声）无法通过 Web Push 实现，但紧急消息可以反复提醒，直到你打开为止。' },
       { q: 'Claude Code 等 AI 智能体如何通知我？', a: '把 <code>/mcp</code> 上的 MCP 服务器添加到任意 MCP 客户端（Claude Code 只需一条命令），智能体就能使用 <code>send_notification</code> 工具，以及 <code>ask_human</code> 工具：推送一个带回答按钮或回复框的问题，你一作答就立刻把答案返回给智能体；高风险选项可要求通行密钥（Face ID 或 Touch ID）确认。另附 Agent Skill（用 <code>npx skills add chada/biubiubiu</code> 安装）和 Claude Code 钩子。' },
-      { q: '和 ntfy、Gotify、Pushover 有什么不同？', a: 'Pushover 是付费的托管服务，自托管的 ntfy 或 Gotify 需要一台持续运行的服务器。biubiubiu 以无服务器方式运行在你自己的 Cloudflare 账号上，无需打补丁或保持在线；它通过标准 Web Push 送达，不需要原生 App，并内置面向 AI 智能体的 MCP 服务器。' },
+      { q: '和 ntfy、Gotify、Pushover 有什么不同？', a: 'Pushover 是付费的托管服务，自托管的 ntfy 或 Gotify 需要一台持续运行的服务器。biubiubiu 以无服务器方式运行在你自己的 Cloudflare 账号上，无需打补丁或保持在线；它通过标准 Web Push 送达，不需要原生 App，并内置面向 AI 智能体的 MCP 服务器。支持 ntfy 的工具把设备密钥作为主题即可直接发布，紧急消息也会像 Pushover 的紧急优先级一样反复提醒，直到被确认。' },
       { q: '谁能看到我的通知？', a: '只有你。消息保存在你自己 Cloudflare 账号的 D1 数据库中。开启端到端加密后，内容在发送前加密、在设备上解密，服务器只能看到密文。' },
     ],
   },
