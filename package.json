@@ -62,8 +62,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.64.0",
-    "@cloudflare/vitest-plugin": "^1.4.3",
+    "@cloudflare/vite-plugin": "^1.66.0",
+    "@cloudflare/vitest-plugin": "^1.4.11",
     "@react-router/dev": "7.18.4",
     "@remotion/bundler": "4.0.536",
     "@remotion/cli": "4.0.536",
@@ -81,6 +81,6 @@
     "typescript": "^5.9.3",
     "vite": "^8.3.4",
     "vitest": "^4.1.11",
-    "wrangler": "^4.151.0"
+    "wrangler": "^4.156.0"
   }
 }
