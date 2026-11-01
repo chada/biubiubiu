@@ -99,7 +99,7 @@ export async function runDueRealerts(
         continue;
       }
       const result = await realertMessage(env, row.message_id, input, target, options);
-      if (result.skipped) skipped++;
+      if (result.silenced) skipped++;
       else sent++;
     } catch {
       /* best effort: the next re-alert tries again */

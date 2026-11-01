@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { deliverMessage } from '../workers/deliver';
+import { deliverMessage, realertMessage } from '../workers/deliver';
 import { runDueRealerts } from '../workers/scheduled';
 import { InvalidMetadataError } from '../workers/event-metadata';
 import { normalizeMessage } from '../workers/message';
@@ -156,5 +156,22 @@ describe('silenced delivery', () => {
       .toEqual({ sent: 0, skipped: 1 });
     expect((await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(initial.messageId).first())).toBeNull();
     expect((await db.prepare('SELECT silenced FROM messages WHERE id = ?').bind(initial.messageId).first<{ silenced: number }>())?.silenced).toBe(0);
+  });
+
+  it('reports actual silenced re-alert recipient counts, including no remaining devices', async () => {
+    const now = Date.now();
+    await db.prepare(`INSERT INTO devices (id, device_key, endpoint, p256dh, auth, created_at, updated_at)
+      VALUES ('a', 'key-a', 'https://push.test/a', ?, ?, ?, ?),
+             ('b', 'key-b', 'https://push.test/b', ?, ?, ?, ?)`)
+      .bind(FIXTURES.p256dh, FIXTURES.auth, now, now, FIXTURES.p256dh, FIXTURES.auth, now, now).run();
+    await db.prepare(`INSERT INTO event_silences (id, field, value, created_at)
+      VALUES ('rule-counts', 'source', 'ci', ?)`).bind(now).run();
+    const input = normalizeMessage({ body: 'Failure', source: 'ci', level: 'critical', retry: 60 });
+    const failPush = async () => { throw new Error('silenced re-alert must not push'); };
+    expect(await realertMessage(workerEnv, 'count-test', input, {}, { fetchImpl: failPush as typeof fetch }))
+      .toMatchObject({ sent: 0, skipped: 2, total: 2, silenced: true });
+    await db.prepare('DELETE FROM devices').run();
+    expect(await realertMessage(workerEnv, 'count-test', input, {}, { fetchImpl: failPush as typeof fetch }))
+      .toMatchObject({ sent: 0, skipped: 0, total: 0, silenced: true });
   });
 });

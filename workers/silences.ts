@@ -10,7 +10,7 @@ export interface SilenceInput {
 
 /** Return the first matching rule; questions and encrypted pushes bypass event silences. */
 export async function matchingSilence(db: D1Database, input: SilenceInput): Promise<string | null> {
-  if (input.ciphertext || input.choices !== undefined && input.choices !== null || input.allowText) return null;
+  if (input.ciphertext || (input.choices !== undefined && input.choices !== null) || input.allowText) return null;
 
   const source = input.source?.trim() || null;
   const severity = input.severity?.trim() || null;

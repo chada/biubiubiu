@@ -615,7 +615,8 @@ export function pruneScheduled(db: D1Database, before: number): Promise<number> 
 
 // A device's inbox includes sent pushes and event silences, but not ordinary skips or re-alerts.
 // `read` comes from the device's own log row, not the global messages.read flag.
-export const INBOX_DELIVERY_SQL = `(l.status = 'sent' OR (l.status = 'skipped' AND m.silenced = 1 AND l.error LIKE 'silence:%'))`;
+export const INBOX_DELIVERY_SQL = `(l.status = 'sent' OR
+  (l.status = 'skipped' AND m.silenced = 1 AND substr(COALESCE(l.error, ''), 1, 8) = 'silence:'))`;
 const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
   m.source, m.severity, m.fingerprint, m.data, m.event_owner, m.silenced,
   m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted, m.ciphertext,
@@ -697,8 +698,9 @@ export async function markDeviceMessageRead(db: D1Database, deviceId: string, id
   await db.batch([
     db
       .prepare(
-        `UPDATE push_logs SET read_at = ?
-         WHERE device_id = ? AND message_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND read_at IS NULL`
+        `UPDATE push_logs AS l SET read_at = ?
+         WHERE l.device_id = ? AND l.message_id = ? AND l.read_at IS NULL AND l.hidden = 0
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`
       )
       .bind(Date.now(), deviceId, id),
     db.prepare('DELETE FROM realerts WHERE message_id = ?').bind(id),
@@ -708,8 +710,9 @@ export async function markDeviceMessageRead(db: D1Database, deviceId: string, id
 export async function markDeviceMessageUnread(db: D1Database, deviceId: string, id: string): Promise<void> {
   await db
     .prepare(
-      `UPDATE push_logs SET read_at = NULL
-       WHERE device_id = ? AND message_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND read_at IS NOT NULL`
+      `UPDATE push_logs AS l SET read_at = NULL
+       WHERE l.device_id = ? AND l.message_id = ? AND l.read_at IS NOT NULL AND l.hidden = 0
+         AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`
     )
     .bind(deviceId, id)
     .run();
@@ -720,13 +723,15 @@ export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string
     db
       .prepare(
         `DELETE FROM realerts WHERE message_id IN (
-           SELECT message_id FROM push_logs WHERE device_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND hidden = 0)`
+           SELECT l.message_id FROM push_logs l JOIN messages m ON m.id = l.message_id
+           WHERE l.device_id = ? AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0)`
       )
       .bind(deviceId),
     db
       .prepare(
-        `UPDATE push_logs SET read_at = ?
-         WHERE device_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND hidden = 0 AND read_at IS NULL`
+        `UPDATE push_logs AS l SET read_at = ?
+         WHERE l.device_id = ? AND l.hidden = 0 AND l.read_at IS NULL
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`
       )
       .bind(Date.now(), deviceId),
   ]);
@@ -736,8 +741,9 @@ export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string
 export async function hideDeviceMessage(db: D1Database, deviceId: string, id: string): Promise<number> {
   const res = await db
     .prepare(
-      `UPDATE push_logs SET hidden = 1
-       WHERE device_id = ? AND message_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND hidden = 0`
+      `UPDATE push_logs AS l SET hidden = 1
+       WHERE l.device_id = ? AND l.message_id = ? AND l.hidden = 0
+         AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`
     )
     .bind(deviceId, id)
     .run();

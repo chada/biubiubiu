@@ -445,20 +445,20 @@ export async function realertMessage(
   input: MessageInput,
   target: SendTarget,
   options: DeliverOptions = {}
-): Promise<DeliveryResult> {
+): Promise<DeliveryResult & { silenced?: boolean }> {
+  const devices = (await listDevicesForTarget(env.DB, target)).filter(
+    (d) => !parseJsonArray(d.muted_groups).includes(input.group)
+  );
   const silenceId = await matchingSilence(env.DB, input);
   if (silenceId) {
     // Rules added after the original push stop future re-alerts, without rewriting history.
     await ackRealert(env.DB, messageId);
-    return { messageId, sent: 0, failed: 0, skipped: 1, total: 1 };
+    return { messageId, sent: 0, failed: 0, skipped: devices.length, total: devices.length, silenced: true };
   }
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
   const { privateJWK } = await getVapidKeys(env);
   const payload = buildPayload(input, messageId);
-  const devices = (await listDevicesForTarget(env.DB, target)).filter(
-    (d) => !parseJsonArray(d.muted_groups).includes(input.group)
-  );
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
   const inbox = await devicesWithMessage(env.DB, messageId);
   const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
