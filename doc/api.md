@@ -42,7 +42,7 @@ only its SHA-256 hash, so the plain token is shown once, when it is created.
 | Scope | Allows |
 | --- | --- |
 | `send` | `POST /api/send`, `POST /api/schedule`, Bark `POST /push` with `device_keys`, MCP `send_notification` / `schedule_notification` |
-| `read` | `GET` on messages, devices, logs, scheduled pushes and stats; MCP `list_devices`, `list_messages`, `list_scheduled` |
+| `read` | `GET` on messages, devices, logs, scheduled pushes and stats; MCP `list_devices`, `list_messages`, `list_scheduled`, `search_messages`, `get_message`, `get_message_group` |
 | `admin` | Everything: the two scopes above, device changes and deletes, message changes, canceling scheduled pushes, approving devices at subscribe time, and token management |
 
 A credential without the needed scope gets `403`; a missing or invalid one gets `401`.
@@ -254,8 +254,9 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
 | `POST /api/devices/bulk` | `admin` | One change to up to 500 devices: `{ids, action}` with `action` one of `approve`, `disable`, `delete`, `addToGroup` (plus `group`) or `setOwner` (plus `ownerId`, accounts mode); returns `{changed, missing}` |
 | `GET /api/groups` · `POST /api/groups` · `PATCH /api/groups/:id` · `DELETE /api/groups/:id` | `admin` | Device groups: list with `deviceCount`, create, rename, delete |
-| `GET /api/messages` (`?group=&q=&since=&until=&limit=&cursor=`) · `GET /api/messages/:id` | `read` | Message center list (newest first, with `nextCursor` for the next page; `q` searches title, subtitle and body) + unread count, message detail |
+| `GET /api/messages` (`?group=&q=&since=&until=&limit=&cursor=`) · `GET /api/messages/:id` | `read` | Message center list + unread count and message detail; also supports event filters and repeat grouping (see [Events](events.md)) |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
+| `GET /api/silences` · `POST /api/silences` · `DELETE /api/silences/:id` | `admin` | Instance-wide event silence rules (see [Events](events.md#silence-noisy-events)) |
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
 | `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
 | `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
@@ -265,6 +266,11 @@ A send needs a `title`, `subtitle`, `body` (or Markdown `markdown`) or
 `ciphertext`; without one, `/api/send` and `/api/schedule` return `400`
 (`title or body is required`). A delete (`{"delete":true,"id":"…"}`) needs only
 the `id`.
+
+`POST /api/send` and `POST /api/schedule` also accept optional `source`,
+`severity`, `fingerprint` and structured `data`. Business `severity` is separate
+from notification `level`. See [Developer events](events.md) for limits,
+redaction, repeat grouping, silence rules and encrypted-message behavior.
 
 ### Device API
 
@@ -282,7 +288,7 @@ removed long ago. The hourly cleanup deletes devices not seen for `DEVICE_INACTI
 | --- | --- |
 | `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
 | `POST /api/me/seen` | Heartbeat (`204`). The service worker calls it at most hourly when a push arrives, so a device that only receives pushes still counts as seen |
-| `GET /api/me/messages` (`?group=&limit=&cursor=&open=`) | Messages delivered to this device (sent, not hidden, unexpired), newest first, with this device's `unread` count and `nextCursor` for the next page (`before=` still works). `open=1` lists only questions still waiting for an answer |
+| `GET /api/me/messages` (`?group=&limit=&cursor=&open=`) | Sent or explicitly event-silenced messages for this device (not hidden, unexpired), with per-device `unread` and `nextCursor`. Event filters/grouping are described in [Events](events.md); `open=1` still lists only questions waiting for an answer |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/:id/unread` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
 | `POST /api/me/messages/:id/answer` | Answer a question with `{"choice": "…"}`; the first answer from any device wins, a later one gets `409`, one after the deadline `410` |
@@ -562,11 +568,17 @@ curl -X POST https://push.example.com/mcp \
 ```
 
 Tools: `send_notification`, `schedule_notification`, `ask_human`, `get_answer`
-(scope `send`) and `list_scheduled`, `list_devices`, `list_messages` (scope `read`).
+(scope `send`) and `list_scheduled`, `list_devices`, `list_messages`,
+`search_messages`, `get_message`, `get_message_group` (scope `read`).
 `send_notification`, `schedule_notification` and `ask_human` count toward the same
 60/minute send limit as the HTTP API.
 Both reject an empty (or whitespace-only) `body` with no `title` as an error
 result (`title or body is required`).
+
+`send_notification` and `schedule_notification` accept optional event metadata.
+`list_messages` gains event filters and pagination. Search and group tools return
+limited summaries without structured data or ciphertext; use `get_message` for
+full detail. Personal send-only tokens cannot use read tools. See [Events](events.md).
 
 `ask_human` sends a [question](#questions) (default choices `Approve` / `Deny`,
 group `questions`, level `timeSensitive`, `deadline_seconds` 3600) and waits up to

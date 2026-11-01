@@ -66,6 +66,8 @@ that sent it.
 
 - Put enough context in the question to decide from a lock screen: the numbers,
   what each choice will do, and a `url` for detail.
+- Notification actions depend on the platform. On iOS, the user opens the message
+  in the app to choose or type an answer; do not promise lock-screen answering.
 - 2 to 4 short choices; put the safe or expected one first, since notification
   buttons may show only the first two.
 - Set `deadline_seconds` to how long the answer stays valid (default 1 hour). A
