@@ -40,6 +40,22 @@ current tree includes additional development/video tooling and newer alerts.
 them as optional peers, despite their root declarations being dev dependencies.
 Runtime exposure must also be checked against imports and build output.
 
+### Cross-check against GitHub alerts
+
+The repository's Dependabot API currently lists **18 open alerts: 0 critical,
+4 high, 10 medium, 4 low**. These are alert records, not npm's affected-package
+entries. GitHub's stored alert state and npm's live advisory response also
+have different coverage/update timing, so the two totals must not be treated
+as interchangeable.
+
+One discrepancy was checked explicitly: [alert #44](https://github.com/chada/biubiubiu/security/dependabot/44)
+is still open for development dependency `braces@3.0.3`, but its advisory
+[GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) is
+**withdrawn**. The advisory states that it is not practically exploitable;
+there is no patched version listed. Review and close that stale alert with
+the withdrawal evidence rather than choosing a speculative package downgrade.
+This audit did not dismiss or otherwise modify any GitHub alerts.
+
 ## The former critical alert is fixed
 
 The old tree contained `proxy-addr@2.0.7`, through MCP SDK's Express dependency.
