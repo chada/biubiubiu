@@ -108,6 +108,9 @@ describe("mcp endpoint", () => {
     expect(names).toContain("send_notification");
     expect(names).toContain("schedule_notification");
     expect(names).toContain("list_devices");
+    expect(names).toContain("search_messages");
+    expect(names).toContain("get_message");
+    expect(names).toContain("get_message_group");
   });
 
   it("sends a notification through the send_notification tool", async () => {
@@ -167,8 +170,12 @@ describe("mcp scopes", () => {
     expect(sent.result?.isError).toBeFalsy();
     expect(JSON.parse(sent.result?.content?.[0]?.text ?? "{}").total).toBe(1);
 
-    for (const name of ["list_devices", "list_messages", "list_scheduled"]) {
-      const res = await toolCall(name, {}, token);
+    for (const [name, args] of [
+      ["list_devices", {}], ["list_messages", {}], ["list_scheduled", {}],
+      ["search_messages", { query: "scoped" }], ["get_message", { id: "missing" }],
+      ["get_message_group", { message_id: "missing" }],
+    ] as const) {
+      const res = await toolCall(name, args, token);
       expect(res.status).toBe(200);
       const body = (await res.json()) as ToolResult;
       expect(body.result?.isError).toBe(true);
@@ -194,6 +201,29 @@ describe("mcp scopes", () => {
     }
     const messages = await env.DB.prepare("SELECT COUNT(*) AS count FROM messages").first<{ count: number }>();
     expect(messages?.count).toBe(0);
+  });
+});
+
+describe("mcp event reads", () => {
+  it("returns bounded searchable summaries and full detail only in get_message", async () => {
+    await env.DB.prepare(`INSERT INTO messages
+      (id, title, body, created_at, source, severity, fingerprint, data)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind("event-1", "T".repeat(300), "B".repeat(700), Date.now(), "ci", "error", "build", '{"safe":"detail"}')
+      .run();
+    const searched = (await (await toolCall("search_messages", { query: "build", grouped: true })).json()) as ToolResult;
+    expect(searched.result?.isError).toBeFalsy();
+    const payload = JSON.parse(searched.result?.content?.[0]?.text ?? "{}") as { messages: Array<Record<string, unknown>>; nextCursor: string | null };
+    expect(payload.messages).toHaveLength(1);
+    expect(payload.messages[0].title).toHaveLength(200);
+    expect(payload.messages[0].body).toHaveLength(500);
+    expect(payload.messages[0]).not.toHaveProperty("data");
+    expect(payload.messages[0]).not.toHaveProperty("ciphertext");
+    expect(payload.messages[0].aggregation).toMatchObject({ count: 1 });
+    const detail = (await (await toolCall("get_message", { id: "event-1" })).json()) as ToolResult;
+    expect(JSON.parse(detail.result?.content?.[0]?.text ?? "{}").message.data).toBe('{"safe":"detail"}');
+    const occurrences = (await (await toolCall("get_message_group", { message_id: "event-1" })).json()) as ToolResult;
+    expect(JSON.parse(occurrences.result?.content?.[0]?.text ?? "{}").messages).toHaveLength(1);
   });
 });
 

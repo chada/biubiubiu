@@ -158,6 +158,9 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/messages/:id": "read",
   "POST /api/messages/:id/read": "admin",
   "DELETE /api/messages/:id": "admin",
+  "GET /api/silences": "admin",
+  "POST /api/silences": "admin",
+  "DELETE /api/silences/:id": "admin",
   "GET /api/logs": "read",
 };
 
