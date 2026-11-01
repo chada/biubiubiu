@@ -2,7 +2,8 @@
 // Presentational, so the marketing site can render it with sample messages.
 import { useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router";
-import { CheckCheckIcon, KeyRoundIcon, LockIcon, MailIcon, MailOpenIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import { CheckCheckIcon, KeyRoundIcon, Layers3Icon, LockIcon, MailIcon, MailOpenIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import { EventBadges } from "@/components/event-metadata";
 import { choicesOf, needsPasskey } from "@/components/message-view";
 import { SwipeRow } from "@/components/swipe-row";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -113,12 +114,14 @@ export function InboxList({
   onSwipe,
   onRead,
   onDelete,
+  onOccurrence,
 }: {
   sections: InboxSections;
   swiped?: string | null;
   onSwipe?: (id: string | null) => void;
   onRead?: (message: ApiMessage, read: boolean) => void;
   onDelete?: (message: ApiMessage) => void;
+  onOccurrence?: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
   const rowProps = (message: ApiMessage) => ({
@@ -128,6 +131,7 @@ export function InboxList({
     onOpenChange: (open: boolean) => onSwipe?.(open ? message.id : null),
     onRead: (m: ApiMessage, read: boolean) => onRead?.(m, read),
     onDelete: (m: ApiMessage) => onDelete?.(m),
+    onOccurrence,
   });
 
   return (
@@ -213,6 +217,7 @@ export function MessageRow({
   onOpenChange,
   onRead,
   onDelete,
+  onOccurrence,
 }: {
   message: ApiMessage;
   day: DayKey;
@@ -221,6 +226,7 @@ export function MessageRow({
   onOpenChange: (open: boolean) => void;
   onRead: (message: ApiMessage, read: boolean) => void;
   onDelete: (message: ApiMessage) => void;
+  onOccurrence?: (id: string) => void;
 }) {
   const { t } = useI18n();
   const encrypted = Boolean(message.encrypted);
@@ -289,7 +295,7 @@ export function MessageRow({
             </span>
           </div>
           {preview && <p className="mt-0.5 line-clamp-2 text-sm break-words text-muted-foreground">{preview}</p>}
-          {(question || level || group) && (
+          {(question || level || group || (!encrypted && (message.source || message.severity || message.silenced))) && (
             <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {passkey && (
                 <span className={TAG_QUESTION}>
@@ -317,10 +323,22 @@ export function MessageRow({
                 </span>
               )}
               {group && <span className="truncate">{group}</span>}
+              <EventBadges message={message} />
             </div>
           )}
         </div>
       </Link>
+      {onOccurrence && !encrypted && message.fingerprint && (message.aggregation?.count ?? 0) > 1 && (
+        <button
+          type="button"
+          className="mb-2 ml-[4.75rem] flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary/10"
+          aria-label={t("event.viewOccurrences", { count: message.aggregation!.count })}
+          onClick={() => onOccurrence(message.id)}
+        >
+          <Layers3Icon className="size-3.5" aria-hidden />
+          {t("event.repeatCount", { count: message.aggregation!.count })}
+        </button>
+      )}
     </SwipeRow>
   );
 }

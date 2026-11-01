@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { KeyRoundIcon } from "lucide-react";
+import { EventBadges } from "@/components/event-metadata";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { decryptMessage, getEncryptionKey } from "@/lib/crypto";
 import { formatDateTime } from "@/lib/format";
+import { eventDataText } from "@/lib/event-data";
 import { type MessageKey, useI18n } from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown";
 import { isQuestion, questionStatus, type QuestionStatus } from "@/lib/questions";
@@ -190,6 +192,7 @@ export function MessageView({
             </Badge>
           )}
           {message.encrypted === 1 && <Badge variant="secondary">{t("detail.e2e")}</Badge>}
+          <EventBadges message={message} />
           {questionStatus(message) === "open" && <Badge>{t("question.needsAnswer")}</Badge>}
           {message.notif_id && (
             <Badge variant="outline" className="font-mono text-xs">
@@ -197,6 +200,24 @@ export function MessageView({
             </Badge>
           )}
         </div>
+        {!message.encrypted && (message.fingerprint || message.data) && (
+          <div className="space-y-3 border-t pt-4 text-sm">
+            {message.fingerprint && (
+              <div>
+                <p className="font-medium">{t("event.fingerprint")}</p>
+                <p className="break-all text-muted-foreground">{message.fingerprint}</p>
+              </div>
+            )}
+            {message.data && (
+              <div>
+                <p className="mb-1 font-medium">{t("event.data")}</p>
+                <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap break-all" aria-label={t("event.data")}>
+                  {eventDataText(message.data)}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

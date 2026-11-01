@@ -18,9 +18,11 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { choicesOf, needsPasskey, type Decrypted } from "@/components/message-view";
+import { EventBadges } from "@/components/event-metadata";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { formatDateTime, formatShortDateTime, formatTimeLeft } from "@/lib/format";
+import { eventDataText } from "@/lib/event-data";
 import { DEADLINE_TEXT, deadlineTone, groupHue, groupInitial, timeLeft } from "@/lib/inbox";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown";
@@ -172,6 +174,12 @@ export function DetailsDisclosure({ message }: { message: ApiMessage }) {
     [t("detail.messageId"), <code className="text-xs break-all">{message.id}</code>],
   ];
   if (message.notif_id) rows.push([t("detail.notifId"), <code className="text-xs break-all">{message.notif_id}</code>]);
+  if (!message.encrypted) {
+    if (message.source) rows.push([t("event.silences.field.source"), message.source]);
+    if (message.severity) rows.push([t("event.silences.field.severity"), t(`event.severity.${message.severity}`)]);
+    if (message.fingerprint) rows.push([t("event.fingerprint"), message.fingerprint]);
+    if (message.silenced) rows.push([t("event.silencedFilter"), t("event.silenced")]);
+  }
   return (
     <details className="group border-t pt-3 text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between py-1 text-muted-foreground [&::-webkit-details-marker]:hidden">
@@ -184,10 +192,18 @@ export function DetailsDisclosure({ message }: { message: ApiMessage }) {
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 text-right">{value}</dd>
+            <dd className="min-w-0 text-right break-all">{value}</dd>
           </div>
         ))}
       </dl>
+      {!message.encrypted && message.data && (
+        <div className="mt-4">
+          <p className="mb-1 font-medium">{t("event.data")}</p>
+          <pre className="max-h-96 overflow-auto rounded-xl bg-muted p-3 text-xs whitespace-pre-wrap break-all" aria-label={t("event.data")}>
+            {eventDataText(message.data)}
+          </pre>
+        </div>
+      )}
     </details>
   );
 }
@@ -245,6 +261,9 @@ export function MessageArticle({
         </h1>
         {shown.subtitle && <p className="text-muted-foreground break-words">{shown.subtitle}</p>}
       </div>
+      {!message.encrypted && (message.source || message.severity || message.silenced) && (
+        <div className="flex flex-wrap gap-1.5"><EventBadges message={message} /></div>
+      )}
       <EncryptionNote message={message} decrypted={decrypted} error={decryptError} />
       <Body shown={shown} />
       {shown.url && <LinkCard url={shown.url} />}

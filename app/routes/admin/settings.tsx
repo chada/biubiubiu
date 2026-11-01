@@ -8,6 +8,7 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { PasskeysCard } from "@/components/passkeys-card";
 import { VersionCard } from "@/components/version-card";
+import { SilenceSettings } from "@/components/silence-settings";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/settings";
 
@@ -51,6 +52,8 @@ export default function Settings() {
       </Card>
 
       <PasskeysCard scope="admin" onSignInAgain={signOut} />
+
+      <SilenceSettings />
 
       <Card>
         <CardHeader>
