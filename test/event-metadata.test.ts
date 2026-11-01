@@ -174,4 +174,24 @@ describe('silenced delivery', () => {
     expect(await realertMessage(workerEnv, 'count-test', input, {}, { fetchImpl: failPush as typeof fetch }))
       .toMatchObject({ sent: 0, skipped: 0, total: 0, silenced: true });
   });
+
+  it('acknowledges a re-alert only when a recipient actually hides its inbox entry', async () => {
+    const now = Date.now();
+    await db.prepare(`INSERT INTO devices (id, device_key, endpoint, p256dh, auth, created_at, updated_at)
+      VALUES ('recipient', 'key-recipient', 'https://push.test/recipient', ?, ?, ?, ?)`)
+      .bind(FIXTURES.p256dh, FIXTURES.auth, now, now).run();
+    const input = normalizeMessage({ title: 'Alert', body: 'Needs attention', level: 'critical', retry: 60 });
+    const sent = await deliverMessage(workerEnv, input, {}, {
+      fetchImpl: (async () => new Response(null, { status: 201 })) as typeof fetch,
+    });
+    const id = sent.messageId!;
+    expect(await hideDeviceMessage(db, 'unrelated-device', id)).toBe(0);
+    expect(await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(id).first()).not.toBeNull();
+    expect(await hideDeviceMessage(db, 'recipient', id)).toBe(1);
+    expect(await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(id).first()).toBeNull();
+    expect(await db.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first()).not.toBeNull();
+    expect(await runDueRealerts(workerEnv, now + 61_000, {
+      fetchImpl: (async () => { throw new Error('hidden alert must not reappear'); }) as typeof fetch,
+    })).toEqual({ sent: 0, skipped: 0 });
+  });
 });

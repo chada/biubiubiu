@@ -111,6 +111,7 @@ supported parameters and Web Push limitations.
 - [Changelog](CHANGELOG.md) — what each release changed ([releases](https://github.com/chada/biubiubiu/releases))
 - [AI agents](doc/agents.md) — MCP setup, the notify skill, Claude Code hooks
 - [Developer events](doc/events.md) — metadata, repeat grouping, silences and MCP search
+- [Dependency audit](doc/dependency-audit.md) — dated findings and runtime-exposure assessment (2026-11-01)
 - [Platform notes](doc/platforms.md) — iOS setup and Web Push limitations
 
 ## Tech stack

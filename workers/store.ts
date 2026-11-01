@@ -737,17 +737,22 @@ export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string
   ]);
 }
 
-/** Hides a message from one device's inbox; the archived message itself is kept. */
+/** Hides a message from one inbox and acknowledges its re-alert; the archive is kept. */
 export async function hideDeviceMessage(db: D1Database, deviceId: string, id: string): Promise<number> {
-  const res = await db
-    .prepare(
-      `UPDATE push_logs AS l SET hidden = 1
-       WHERE l.device_id = ? AND l.message_id = ? AND l.hidden = 0
-         AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`
-    )
-    .bind(deviceId, id)
-    .run();
-  return res.meta.changes ?? 0;
+  const [, hidden] = await db.batch([
+    db.prepare(
+      `DELETE FROM realerts WHERE message_id = ? AND EXISTS (
+         SELECT 1 FROM push_logs l JOIN messages m ON m.id = l.message_id
+         WHERE l.device_id = ? AND l.message_id = ? AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL})`
+    ).bind(id, deviceId, id),
+    db.prepare(
+        `UPDATE push_logs AS l SET hidden = 1
+         WHERE l.device_id = ? AND l.message_id = ? AND l.hidden = 0
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`
+      )
+      .bind(deviceId, id),
+  ]);
+  return hidden.meta.changes ?? 0;
 }
 
 // ---------------------------------------------------------------- push logs

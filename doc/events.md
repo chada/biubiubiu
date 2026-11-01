@@ -5,6 +5,14 @@
 Events are ordinary biubiubiu messages with optional context. Existing sends,
 Bark `id` replacement, message groups and device targets keep their meanings.
 
+## Upgrade
+
+This feature requires migration `0016_event_metadata.sql`. Use the existing
+deployment procedure, which applies D1 migrations before deploying the Worker.
+The migration adds columns, indexes and a silence-rule table; it does not
+replace existing message, question, passkey or re-alert tables. Old messages
+have no event metadata and remain individually visible. Grouping is opt-in.
+
 ## Send an event
 
 ```bash

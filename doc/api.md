@@ -358,7 +358,8 @@ pushed again until someone acknowledges it:
 - **Acknowledged** means the message was opened or tapped on any device it reached
   (tapping counts even when it opens the `url`), answered if it is a question, or marked
   read in the message center (`POST /api/me/messages/:id/read`, `/api/messages/:id/read`,
-  or either `read-all`). Re-alerts then stop for every device. Deleting or replacing the
+  or either `read-all`). Removing it from a recipient's inbox also acknowledges it;
+  the archive remains, but re-alerts stop for every device. Deleting or replacing the
   message (same `id`) stops them too, and so does a question passing its `answerWithin`
   deadline unanswered.
 - Each re-alert is the same message with the same `id`, so it replaces the notification

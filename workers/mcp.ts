@@ -77,7 +77,7 @@ function summary(message: EventMessage) {
     title: message.encrypted ? null : clipped(message.title, 200),
     subtitle: message.encrypted ? null : clipped(message.subtitle, 200),
     body: message.encrypted ? null : clipped(message.body, 500),
-    group_name: message.group_name,
+    group_name: clipped(message.group_name, 200),
     source: message.encrypted ? null : message.source,
     severity: message.encrypted ? null : message.severity,
     fingerprint: message.encrypted ? null : message.fingerprint,

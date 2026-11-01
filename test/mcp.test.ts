@@ -207,9 +207,9 @@ describe("mcp scopes", () => {
 describe("mcp event reads", () => {
   it("returns bounded searchable summaries and full detail only in get_message", async () => {
     await env.DB.prepare(`INSERT INTO messages
-      (id, title, body, created_at, source, severity, fingerprint, data)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind("event-1", "T".repeat(300), "B".repeat(700), Date.now(), "ci", "error", "build", '{"safe":"detail"}')
+      (id, title, body, group_name, created_at, source, severity, fingerprint, data)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind("event-1", "T".repeat(300), "B".repeat(700), "G".repeat(500), Date.now(), "ci", "error", "build", '{"safe":"detail"}')
       .run();
     const searched = (await (await toolCall("search_messages", { query: "build", grouped: true })).json()) as ToolResult;
     expect(searched.result?.isError).toBeFalsy();
@@ -217,6 +217,7 @@ describe("mcp event reads", () => {
     expect(payload.messages).toHaveLength(1);
     expect(payload.messages[0].title).toHaveLength(200);
     expect(payload.messages[0].body).toHaveLength(500);
+    expect(payload.messages[0].group_name).toHaveLength(200);
     expect(payload.messages[0]).not.toHaveProperty("data");
     expect(payload.messages[0]).not.toHaveProperty("ciphertext");
     expect(payload.messages[0].aggregation).toMatchObject({ count: 1 });
