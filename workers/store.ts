@@ -366,8 +366,9 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
     .prepare(
       `INSERT INTO messages (id, notif_id, title, subtitle, body, body_type, url, group_name, icon, image,
          level, badge, copy_text, action, is_archive, encrypted, ciphertext, iv, ttl_seconds, created_at,
-         expires_at, read, choices, deadline_at, asked_by, allow_text, passkey_choices, passkey_text)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         expires_at, read, choices, deadline_at, asked_by, allow_text, passkey_choices, passkey_text,
+         source, severity, fingerprint, data, event_owner, silenced)
+       VALUES (${Array(34).fill('?').join(', ')})`
     )
     .bind(
       row.id,
@@ -397,7 +398,13 @@ export async function insertMessage(db: D1Database, row: MessageRow): Promise<vo
       row.asked_by,
       row.allow_text,
       row.passkey_choices,
-      row.passkey_text
+      row.passkey_text,
+      row.source,
+      row.severity,
+      row.fingerprint,
+      row.data,
+      row.event_owner,
+      row.silenced
     )
     .run();
 }
@@ -573,9 +580,7 @@ async function pruneInBatches(statement: D1PreparedStatement): Promise<number> {
 }
 
 /**
- * Deletes delivery logs older than `before` that no inbox shows: failed and skipped
- * deliveries, and sent ones whose message is gone. A sent log of a message that still
- * exists is that device's inbox entry, so it is kept as long as the message.
+ * Retains sent and silenced inbox logs as long as their archived message remains.
  */
 export function pruneDeliveryLogs(db: D1Database, before: number): Promise<number> {
   return pruneInBatches(
@@ -584,7 +589,7 @@ export function pruneDeliveryLogs(db: D1Database, before: number): Promise<numbe
         `DELETE FROM push_logs WHERE id IN (
            SELECT l.id FROM push_logs l LEFT JOIN messages m ON m.id = l.message_id
            WHERE l.created_at < ?
-             AND (l.status != 'sent' OR m.id IS NULL OR m.is_archive = 0
+             AND (NOT ${INBOX_DELIVERY_SQL} OR m.id IS NULL OR m.is_archive = 0
                   OR (m.expires_at IS NOT NULL AND m.expires_at <= ?))
            LIMIT ${PRUNE_BATCH})`
       )
@@ -608,14 +613,16 @@ export function pruneScheduled(db: D1Database, before: number): Promise<number> 
 
 // ---------------------------------------------------------------- device inbox
 
-// A device's inbox is the archived, unexpired messages it was actually sent and has not hidden.
+// A device's inbox includes sent pushes and event silences, but not ordinary skips or re-alerts.
 // `read` comes from the device's own log row, not the global messages.read flag.
+export const INBOX_DELIVERY_SQL = `(l.status = 'sent' OR (l.status = 'skipped' AND m.silenced = 1 AND l.error LIKE 'silence:%'))`;
 const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
+  m.source, m.severity, m.fingerprint, m.data, m.event_owner, m.silenced,
   m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted, m.ciphertext,
   m.iv, m.ttl_seconds, m.created_at, m.expires_at, m.choices, m.answer, m.answered_at, m.answered_by,
   m.deadline_at, m.allow_text, m.passkey_choices, m.passkey_text, m.answer_verified`;
 const INBOX_FROM = `FROM push_logs l JOIN messages m ON m.id = l.message_id
-  WHERE l.device_id = ? AND l.status = 'sent' AND l.hidden = 0
+  WHERE l.device_id = ? AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0
     AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
 
 export async function listDeviceMessages(
@@ -691,7 +698,7 @@ export async function markDeviceMessageRead(db: D1Database, deviceId: string, id
     db
       .prepare(
         `UPDATE push_logs SET read_at = ?
-         WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NULL`
+         WHERE device_id = ? AND message_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND read_at IS NULL`
       )
       .bind(Date.now(), deviceId, id),
     db.prepare('DELETE FROM realerts WHERE message_id = ?').bind(id),
@@ -702,7 +709,7 @@ export async function markDeviceMessageUnread(db: D1Database, deviceId: string, 
   await db
     .prepare(
       `UPDATE push_logs SET read_at = NULL
-       WHERE device_id = ? AND message_id = ? AND status = 'sent' AND read_at IS NOT NULL`
+       WHERE device_id = ? AND message_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND read_at IS NOT NULL`
     )
     .bind(deviceId, id)
     .run();
@@ -713,13 +720,13 @@ export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string
     db
       .prepare(
         `DELETE FROM realerts WHERE message_id IN (
-           SELECT message_id FROM push_logs WHERE device_id = ? AND status = 'sent' AND hidden = 0)`
+           SELECT message_id FROM push_logs WHERE device_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND hidden = 0)`
       )
       .bind(deviceId),
     db
       .prepare(
         `UPDATE push_logs SET read_at = ?
-         WHERE device_id = ? AND status = 'sent' AND hidden = 0 AND read_at IS NULL`
+         WHERE device_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND hidden = 0 AND read_at IS NULL`
       )
       .bind(Date.now(), deviceId),
   ]);
@@ -730,7 +737,7 @@ export async function hideDeviceMessage(db: D1Database, deviceId: string, id: st
   const res = await db
     .prepare(
       `UPDATE push_logs SET hidden = 1
-       WHERE device_id = ? AND message_id = ? AND status = 'sent' AND hidden = 0`
+       WHERE device_id = ? AND message_id = ? AND (status = 'sent' OR (status = 'skipped' AND error LIKE 'silence:%')) AND hidden = 0`
     )
     .bind(deviceId, id)
     .run();

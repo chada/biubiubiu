@@ -1,8 +1,10 @@
 import { buildPushHTTPRequest, type PushMessage } from '@pushforge/builder';
 import { normalizeAnswerWithin } from './message';
+import { matchingSilence } from './silences';
 import type { DeliveryResult, DeviceRow, Env, MessageInput, PushPayload, SendTarget } from './types';
 import {
   deleteDeviceStatement,
+  ackRealert,
   deleteMessagesByNotifId,
   devicesWithMessage,
   insertMessage,
@@ -281,11 +283,9 @@ export async function deliverMessage(
 ): Promise<DeliveryResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
-  // Resolved once per call; throws VapidKeyError with a readable message when misconfigured.
-  const { privateJWK } = await getVapidKeys(env);
-
   // Bark `delete=1`: remove history and ask devices to close the notification.
   if (input.delete && input.notifId) {
+    const { privateJWK } = await getVapidKeys(env);
     const devices = await listDevicesForTarget(env.DB, target);
     const result: DeliveryResult = { messageId: null, sent: 0, failed: 0, skipped: 0, total: devices.length };
     await deleteMessagesByNotifId(env.DB, input.notifId, target.ownerScope);
@@ -301,11 +301,14 @@ export async function deliverMessage(
     return result;
   }
 
-  // Built (and size-checked) before archiving, so an oversize encrypted message leaves no history.
-  const messageId = input.isArchive ? crypto.randomUUID() : null;
+  const silenceId = await matchingSilence(env.DB, input);
+  // Silence forces an archive even for otherwise ephemeral messages.
+  const messageId = input.isArchive || silenceId ? crypto.randomUUID() : null;
   // A re-alert replaces its notification, which needs an id; the message's own will do.
   const sendInput = input.retry && messageId && !input.notifId ? { ...input, notifId: messageId } : input;
   const payload = buildPayload(sendInput, messageId ?? undefined);
+  // A silenced event never needs VAPID or a push request.
+  const privateJWK = silenceId ? null : (await getVapidKeys(env)).privateJWK;
 
   const devices = await listDevicesForTarget(env.DB, target);
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
@@ -324,6 +327,12 @@ export async function deliverMessage(
     await insertMessage(env.DB, {
       id: messageId,
       notif_id: input.notifId ?? null,
+      source: encrypted ? null : input.source ?? null,
+      severity: encrypted ? null : input.severity ?? null,
+      fingerprint: encrypted ? null : input.fingerprint ?? null,
+      data: encrypted ? null : input.data ?? null,
+      event_owner: target.ownerScope ?? '',
+      silenced: silenceId ? 1 : 0,
       title: encrypted ? '' : input.title,
       subtitle: encrypted ? '' : input.subtitle,
       body: encrypted ? '' : input.body,
@@ -358,7 +367,7 @@ export async function deliverMessage(
       answer_verified: 0,
     });
     // Counted from delivery, so a scheduled message re-alerts for its full window.
-    if (input.retry && input.expire && devices.length > 0) {
+    if (!silenceId && input.retry && input.expire && devices.length > 0) {
       const expireAt = now + input.expire * 1000;
       await insertRealert(env.DB, {
         message_id: messageId,
@@ -370,11 +379,30 @@ export async function deliverMessage(
     }
   }
 
+  if (silenceId) {
+    const statements = devices.map((device) => pushLogStatement(env.DB, {
+      message_id: messageId,
+      device_id: device.id,
+      device_name: device.name,
+      title: input.title || null,
+      status: 'skipped',
+      http_status: null,
+      // A device group mute still wins: that device's event stays out of its inbox.
+      error: parseJsonArray(device.muted_groups).includes(input.group)
+        ? `muted group "${input.group}"`
+        : `silence:${silenceId}`,
+      created_at: now,
+    }));
+    await runBatch(env, statements);
+    result.skipped = devices.length;
+    return result;
+  }
+
   // Muted devices resolve to null without a request.
   const outcomes = await mapLimit(devices, SEND_CONCURRENCY, async (device) =>
     parseJsonArray(device.muted_groups).includes(input.group)
       ? null
-      : sendToDevice(env, privateJWK, device, payload, sendInput, fetchImpl, sleep)
+      : sendToDevice(env, privateJWK!, device, payload, sendInput, fetchImpl, sleep)
   );
 
   const statements: D1PreparedStatement[] = [];
@@ -418,6 +446,12 @@ export async function realertMessage(
   target: SendTarget,
   options: DeliverOptions = {}
 ): Promise<DeliveryResult> {
+  const silenceId = await matchingSilence(env.DB, input);
+  if (silenceId) {
+    // Rules added after the original push stop future re-alerts, without rewriting history.
+    await ackRealert(env.DB, messageId);
+    return { messageId, sent: 0, failed: 0, skipped: 1, total: 1 };
+  }
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
   const { privateJWK } = await getVapidKeys(env);

@@ -113,6 +113,13 @@
       "when": 1792432634923,
       "tag": "0015_realerts",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1793547250209,
+      "tag": "0016_event_metadata",
+      "breakpoints": true
     }
   ]
 }

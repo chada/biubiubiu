@@ -1,4 +1,5 @@
 import type { MessageInput, MessageLevel, SendTarget } from './types';
+import { normalizeEventMetadata } from './event-metadata';
 import { isTrue, normalizeLevel, toInt } from './util';
 
 export const MAX_CHOICES = 4;
@@ -148,6 +149,8 @@ export function normalizeMessage(params: Record<string, unknown>): MessageInput 
     allowText: allowText || undefined,
     ...normalizePasskey(params.requirePasskey, choices, allowText),
     ...realert,
+    // Ciphertext is opaque to the server: never queue plaintext event metadata with it.
+    ...(params.ciphertext ? {} : normalizeEventMetadata(params)),
   };
 }
 
