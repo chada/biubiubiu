@@ -25,6 +25,9 @@ import {
 import { accountApi, endUserSession, gateResponse, optionalUser, principalAccount } from './account-api';
 import { getUserById, listUsersWithDeviceCounts } from './account-store';
 import { isAccountsMode } from './accounts';
+import { listDeviceEventMessages, listEventMessages, type EventListOptions } from './event-store';
+import { InvalidMetadataError } from './event-metadata';
+import { silenceApi } from './silence-api';
 import { TEMPLATE_NAMES, applyTemplate, isTemplateName, readWebhookPayload } from './templates';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage, notifyQuestionClosed } from './deliver';
 import {
@@ -63,9 +66,7 @@ import {
   insertApiToken,
   insertScheduled,
   listApiTokens,
-  listDeviceMessages,
   listDevices,
-  listMessages,
   listPushLogs,
   PUSH_LOG_STATUSES,
   type PushLogStatus,
@@ -125,6 +126,7 @@ api.onError((err) => {
   // Misconfigured VAPID keys surface as a readable error instead of a bare 500.
   if (err instanceof VapidKeyError) return errorResponse(500, err.message);
   if (err instanceof PayloadTooLargeError) return errorResponse(413, err.message);
+  if (err instanceof InvalidMetadataError) return errorResponse(400, err.message);
   if (err instanceof PasskeyNotEnrolledError) return gateResponse(409, 'passkey_not_enrolled', err.message);
   if (err instanceof HTTPException) return err.getResponse();
   console.error(err);
@@ -367,6 +369,45 @@ api.post('/api/subscribe', async (c) => {
 api.route('/', accountApi);
 api.route('/', passkeyAdminApi);
 
+function eventListOptions(c: Context<AppEnv>): EventListOptions | Response {
+  const rawCursor = c.req.query('cursor');
+  const cursor = decodeCursor(rawCursor);
+  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
+  const booleanParam = (name: string): boolean | undefined | Response => {
+    const raw = c.req.query(name);
+    if (raw === undefined) return undefined;
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return errorResponse(400, `Invalid ${name}: expected true or false`);
+  };
+  const grouped = booleanParam('grouped');
+  if (grouped instanceof Response) return grouped;
+  const silenced = booleanParam('silenced');
+  if (silenced instanceof Response) return silenced;
+  const numeric = (name: string): number | undefined | Response => {
+    const raw = c.req.query(name);
+    if (raw === undefined) return undefined;
+    const number = Number(raw);
+    if (!raw.trim() || !Number.isSafeInteger(number)) return errorResponse(400, `Invalid ${name}`);
+    return number;
+  };
+  const values = ['limit', 'before', 'since', 'until'].map(numeric);
+  const error = values.find((value) => value instanceof Response);
+  if (error instanceof Response) return error;
+  const [limit, before, since, until] = values as (number | undefined)[];
+  const severity = c.req.query('severity');
+  if (severity !== undefined && !['info', 'success', 'warning', 'error', 'critical'].includes(severity)) {
+    return errorResponse(400, 'Invalid severity');
+  }
+  return {
+    group: c.req.query('group') || undefined,
+    limit, before, since, until, cursor,
+    q: c.req.query('q') || undefined,
+    source: c.req.query('source'), severity, fingerprint: c.req.query('fingerprint'),
+    grouped, silenced, occurrencesOf: c.req.query('occurrencesOf'),
+  };
+}
+
 // ---------------------------------------------------------------- authentication
 
 /** /api/me and /api/me/* use the device secret; note that /api/messages is not one of them. */
@@ -396,6 +437,7 @@ const inboxGate: MiddlewareHandler<AppEnv> = async (c, next) => {
 };
 api.use('/api/me/messages', inboxGate);
 api.use('/api/me/messages/*', inboxGate);
+api.route('/', silenceApi);
 
 // Everything else declares its scope per route with requireScope(): a Bearer master key
 // or API token, or the admin session cookie. The session cookie never reaches /api/me.
@@ -543,17 +585,10 @@ api.patch('/api/me', async (c) => {
 api.get('/api/me/messages', async (c) => {
   const device = c.get('device');
   if (device.disabled) return c.json({ success: true, messages: [], nextCursor: null, groups: [], unread: 0 });
-  const rawCursor = c.req.query('cursor');
-  const cursor = decodeCursor(rawCursor);
-  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
-  const result = await listDeviceMessages(c.env.DB, device.id, {
-    group: c.req.query('group') || undefined,
-    // Questions still waiting for an answer, however old: the inbox pins them on top.
-    open: c.req.query('open') === '1',
-    limit: toInt(c.req.query('limit')),
-    before: toInt(c.req.query('before')),
-    cursor,
-  });
+  const options = eventListOptions(c);
+  if (options instanceof Response) return options;
+  // Questions still waiting for an answer, however old: the inbox pins them on top.
+  const result = await listDeviceEventMessages(c.env.DB, device.id, { ...options, open: c.req.query('open') === '1' });
   return c.json({ success: true, ...result });
 });
 
@@ -942,18 +977,9 @@ api.delete('/api/groups/:id', requireScope('admin'), async (c) => {
 
 /** Newest first; `?cursor=` (from `nextCursor`) pages back, the other params filter. */
 api.get('/api/messages', requireScope('read'), async (c) => {
-  const rawCursor = c.req.query('cursor');
-  const cursor = decodeCursor(rawCursor);
-  if (rawCursor && !cursor) return errorResponse(400, 'Invalid cursor');
-  const result = await listMessages(c.env.DB, {
-    group: c.req.query('group') || undefined,
-    limit: toInt(c.req.query('limit')),
-    before: toInt(c.req.query('before')),
-    cursor,
-    q: c.req.query('q') || undefined,
-    since: toInt(c.req.query('since')),
-    until: toInt(c.req.query('until')),
-  });
+  const options = eventListOptions(c);
+  if (options instanceof Response) return options;
+  const result = await listEventMessages(c.env.DB, options);
   return c.json({ success: true, ...result });
 });
 

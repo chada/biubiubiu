@@ -34,3 +34,13 @@ mapped to the Web Push `Urgency` header (delivery priority only), and
 
 What Web Push can do is send again: a `critical` message with `retry` is
 [re-alerted](api.md#re-alerts) until it is opened or marked read.
+
+## Answering questions
+
+Every supported platform can answer questions in the message page. On iOS,
+tap the notification to open the app and choose or type an answer. Other
+browsers may also show notification action buttons; their number varies by
+platform. Do not rely on lock-screen answering on iOS.
+
+Passkey-protected answers still require confirmation in the app. Dismissing
+a notification or leaving a question unanswered never counts as approval.

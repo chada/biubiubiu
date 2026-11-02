@@ -2,7 +2,7 @@ import type { ApiMessage } from "./types";
 
 /** A question has choices (possibly none, when it takes only a typed answer). */
 export function isQuestion(message: ApiMessage): boolean {
-  return message.choices !== null && message.choices !== undefined;
+  return (message.choices !== null && message.choices !== undefined) || message.allow_text === 1;
 }
 
 export type QuestionStatus = "open" | "answered" | "expired";

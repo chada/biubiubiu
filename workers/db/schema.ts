@@ -181,6 +181,12 @@ export const messages = sqliteTable(
   {
     id: text('id').primaryKey(),
     notifId: text('notif_id'),
+    source: text('source'),
+    severity: text('severity'),
+    fingerprint: text('fingerprint'),
+    data: text('data'),
+    eventOwner: text('event_owner').notNull().default(''),
+    silenced: integer('silenced').notNull().default(0),
     title: text('title').notNull().default(''),
     subtitle: text('subtitle').notNull().default(''),
     body: text('body').notNull().default(''),
@@ -229,7 +235,20 @@ export const messages = sqliteTable(
     index('idx_messages_notif').on(table.notifId),
     index('idx_messages_expires').on(table.expiresAt),
     index('idx_messages_open_questions').on(table.closedAt, table.deadlineAt),
+    index('idx_messages_event_group').on(table.eventOwner, table.source, table.fingerprint, sql`${table.createdAt} DESC`),
   ]
+);
+
+export const eventSilences = sqliteTable(
+  'event_silences',
+  {
+    id: text('id').primaryKey(),
+    field: text('field').notNull(),
+    value: text('value').notNull(),
+    source: text('source'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('idx_event_silences_field_value').on(table.field, table.value)]
 );
 
 export const pushLogs = sqliteTable(

@@ -32,6 +32,27 @@ export interface ApiMessage {
   answered_by?: string | null;
   /** A question cannot be answered after this time. */
   deadline_at?: number | null;
+  /** Event metadata is absent for encrypted messages. */
+  source?: string | null;
+  severity?: EventSeverity | null;
+  fingerprint?: string | null;
+  /** Serialized JSON object, not a parsed object. */
+  data?: string | null;
+  silenced?: number;
+  /** Present on repeat-group representatives only. */
+  aggregation?: { count: number; first_seen: number; last_seen: number };
+}
+
+export type EventSeverity = "info" | "success" | "warning" | "error" | "critical";
+
+export type EventSilenceField = "source" | "fingerprint" | "severity";
+
+export interface EventSilenceRule {
+  id: string;
+  field: EventSilenceField;
+  value: string;
+  source: string | null;
+  created_at: number;
 }
 
 export interface ApiDevice {

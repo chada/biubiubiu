@@ -14,6 +14,9 @@ import {
   type Principal,
 } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
+import { InvalidMetadataError } from './event-metadata';
+import { listEventMessages, type EventListOptions, type EventMessage } from './event-store';
+import { decodeCursor } from './pagination';
 import {
   EMPTY_MESSAGE_ERROR,
   MAX_ANSWER_WITHIN_SECONDS,
@@ -27,9 +30,9 @@ import {
 import { PasskeyNotEnrolledError } from './passkeys';
 import {
   deviceGroupNames,
+  getMessage,
   insertScheduled,
   listDevices,
-  listMessages,
   listScheduled,
   questionAsker,
   waitForAnswer,
@@ -40,6 +43,50 @@ import { groupFields, parseTime } from './util';
 import { answerPause } from './waiter';
 
 const levelSchema = z.enum(['active', 'timeSensitive', 'passive', 'critical']);
+const severitySchema = z.enum(['info', 'success', 'warning', 'error', 'critical']);
+const eventFilters = {
+  group: z.string().optional(),
+  source: z.string().optional(),
+  severity: severitySchema.optional(),
+  fingerprint: z.string().optional(),
+  silenced: z.boolean().optional(),
+  grouped: z.boolean().optional(),
+  since: z.number().int().optional(),
+  until: z.number().int().optional(),
+  before: z.number().int().optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+  cursor: z.string().optional(),
+};
+const metadataInputs = {
+  source: z.string().optional(),
+  severity: severitySchema.optional(),
+  fingerprint: z.string().optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+};
+
+function optionsOf(args: Omit<EventListOptions, 'cursor'> & { cursor?: string }): EventListOptions | null {
+  const cursor = decodeCursor(args.cursor);
+  if (args.cursor && !cursor) return null;
+  return { ...args, cursor };
+}
+
+function summary(message: EventMessage) {
+  const clipped = (value: string, max: number) => Array.from(value).slice(0, max).join('');
+  return {
+    id: message.id,
+    title: message.encrypted ? null : clipped(message.title, 200),
+    subtitle: message.encrypted ? null : clipped(message.subtitle, 200),
+    body: message.encrypted ? null : clipped(message.body, 500),
+    group_name: clipped(message.group_name, 200),
+    source: message.encrypted ? null : message.source,
+    severity: message.encrypted ? null : message.severity,
+    fingerprint: message.encrypted ? null : message.fingerprint,
+    silenced: message.silenced,
+    read: message.read,
+    created_at: message.created_at,
+    ...(message.aggregation ? { aggregation: message.aggregation } : {}),
+  };
+}
 
 function textResult(value: unknown, isError = false) {
   return {
@@ -133,6 +180,7 @@ function createServer(env: Env, principal: Principal): McpServer {
         badge: z.number().optional().describe('App badge number; 0 clears it'),
         id: z.string().optional().describe('Notification id; a later message with the same id replaces this one'),
         level: levelSchema.optional().describe('Notification level (best effort on Web Push)'),
+        ...metadataInputs,
         ttl: z.number().optional().describe('History retention in seconds'),
         retry: z
           .number()
@@ -149,14 +197,14 @@ function createServer(env: Env, principal: Principal): McpServer {
     async (args) => {
       const blocked = await checkSend();
       if (blocked) return blocked;
-      const input = buildInput(args);
-      if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
-      if (input.retry) input.rateKey = principal.rateKey;
       try {
+        const input = buildInput(args);
+        if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
+        if (input.retry) input.rateKey = principal.rateKey;
         const result = await deliverMessage(env, input, scopedTarget(buildTarget(args), principal));
         return textResult(result);
       } catch (err) {
-        if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
+        if (err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
         throw err;
       }
     }
@@ -298,6 +346,7 @@ function createServer(env: Env, principal: Principal): McpServer {
         title: z.string().optional(),
         url: z.string().optional(),
         group: z.string().optional(),
+        ...metadataInputs,
         at: z.string().describe('When to send: ISO 8601 time or unix seconds/milliseconds'),
         device_keys: z.array(z.string()).optional(),
         to_group: z.string().optional().describe('Send to devices in this device group'),
@@ -306,23 +355,23 @@ function createServer(env: Env, principal: Principal): McpServer {
     async (args) => {
       const blocked = await checkSend();
       if (blocked) return blocked;
-      const input = buildInput(args);
-      if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
       const scheduledAt = parseTime(args.at);
       if (scheduledAt === null) return textResult({ error: 'invalid "at" time' }, true);
       const id = crypto.randomUUID();
       try {
+        const input = buildInput(args);
+        if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
         assertPayloadFits(input);
+        await insertScheduled(env.DB, {
+          id,
+          payload: JSON.stringify({ input, target: scopedTarget(buildTarget(args), principal) }),
+          scheduled_at: scheduledAt,
+          created_at: Date.now(),
+        });
       } catch (err) {
-        if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
+        if (err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
         throw err;
       }
-      await insertScheduled(env.DB, {
-        id,
-        payload: JSON.stringify({ input, target: scopedTarget(buildTarget(args), principal) }),
-        scheduled_at: scheduledAt,
-        created_at: Date.now(),
-      });
       return textResult({ scheduled: true, id, scheduledAt });
     }
   );
@@ -374,17 +423,61 @@ function createServer(env: Env, principal: Principal): McpServer {
       title: 'List messages',
       description: 'List recent archived messages from the message center.',
       inputSchema: {
-        group: z.string().optional(),
-        limit: z.number().optional(),
+        ...eventFilters,
+        q: z.string().optional(),
       },
     },
     async (args) => {
       const blocked = denied('read');
       if (blocked) return blocked;
-      const result = await listMessages(env.DB, { group: args.group, limit: args.limit ?? 20 });
-      return textResult({ unread: result.unread, messages: result.messages });
+      const options = optionsOf(args);
+      if (!options) return textResult({ error: 'Invalid cursor' }, true);
+      const result = await listEventMessages(env.DB, { ...options, limit: args.limit ?? 20 });
+      return textResult({ unread: result.unread, messages: result.messages, nextCursor: result.nextCursor });
     }
   );
+
+  server.registerTool('search_messages', {
+    title: 'Search messages',
+    description: 'Search archived messages and return bounded summaries without data or ciphertext.',
+    inputSchema: { query: z.string(), ...eventFilters },
+  }, async (args) => {
+    const blocked = denied('read');
+    if (blocked) return blocked;
+    const options = optionsOf(args);
+    if (!options) return textResult({ error: 'Invalid cursor' }, true);
+    const result = await listEventMessages(env.DB, { ...options, q: args.query, limit: Math.min(args.limit ?? 20, 100) });
+    return textResult({ messages: result.messages.map(summary), nextCursor: result.nextCursor });
+  });
+
+  server.registerTool('get_message', {
+    title: 'Get message',
+    description: 'Get full archived message detail by id.',
+    inputSchema: { id: z.string() },
+  }, async ({ id }) => {
+    const blocked = denied('read');
+    if (blocked) return blocked;
+    const message = await getMessage(env.DB, id);
+    if (!message || !message.is_archive || (message.expires_at !== null && message.expires_at <= Date.now())) {
+      return textResult({ error: 'message not found' }, true);
+    }
+    return textResult({ message });
+  });
+
+  server.registerTool('get_message_group', {
+    title: 'Get message group',
+    description: 'Get occurrences in the same owner/source/fingerprint group as a visible message.',
+    inputSchema: { message_id: z.string(), limit: z.number().int().min(1).max(100).optional(), cursor: z.string().optional() },
+  }, async (args) => {
+    const blocked = denied('read');
+    if (blocked) return blocked;
+    const options = optionsOf(args);
+    if (!options) return textResult({ error: 'Invalid cursor' }, true);
+    const result = await listEventMessages(env.DB, {
+      occurrencesOf: args.message_id, limit: args.limit ?? 20, cursor: options.cursor,
+    });
+    return textResult({ messages: result.messages.map(summary), nextCursor: result.nextCursor });
+  });
 
   return server;
 }

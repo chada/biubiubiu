@@ -22,6 +22,9 @@ notifications.
   group filters, unread badges, and TTL expiry.
 - **In-place updates** — reuse an `id` to update existing notifications
   (ideal for build progress and status tracking).
+- **Developer events** — attach source, severity and structured context, group repeated
+  events without losing occurrences, and silence noisy events while keeping them in
+  the inbox (see [Developer events](doc/events.md)).
 - **Webhook templates** — point GitHub, Grafana or Alertmanager webhooks straight at your
   server with `?template=github`, accept anything that can post to Slack or Discord, or map
   any JSON with `{{placeholders}}`. Tools with built-in ntfy support can publish here too.
@@ -33,8 +36,9 @@ notifications.
   they finish or need you, and you can allow, deny or answer Claude Code's prompts from your
   phone (see [AI agents](doc/agents.md)).
 - **Ask the human** — an agent's `ask_human` call pushes a question with answer buttons (or a
-  box for a typed reply) and gets your answer the moment you tap, so approvals happen from your
-  lock screen instead of the terminal. Risky answers can require a passkey, so they count only
+  box for a typed reply) and gets your answer immediately, without returning to the terminal.
+  Reply from notification buttons where supported, or open the message in the app (including
+  on iOS). Risky answers can require a passkey, so they count only
   after Face ID or Touch ID (see [Questions](doc/api.md#questions)).
 - **Optional user accounts** — share one server with family or a team: invites, email + password
   sign-in, each person's own devices and inbox, and personal send tokens (Workers Paid; see
@@ -106,6 +110,8 @@ supported parameters and Web Push limitations.
 - [Deployment](doc/deployment.md) — local development, secrets, D1, custom domain, updating
 - [Changelog](CHANGELOG.md) — what each release changed ([releases](https://github.com/chada/biubiubiu/releases))
 - [AI agents](doc/agents.md) — MCP setup, the notify skill, Claude Code hooks
+- [Developer events](doc/events.md) — metadata, repeat grouping, silences and MCP search
+- [Dependency audit](doc/dependency-audit.md) — dated findings and runtime-exposure assessment (2026-11-01)
 - [Platform notes](doc/platforms.md) — iOS setup and Web Push limitations
 
 ## Tech stack
