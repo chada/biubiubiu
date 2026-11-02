@@ -321,8 +321,15 @@ deployment config targets the intended Worker.
 
 biubiubiu is released as numbered versions ([semver](https://semver.org/)) on
 the [releases page](https://github.com/chada/biubiubiu/releases), each with
-notes on what changed. `CHANGELOG.md` collects them. Until 1.0, a minor release
-(0.2.0 → 0.3.0) may include breaking changes; its notes say what to do.
+notes on what changed. `CHANGELOG.md` collects them. During the 0.x phase,
+ordinary features and fixes both increment the patch number:
+`0.1.0 → 0.1.1 → 0.1.2`. Release Please's
+`bump-patch-for-minor-pre-major` setting makes a `feat` commit a patch release
+instead of automatically jumping to `0.2.0`.
+
+Explicitly breaking changes still increment the minor number before 1.0,
+and their release notes must explain the upgrade. A version shown in an open
+release PR is only a proposal: it is not a published tag until that PR is merged.
 
 **Which version am I running?** The dashboard's **Settings** page shows it,
 along with the commit it was built from and whether a newer release is out
@@ -339,7 +346,8 @@ repository.
 **Updating.** Read the release notes first, especially for new migrations or
 secrets; back up D1 before a release that migrates
 (`npx wrangler d1 export DB --remote --output backup.sql`). Then deploy that
-release's tag:
+release's tag. The `v0.1.1` commands below are examples; choose a tag that has
+already been published on the releases page:
 
 - **One click copy:** Cloudflare's copy isn't a GitHub fork, so pull the
   release in from upstream and push; Workers Builds redeploys.
@@ -347,7 +355,7 @@ release's tag:
   ```bash
   git remote add upstream https://github.com/chada/biubiubiu.git   # once
   git fetch upstream --tags
-  git merge v0.2.0
+  git merge v0.1.1
   git push
   ```
 
@@ -355,7 +363,7 @@ release's tag:
 
   ```bash
   git fetch --tags
-  git checkout v0.2.0
+  git checkout v0.1.1
   npm ci
   npm run deploy
   ```
