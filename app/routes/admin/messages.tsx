@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BiuLoader } from "@/components/brand";
+import { EventBadges, RepeatCount } from "@/components/event-metadata";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
-import type { ApiMessage } from "@/lib/types";
+import type { ApiMessage, ApiMessageList, EventSeverity } from "@/lib/types";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
 import type { Route } from "./+types/messages";
 
@@ -28,20 +29,20 @@ const RANGES: Record<string, { ms: number; label: MessageKey }> = {
   "30d": { ms: 30 * 24 * 3600_000, label: "activity.filter.last30d" },
 };
 
-interface MessageList {
-  messages: ApiMessage[];
-  nextCursor: string | null;
-  groups: string[];
-  unread: number;
-}
+const SEVERITIES: EventSeverity[] = ["info", "success", "warning", "error", "critical"];
 
 export default function Messages() {
   const { t, locale } = useI18n();
   const [params, setParams] = useSearchParams();
   const group = params.get("group") ?? "";
   const q = params.get("q") ?? "";
+  const source = params.get("source") ?? "";
+  const severity = params.get("severity") ?? "";
+  const silenced = params.get("silenced") ?? "";
+  const grouped = params.get("grouped") === "true";
+  const occurrencesOf = params.get("occurrencesOf") ?? "";
   const range = params.get("range") && RANGES[params.get("range")!] ? params.get("range")! : ANY;
-  const filtered = group !== "" || q !== "" || range !== ANY;
+  const filtered = Boolean(group || q || source || severity || silenced || occurrencesOf) || range !== ANY;
 
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -52,6 +53,7 @@ export default function Messages() {
   const [error, setError] = useState("");
   // The search box updates the URL after a pause, so typing does not fetch on every key.
   const [search, setSearch] = useState(q);
+  const [sourceSearch, setSourceSearch] = useState(source);
   const latest = useRef(0);
 
   const fetchPage = useCallback(
@@ -60,10 +62,15 @@ export default function Messages() {
       if (group) query.set("group", group);
       if (q) query.set("q", q);
       if (range !== ANY) query.set("since", String(Date.now() - RANGES[range]!.ms));
+      if (source) query.set("source", source);
+      if (severity) query.set("severity", severity);
+      if (silenced) query.set("silenced", silenced);
+      if (grouped && !occurrencesOf) query.set("grouped", "true");
+      if (occurrencesOf) query.set("occurrencesOf", occurrencesOf);
       if (cursor) query.set("cursor", cursor);
-      return apiJson<MessageList>(`/api/messages?${query}`);
+      return apiJson<ApiMessageList>(`/api/messages?${query}`);
     },
-    [group, q, range]
+    [group, q, range, source, severity, silenced, grouped, occurrencesOf]
   );
 
   const load = useCallback(async () => {
@@ -111,6 +118,7 @@ export default function Messages() {
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          if (name !== "occurrencesOf") next.delete("occurrencesOf");
           if (value) next.set(name, value);
           else next.delete(name);
           return next;
@@ -121,19 +129,27 @@ export default function Messages() {
   );
 
   useEffect(() => setSearch(q), [q]);
+  useEffect(() => setSourceSearch(source), [source]);
   useEffect(() => {
     const trimmed = search.trim();
     if (trimmed === q) return;
     const timer = setTimeout(() => setParam("q", trimmed), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [search, q, setParam]);
+  useEffect(() => {
+    const trimmed = sourceSearch.trim();
+    if (trimmed === source) return;
+    const timer = setTimeout(() => setParam("source", trimmed), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [sourceSearch, source, setParam]);
 
   const clearFilters = () => {
     setSearch("");
+    setSourceSearch("");
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        for (const name of ["group", "q", "range"]) next.delete(name);
+        for (const name of ["group", "q", "range", "source", "severity", "silenced", "occurrencesOf"]) next.delete(name);
         return next;
       },
       { replace: true }
@@ -171,6 +187,15 @@ export default function Messages() {
         </div>
       </div>
 
+      {occurrencesOf && (
+        <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
+          <Button variant="outline" size="sm" onClick={() => setParam("occurrencesOf", "")}>
+            {t("common.back")}
+          </Button>
+          <span>{t("event.occurrences")}</span>
+        </div>
+      )}
+
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           type="search"
@@ -196,6 +221,54 @@ export default function Messages() {
           </SelectContent>
         </Select>
       </div>
+
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Input
+          type="search"
+          value={sourceSearch}
+          onChange={(e) => setSourceSearch(e.target.value)}
+          placeholder={t("event.sourceFilter")}
+          aria-label={t("event.sourceFilter")}
+        />
+        <Select value={severity || ANY} onValueChange={(value) => setParam("severity", value === ANY ? "" : value ?? "")}>
+          <SelectTrigger className="w-full" aria-label={t("event.severityFilter")}>
+            <SelectValue>
+              {(value: string) => SEVERITIES.includes(value as EventSeverity)
+                ? t(`event.severity.${value as EventSeverity}`)
+                : t("event.allSeverities")}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>{t("event.allSeverities")}</SelectItem>
+            {SEVERITIES.map((value) => (
+              <SelectItem key={value} value={value}>{t(`event.severity.${value}`)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={silenced || ANY} onValueChange={(value) => setParam("silenced", value === ANY ? "" : value ?? "")}>
+          <SelectTrigger className="w-full" aria-label={t("event.silencedFilter")}>
+            <SelectValue>
+              {(value: string) => value === "true"
+                ? t("event.silencedOnly")
+                : value === "false" ? t("event.notSilenced") : t("event.allSilences")}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>{t("event.allSilences")}</SelectItem>
+            <SelectItem value="true">{t("event.silencedOnly")}</SelectItem>
+            <SelectItem value="false">{t("event.notSilenced")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Button
+        variant={grouped ? "default" : "outline"}
+        size="sm"
+        aria-pressed={grouped}
+        onClick={() => setParam("grouped", grouped ? "" : "true")}
+      >
+        {t("event.groupRepeats")}
+      </Button>
 
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {["", ...groups].map((g) => (
@@ -233,41 +306,43 @@ export default function Messages() {
       ) : (
         <div className={`space-y-2 transition-opacity ${loading ? "opacity-60" : ""}`}>
           {messages.map((msg) => (
-            <Link key={msg.id} to={`/admin/messages/${msg.id}`} className="block">
-              <Card
-                size="sm"
-                className={`transition-colors hover:bg-muted/50 ${msg.read ? "" : "border-primary/40"}`}
-              >
-                <CardHeader className="pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="text-sm truncate">
-                      {!msg.read && <span className="mr-1.5 inline-block size-2 rounded-full bg-primary align-middle" />}
-                      {msg.encrypted ? "🔒 " : ""}
-                      {msg.title || (msg.encrypted ? t("messages.encryptedTitle") : t("common.untitled"))}
-                    </CardTitle>
-                    <span className="text-xs text-muted-foreground shrink-0">
-                      {formatRelative(msg.created_at, locale)}
-                    </span>
-                  </div>
-                  {msg.subtitle && <CardDescription className="text-xs">{msg.subtitle}</CardDescription>}
-                </CardHeader>
-                <CardContent className="flex items-end justify-between gap-3">
-                  <CardDescription className="line-clamp-2 break-all text-xs">
-                    {msg.encrypted ? t("messages.encryptedPreview") : msg.body}
-                  </CardDescription>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {msg.level !== "active" && (
-                      <Badge variant="secondary" className="text-xs">
-                        {msg.level}
-                      </Badge>
-                    )}
-                    <Badge variant="outline" className="text-xs">
-                      {msg.group_name}
-                    </Badge>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
+            <div key={msg.id}>
+              <Link to={`/admin/messages/${msg.id}`} className="block">
+                <Card
+                  size="sm"
+                  className={`transition-colors hover:bg-muted/50 ${msg.read ? "" : "border-primary/40"}`}
+                >
+                  <CardHeader className="pb-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="text-sm truncate">
+                        {!msg.read && <span className="mr-1.5 inline-block size-2 rounded-full bg-primary align-middle" />}
+                        {msg.encrypted ? "🔒 " : ""}
+                        {msg.title || (msg.encrypted ? t("messages.encryptedTitle") : t("common.untitled"))}
+                      </CardTitle>
+                      <span className="text-xs text-muted-foreground shrink-0">
+                        {formatRelative(msg.created_at, locale)}
+                      </span>
+                    </div>
+                    {msg.subtitle && <CardDescription className="text-xs">{msg.subtitle}</CardDescription>}
+                  </CardHeader>
+                  <CardContent className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                    <CardDescription className="min-w-0 line-clamp-2 break-all text-xs">
+                      {msg.encrypted ? t("messages.encryptedPreview") : msg.body}
+                    </CardDescription>
+                    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:justify-end">
+                      {msg.level !== "active" && <Badge variant="secondary" className="text-xs">{msg.level}</Badge>}
+                      <EventBadges message={msg} />
+                      <Badge variant="outline" className="text-xs">{msg.group_name}</Badge>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+              {grouped && !occurrencesOf && (msg.aggregation?.count ?? 0) > 1 && (
+                <div className="mt-1 flex justify-end">
+                  <RepeatCount message={msg} onOpen={(id) => setParam("occurrencesOf", id)} />
+                </div>
+              )}
+            </div>
           ))}
           {nextCursor && (
             <div className="flex justify-center pt-2">

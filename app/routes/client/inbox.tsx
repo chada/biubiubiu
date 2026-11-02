@@ -46,6 +46,8 @@ function MessageList() {
   const [openQuestions, setOpenQuestions] = useState<ApiMessage[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
+  const [grouped, setGrouped] = useState(false);
+  const [occurrencesOf, setOccurrencesOf] = useState("");
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -53,32 +55,41 @@ function MessageList() {
   const [swiped, setSwiped] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const titleRef = useRef<HTMLDivElement>(null);
+  const latest = useRef(0);
   const { toast } = useToast();
   const { t } = useI18n();
 
   const load = useCallback(
     async (cursor?: string) => {
+      const request = cursor ? latest.current : ++latest.current;
       setLoading(true);
       setError("");
       try {
         const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
         if (filter) params.set("group", filter);
+        if (grouped && !occurrencesOf) params.set("grouped", "true");
+        if (occurrencesOf) params.set("occurrencesOf", occurrencesOf);
         if (cursor) params.set("cursor", cursor);
         const openParams = new URLSearchParams(params);
         openParams.delete("cursor");
+        openParams.delete("grouped");
+        openParams.delete("occurrencesOf");
         openParams.set("open", "1");
         // Open questions may be older than the first page; fetch them with it.
         const [data, open] = await Promise.all([
           apiMe<ApiMessageList>(`/messages?${params}`),
-          cursor ? null : apiMe<ApiMessageList>(`/messages?${openParams}`),
+          cursor || occurrencesOf ? null : apiMe<ApiMessageList>(`/messages?${openParams}`),
         ]);
+        if (request !== latest.current) return;
         setMessages((prev) => (cursor ? [...prev, ...data.messages] : data.messages));
         if (open) setOpenQuestions(open.messages);
+        else if (!cursor) setOpenQuestions([]);
         setGroups(data.groups);
         setUnread(data.unread);
         setNextCursor(data.nextCursor);
         setLoaded(true);
       } catch (err) {
+        if (request !== latest.current) return;
         // Signed out elsewhere, or the device moved to another account: the layout locks again.
         if (err instanceof ApiError && err.reason) {
           refreshDevice();
@@ -88,7 +99,7 @@ function MessageList() {
       }
       setLoading(false);
     },
-    [filter, setUnread, refreshDevice, t]
+    [filter, grouped, occurrencesOf, setUnread, refreshDevice, t]
   );
 
   useEffect(() => {
@@ -173,6 +184,7 @@ function MessageList() {
             .then((data) => {
               setUnread(data.unread);
               closeNotification(notificationTag(message));
+              void load();
               return true;
             })
             // The row comes back, so the user can see it wasn't removed.
@@ -187,7 +199,7 @@ function MessageList() {
         action: { label: t("common.undo"), onClick: () => undoDelete(message.id) },
       });
     },
-    [setUnread, toast, t]
+    [load, setUnread, toast, t]
   );
 
   // Delete from the message screen lands here, so it gets the same Undo.
@@ -226,7 +238,23 @@ function MessageList() {
             <div className="absolute right-0">{actions}</div>
           </div>
         )}
-        <GroupChips groups={groups} filter={filter} onFilter={setFilter} />
+        <GroupChips groups={groups} filter={filter} onFilter={(group) => { setOccurrencesOf(""); setFilter(group); }} />
+        <div className="flex flex-wrap items-center gap-2 pb-3">
+          {occurrencesOf && (
+            <Button variant="ghost" size="sm" className="text-primary" onClick={() => setOccurrencesOf("")}>
+              {t("common.back")}
+            </Button>
+          )}
+          {occurrencesOf && <span className="text-xs text-muted-foreground">{t("event.occurrences")}</span>}
+          <Button
+            variant={grouped ? "default" : "outline"}
+            size="sm"
+            aria-pressed={grouped}
+            onClick={() => { setOccurrencesOf(""); setGrouped((value) => !value); }}
+          >
+            {t("event.groupRepeats")}
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -241,13 +269,28 @@ function MessageList() {
       {!loaded && loading ? (
         <SkeletonRows />
       ) : empty ? (
-        filter ? (
-          <p className="py-16 text-center text-sm text-muted-foreground">{t("inbox.noneInGroup")}</p>
+        filter || occurrencesOf ? (
+          <p className="py-16 text-center text-sm text-muted-foreground">{occurrencesOf ? t("messages.noMatch") : t("inbox.noneInGroup")}</p>
         ) : (
           device && <EmptyInbox deviceKey={device.deviceKey} />
         )
       ) : (
-        <InboxList sections={sections} swiped={swiped} onSwipe={setSwiped} onRead={setRead} onDelete={remove} />
+        <InboxList
+          sections={sections}
+          swiped={swiped}
+          onSwipe={setSwiped}
+          onRead={setRead}
+          onDelete={remove}
+          onOccurrence={grouped && !occurrencesOf ? (id) => {
+            setSwiped(null);
+            setMessages([]);
+            setOpenQuestions([]);
+            setLoaded(false);
+            setNextCursor(null);
+            setOccurrencesOf(id);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } : undefined}
+        />
       )}
 
       {nextCursor && (

@@ -61,14 +61,20 @@ scope to the token if the agent should also list devices, messages or scheduled 
 ### Asking you from your phone
 
 The `ask_human` tool turns a notification into a two-way channel: the agent
-pushes a question with answer buttons, you tap one on your lock screen (or in
-the app), and the tool call returns your answer so the agent carries on. Try it
-in Claude Code:
+pushes a question, you choose an answer, and the tool call returns it so the
+agent carries on. Notification buttons depend on the browser and operating
+system. On iOS, tap the notification to open the message and answer in the app;
+iOS Web Push does not support notification action buttons. Try it in Claude Code:
 
 > Before you run the migration, use ask_human to check with me on my phone.
 
-When buttons can't cover the answer, the agent can let you type one. The
-notification shows a **Reply…** button, and the result says `typed: true` so the
+No answer is not approval. If `answered: false`, keep waiting with `get_answer`;
+if `expired: true`, take the safe path. Only the asker or an administrator can
+read the answer, and the first accepted answer wins.
+
+When buttons can't cover the answer, the agent can let you type one in the app.
+Where supported, the notification shows a **Reply…** button that opens it, and
+the result says `typed: true` so the
 agent knows it got free text rather than a choice.
 
 > Use ask_human with allow_text to ask me on my phone what to name the release.

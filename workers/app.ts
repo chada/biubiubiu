@@ -2,6 +2,7 @@ import { RouterContextProvider, createRequestHandler } from 'react-router';
 import { api } from './api';
 import { barkEnvelope, handleBarkRequest } from './bark';
 import { PayloadTooLargeError } from './deliver';
+import { InvalidMetadataError } from './event-metadata';
 import { withInstallCookie } from './install';
 import { handleMcpRequest } from './mcp';
 import { PasskeyNotEnrolledError } from './passkeys';
@@ -32,6 +33,7 @@ export default {
     } catch (err) {
       if (err instanceof VapidKeyError) return barkEnvelope(500, err.message, undefined, 500);
       if (err instanceof PayloadTooLargeError) return barkEnvelope(413, err.message, undefined, 413);
+      if (err instanceof InvalidMetadataError) return barkEnvelope(400, err.message, undefined, 400);
       if (err instanceof PasskeyNotEnrolledError) return barkEnvelope(409, err.message, undefined, 409);
       throw err;
     }

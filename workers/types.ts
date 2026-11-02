@@ -84,6 +84,13 @@ export interface GroupRow {
 export interface MessageRow {
   id: string;
   notif_id: string | null;
+  source: string | null;
+  severity: string | null;
+  fingerprint: string | null;
+  /** Serialized JSON object, as with choices. */
+  data: string | null;
+  event_owner: string;
+  silenced: number;
   title: string;
   subtitle: string;
   body: string;
@@ -158,6 +165,11 @@ export interface MessageInput {
   title: string;
   subtitle: string;
   body: string;
+  source?: string;
+  severity?: import('./event-metadata').EventSeverity;
+  fingerprint?: string;
+  /** Serialized, redacted JSON object. */
+  data?: string;
   markdown: boolean;
   url?: string;
   /** Display group (Bark `group`). */
