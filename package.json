@@ -1,6 +1,6 @@
 {
   "name": "biubiubiu",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Lightweight, self-hosted Web Push service on Cloudflare Workers and D1",
   "license": "MIT",

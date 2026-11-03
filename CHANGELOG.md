@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.1](https://github.com/chada/biubiubiu/compare/v0.1.0...v0.1.1) (2026-11-03)
+
+
+### Features
+
+* add event metadata, repeat grouping and silence rules ([#28](https://github.com/chada/biubiubiu/issues/28)) ([549c676](https://github.com/chada/biubiubiu/commit/549c676829b0e39b7da19e4963d92ee0ac2efb6f))
+
+
+### Bug Fixes
+
+* **deps:** patch parser dependencies and security tooling ([#30](https://github.com/chada/biubiubiu/issues/30)) ([473f890](https://github.com/chada/biubiubiu/commit/473f8901c37cd61ebf172cac39c02a3a7a95d1ac))
+* **release:** keep ordinary 0.x releases on patch increments ([#33](https://github.com/chada/biubiubiu/issues/33)) ([9c11a33](https://github.com/chada/biubiubiu/commit/9c11a33f4cd6e67f0f16925f28662694dfbf1594))
+
 ## 0.1.0 (2026-10-20)
 
 The first numbered release. biubiubiu was already running before this; from here on each
