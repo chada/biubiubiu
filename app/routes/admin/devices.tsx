@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import {
-  flexRender,
-  getCoreRowModel,
-  getPaginationRowModel,
-  useReactTable,
-  type ColumnDef,
-  type RowSelectionState,
-} from "@tanstack/react-table";
+import { useTable, type RowSelectionState } from "@tanstack/react-table";
 import { useAdminAuth } from "@/components/auth-gate";
 import { BiuLoader } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiJson } from "@/lib/api";
+import { deviceColumnHelper, devicePageIndex, deviceTableFeatures, selectedVisibleDeviceIds, sortDeviceGroups } from "@/lib/device-table";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import type { AccountUser, ApiDevice, ApiGroup } from "@/lib/types";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
@@ -59,11 +53,6 @@ const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 function sameGroups(a: string[], b: string[]): boolean {
   const sortedB = [...b].sort(byName);
   return a.length === b.length && [...a].sort(byName).every((g, i) => g === sortedB[i]);
-}
-
-/** `default` first, then by name, like GET /api/groups. */
-function sortGroups(groups: ApiGroup[]): ApiGroup[] {
-  return [...groups].sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName(a.name, b.name));
 }
 
 type BulkAction = "approve" | "disable" | "delete" | "addToGroup" | "setOwner";
@@ -162,10 +151,10 @@ export default function Devices() {
     );
   }, [devices, query, group, owner, status, platform]);
   // A reload can shrink the list (say, a bulk delete of the whole last page): stay on a page that exists.
-  const pageIndex = Math.min(storedPage, Math.max(0, Math.ceil(shown.length / size) - 1));
+  const pageIndex = devicePageIndex(storedPage, shown.length, size);
 
   // Only rows the filters show count as selected, so a bulk action never reaches a hidden device.
-  const selectedIds = useMemo(() => shown.filter((d) => rowSelection[d.id]).map((d) => d.id), [shown, rowSelection]);
+  const selectedIds = useMemo(() => selectedVisibleDeviceIds(shown, rowSelection), [shown, rowSelection]);
 
   const ownerLabel = useCallback(
     (value: string) => {
@@ -180,14 +169,14 @@ export default function Devices() {
     value === ALL ? t("devices.filter.allPlatforms") : value === NO_PLATFORM || !value ? t("devices.unknownPlatform") : value;
   const deviceName = (device: ApiDevice) => device.name || device.platform || t("devices.unnamed");
 
-  const columns = useMemo<ColumnDef<ApiDevice>[]>(
-    () => [
-      {
+  const columns = useMemo(
+    () => deviceColumnHelper.columns([
+      deviceColumnHelper.display({
         id: "select",
         header: ({ table }) => (
           <Checkbox
             checked={table.getIsAllPageRowsSelected()}
-            indeterminate={table.getIsSomePageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()}
             onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)}
             aria-label={t("devices.selectPage")}
           />
@@ -199,8 +188,8 @@ export default function Devices() {
             aria-label={t("devices.selectRow", { name: deviceName(row.original) })}
           />
         ),
-      },
-      {
+      }),
+      deviceColumnHelper.display({
         id: "name",
         header: () => t("devices.column.name"),
         // The row opens on click too; this button is the keyboard way in.
@@ -216,20 +205,20 @@ export default function Devices() {
             {deviceName(row.original)}
           </button>
         ),
-      },
-      {
+      }),
+      deviceColumnHelper.display({
         id: "platform",
         header: () => t("devices.column.platform"),
         cell: ({ row }) => <span className="text-muted-foreground">{platformLabel(row.original.platform)}</span>,
-      },
-      {
+      }),
+      deviceColumnHelper.display({
         id: "groups",
         header: () => t("devices.column.groups"),
         cell: ({ row }) => <GroupBadges groups={row.original.groups} />,
-      },
+      }),
       ...(accounts
         ? [
-            {
+            deviceColumnHelper.display({
               id: "owner",
               header: () => t("devices.owner"),
               cell: ({ row }) => (
@@ -237,29 +226,28 @@ export default function Devices() {
                   {row.original.owner?.name ?? <span className="text-muted-foreground">{t("devices.noOwner")}</span>}
                 </span>
               ),
-            } satisfies ColumnDef<ApiDevice>,
+            }),
           ]
         : []),
-      {
+      deviceColumnHelper.display({
         id: "lastSeen",
         header: () => t("devices.column.lastSeen"),
         cell: ({ row }) => <LastSeen device={row.original} />,
-      },
-      {
+      }),
+      deviceColumnHelper.display({
         id: "status",
         header: () => t("devices.column.status"),
         cell: ({ row }) => <StatusBadge device={row.original} />,
-      },
-    ],
+      }),
+    ]),
     [accounts, t]
   );
 
-  const table = useReactTable({
+  const table = useTable({
+    features: deviceTableFeatures,
     data: shown,
     columns,
     getRowId: (d) => d.id,
-    getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
     state: { rowSelection, pagination: { pageIndex, pageSize: size } },
     onRowSelectionChange: setRowSelection,
     onPaginationChange: (updater) => {
@@ -420,7 +408,7 @@ export default function Devices() {
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header, i) => (
                       <TableHead key={header.id} className={i === 0 ? "w-10 pl-4" : undefined}>
-                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        <table.FlexRender header={header} />
                       </TableHead>
                     ))}
                   </TableRow>
@@ -441,7 +429,7 @@ export default function Devices() {
                         className={i === 0 ? "pl-4" : undefined}
                         onClick={i === 0 ? (e) => e.stopPropagation() : undefined}
                       >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        <table.FlexRender cell={cell} />
                       </TableCell>
                     ))}
                   </TableRow>
@@ -543,7 +531,7 @@ export default function Devices() {
               groups={groups}
               users={accounts ? users : null}
               ownerLabel={ownerLabel}
-              onGroupCreated={(created) => setGroups((prev) => sortGroups([...prev, created]))}
+              onGroupCreated={(created) => setGroups((prev) => sortDeviceGroups([...prev, created]))}
               onChanged={load}
               onDeleted={() => {
                 setOpenId(null);
