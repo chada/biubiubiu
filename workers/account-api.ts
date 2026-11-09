@@ -11,11 +11,11 @@ import {
 import {
   assignUnownedDevices,
   claimInvite,
+  completePasswordReset,
   countActiveAdmins,
   countUsers,
   deleteOpenInvite,
   deleteSessionByToken,
-  deleteUserSessions,
   deleteUser,
   findOpenInvite,
   getUserByEmail,
@@ -45,7 +45,7 @@ import {
   type AppEnv,
 } from './auth';
 import {
-  deleteDevice,
+  DEVICE_DISABLED,
   deviceGroupNames,
   getDeviceById,
   groupsOfDevice,
@@ -53,7 +53,8 @@ import {
   listApiTokensByOwner,
   listDevicesByOwner,
   revokeApiToken,
-  setDeviceOwner,
+  claimDeviceOwner,
+  deviceApproval,
   updateDeviceFields,
 } from './store';
 import { deliverMessage } from './deliver';
@@ -461,16 +462,21 @@ accountApi.post('/api/account/password-reset', async (c) => {
   if (credentials instanceof Response) return credentials;
   const user = await getUserById(c.env.DB, reset.userId);
   if (!user || user.banned) return authFailure(c.env, c.req.raw, 'This reset link is invalid or has expired.');
-  if (!(await claimInvite(c.env.DB, reset.id, Date.now()))) return errorResponse(409, 'This reset link was already used or has expired.');
-
   const auth = await createAuth(c.env, c.req.raw);
   const ctx = await auth.$context;
-  await ctx.internalAdapter.updatePassword(user.id, await ctx.password.hash(credentials.password));
-  await deleteUserSessions(c.env.DB, user.id);
+  const hash = await ctx.password.hash(credentials.password);
+  if (!(await completePasswordReset(c.env.DB, reset.id, user.id, hash, Date.now()))) {
+    return errorResponse(409, 'This reset link was already used or has expired.');
+  }
 
-  const session = await startSession(c, auth, { email: user.email, password: credentials.password }, 'client');
-  if (session instanceof Response) return session;
-  return c.json({ success: true, user: session });
+  // Recovery is committed. Failure to open a new session must not invite a second reset.
+  try {
+    const session = await startSession(c, auth, { email: user.email, password: credentials.password }, 'client');
+    if (!(session instanceof Response)) return c.json({ success: true, passwordReset: true, signedIn: true, user: session });
+  } catch {
+    // Do not log passwords, tokens, or adapter SQL/bind parameters.
+  }
+  return c.json({ success: true, passwordReset: true, signedIn: false });
 });
 
 // ---------------------------------------------------------------- users and invites (admin)
@@ -616,6 +622,7 @@ function ownDevice(device: DeviceRow, groups: string[]) {
     name: device.name,
     ...groupFields(groups),
     mutedGroups: parseJsonArray(device.muted_groups),
+    approval: deviceApproval(device.disabled),
     pending: Boolean(device.disabled),
     platform: device.platform,
     createdAt: device.created_at,
@@ -633,24 +640,36 @@ accountApi.get('/api/account/devices', async (c) => {
 
 /**
  * Claims the device whose secret is in `Authorization: Device <secret>` for the signed-in
- * user. A device without an owner is also approved. Taking a device from another account
- * needs `{ transfer: true }`: holding the device secret proves it is physically in hand.
+ * user. Ownerless pending devices are approved, never admin-disabled ones. A transfer
+ * needs explicit intent; every ownership change also binds the account and device snapshot.
  */
 accountApi.post('/api/account/devices/claim', async (c) => {
   const device = await requireDevice(c.req.raw, c.env);
   if (device instanceof Response) return device;
   const user = c.get('user');
   const body = await jsonBody(c);
+  if (body.expectedAccountId !== undefined && body.expectedAccountId !== user.userId) {
+    return gateResponse(409, 'account_changed', 'The signed-in account changed. Review and confirm again.');
+  }
+  if (body.expectedDeviceId !== undefined && body.expectedDeviceId !== device.id) {
+    return gateResponse(409, 'snapshot_changed', 'The device changed. Review and confirm again.');
+  }
   if (device.owner_id === user.userId) {
-    return c.json({ success: true, claimed: false, device: ownDevice(device, await groupsOfDevice(c.env.DB, device.id)) });
+    return c.json({ success: true, claimed: false, changes: 0, device: ownDevice(device, await groupsOfDevice(c.env.DB, device.id)) });
   }
   if (device.owner_id && body.transfer !== true) {
     return gateResponse(409, 'owned_by_other', 'This device belongs to another account.');
   }
-  await setDeviceOwner(c.env.DB, device.id, user.userId, { approve: !device.owner_id });
+  if (typeof body.expectedAccountId !== 'string' || typeof body.expectedDeviceId !== 'string' ||
+      !Number.isSafeInteger(body.expectedClaimVersion) || Number(body.expectedClaimVersion) < 0) {
+    return gateResponse(409, 'confirmation_required', 'Refresh this device and confirm the account before linking it.');
+  }
+  if (body.expectedClaimVersion !== device.claim_version || !(await claimDeviceOwner(c.env.DB, device, user.userId))) {
+    return gateResponse(409, 'snapshot_changed', 'Device ownership or approval changed. Review and confirm again.');
+  }
   const updated = await getDeviceById(c.env.DB, device.id);
   const groups = await groupsOfDevice(c.env.DB, device.id);
-  return c.json({ success: true, claimed: true, device: ownDevice(updated ?? device, groups) });
+  return c.json({ success: true, claimed: true, changes: 1, device: ownDevice(updated ?? device, groups) });
 });
 
 /** The signed-in user's device by id, or a 404 Response (also for other users' devices). */
@@ -683,7 +702,14 @@ accountApi.patch('/api/account/devices/:id', async (c) => {
 accountApi.delete('/api/account/devices/:id', async (c) => {
   const device = await ownedDevice(c);
   if (device instanceof Response) return device;
-  await deleteDevice(c.env.DB, device.id);
+  if (device.disabled === DEVICE_DISABLED) {
+    return gateResponse(403, 'device_disabled', 'An administrator disabled this device. Ask them to restore or remove it.');
+  }
+  // Deleting and registering again must not clear an administrative disable,
+  // including one committed after the ownership lookup.
+  const removed = await c.env.DB.prepare('DELETE FROM devices WHERE id = ? AND owner_id = ? AND disabled != ? RETURNING id')
+    .bind(device.id, c.get('user').userId, DEVICE_DISABLED).all();
+  if (!removed.results.length) return gateResponse(409, 'snapshot_changed', 'Device ownership or approval changed. Refresh and try again.');
   return c.json({ success: true });
 });
 

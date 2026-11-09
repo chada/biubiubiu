@@ -1,3 +1,4 @@
+import { deviceApproval } from "@/lib/device-approval";
 import { useCallback, useEffect, useState } from "react";
 import { CopyIcon } from "lucide-react";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -53,6 +54,7 @@ export default function Me() {
       {device ? (
         <>
           <SettingsGroup header={t("me.device")} footer={t("me.groupsHint")}>
+            <SettingsRow label={t("devices.status." + deviceApproval(device) as "devices.status.active" | "devices.status.pending" | "devices.status.disabled")} />
           <NameRow key={requests.scopeKey} device={device} />
             <SettingsRow
               label={t("groups.label")}

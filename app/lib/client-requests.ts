@@ -1,3 +1,4 @@
+import { deviceApproval } from "./device-approval";
 import { getDeviceSecret } from "./api";
 import type { ApiMe } from "./types";
 
@@ -66,8 +67,8 @@ export class ClientRequests {
         if (!current()) return;
         const credential = getDeviceSecret();
         const identity = device && JSON.stringify([
-          credential, device.id, device.pending,
-          device.account?.signedIn, device.account?.email, device.account?.owner,
+          credential, device.id, deviceApproval(device),
+          device.account?.signedIn, device.account?.userId ?? device.account?.email, device.account?.owner,
         ]);
         // Refreshing reads is not an identity change. Successful writes survive a
         // same-identity check, but never a confirmed device/account/access change.

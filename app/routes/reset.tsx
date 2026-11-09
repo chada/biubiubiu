@@ -33,6 +33,7 @@ export default function Reset() {
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [signedIn, setSignedIn] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -178,10 +179,14 @@ export default function Reset() {
             className="space-y-3"
             onSubmit={submitting(async () => {
               if (password !== confirmPassword) throw new Error(t("join.mismatch"));
-              const result = (await resetPassword(ref, password)) as { user?: { role?: string } };
+              const result = await resetPassword(ref, password);
+              setSignedIn(result.signedIn !== false);
               setIsAdmin(result.user?.role === "admin");
               // Opened in the app: this device is linked again right away.
-              if (getDeviceSecret()) await claimThisDevice(false).catch(() => {});
+              if (result.signedIn !== false && result.user && getDeviceSecret()) await claimThisDevice(false, undefined, result.user.id).catch(() => {});
+              setRef(null);
+              setPassword("");
+              setConfirmPassword("");
               setView("done");
             }, "reset.failed")}
           >
@@ -220,7 +225,7 @@ export default function Reset() {
       <Card>
         <CardHeader>
           <CardTitle>{t("reset.doneTitle")}</CardTitle>
-          <CardDescription>{t("reset.doneDescription")}</CardDescription>
+          <CardDescription>{t(signedIn ? "reset.doneDescription" : "reset.signInRequired")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
           <Link to="/" className={buttonVariants({ size: "lg" })}>

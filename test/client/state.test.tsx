@@ -8,6 +8,8 @@ import Inbox from "../../app/routes/client/inbox";
 import Message from "../../app/routes/client/message";
 import MeAccount from "../../app/routes/client/me-account";
 import Me from "../../app/routes/client/me";
+import AdminDevices from "../../app/routes/admin/devices";
+import Reset from "../../app/routes/reset";
 import MeMuted from "../../app/routes/client/me-muted";
 import { ToastProvider } from "../../app/components/ui/toast";
 import { useClient, type ClientContext } from "../../app/lib/client";
@@ -117,7 +119,7 @@ beforeEach(() => {
   vi.mocked(getExistingSubscription).mockReset().mockResolvedValue({} as PushSubscription);
   vi.mocked(closeNotification).mockClear();
   vi.mocked(startAuthentication).mockReset().mockResolvedValue({ id: "assertion" } as never);
-  device = { id: "device", name: "phone", deviceKey: "key", group: "A", groups: ["A", "B"], mutedGroups: [], pending: false, platform: "test", createdAt: 1, lastSeenAt: null };
+  device = { claimVersion: 0, id: "device", name: "phone", deviceKey: "key", group: "A", groups: ["A", "B"], mutedGroups: [], pending: false, platform: "test", createdAt: 1, lastSeenAt: null };
   list = page("initial"); open = { ...list, messages: [], nextCursor: null }; detail = message("detail");
   pending = []; hold = () => false; sw = new EventTarget();
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: sw });
@@ -179,7 +181,7 @@ describe("new-main inbox and shared unread ordering", () => {
 
 describe("new-main authentication and registration", () => {
   it.each([[401, "sign_in_required"], [403, "claim_required"]] as const)("distinguishes %s %s from device deletion", async (code, reason) => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     hold = (p) => p.includes("/messages?"); await mount();
     const reads = pending.splice(0);
     device = { ...device, account: { signedIn: code === 403, owner: "other", email: "bob@example.com" } };
@@ -198,7 +200,7 @@ describe("new-main authentication and registration", () => {
     expect(attempts).toBe(2); expect(client.status).toBe("ready");
   });
   it.each([["Sign out", "/api/auth/sign-out"], ["Sign out everywhere", "/api/auth/revoke-sessions"]])("recovers after failed %s on real account settings", async (label, endpoint) => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     await mount("/me/account"); hold = (p) => p === endpoint; await click(label);
     await reply(take(endpoint, "POST"), { error: "logout failed" }, 500);
     await act(async () => router.navigate("/"));
@@ -245,7 +247,7 @@ describe("new-main detail, passkeys and deferred deletion", () => {
 
 describe("R1 verified claim identity", () => {
   async function deniedClaim() {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     await mount();
     hold = (path) => path.includes("limit=50") || path === "/api/me";
     await push();
@@ -261,7 +263,7 @@ describe("R1 verified claim identity", () => {
   it("waits for B's verified identity before displaying and confirming a transfer to B", async () => {
     const check = await deniedClaim();
     noTransferFromAlice();
-    device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com", userId: "id-bob" } };
     await reply(check, { device });
     expect(host.textContent).toContain("bob@example.com");
     expect(host.textContent).not.toContain("alice@example.com");
@@ -283,7 +285,7 @@ describe("R1 verified claim identity", () => {
     expect(host.textContent).toContain("identity check offline");
     expect(confirm).not.toHaveBeenCalled();
     expect(vi.mocked(fetch).mock.calls.some(([path]) => path === "/api/account/devices/claim")).toBe(false);
-    device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com", userId: "id-bob" } };
     hold = () => false;
     await click("Try again");
     expect(host.textContent).toContain("bob@example.com");
@@ -301,19 +303,19 @@ describe("R1 verified claim identity", () => {
   });
 
   it("disables an already displayed transfer while a new identity check is pending", async () => {
-    device.account = { signedIn: true, owner: "other", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "other", email: "alice@example.com", userId: "id-alice" };
     await mount();
     expect(button("Use with my account").disabled).toBe(false);
     hold = (path) => path === "/api/me";
     await act(async () => { void client.refreshDevice(); });
     noTransferFromAlice();
-    device.account = { signedIn: true, owner: "other", email: "bob@example.com" };
+    device.account = { signedIn: true, owner: "other", email: "bob@example.com", userId: "id-bob" };
     await reply(take("/api/me"), { device });
     expect(host.textContent).toContain("bob@example.com");
   });
 
   it("keeps a failed claim retryable after invalidating and rechecking access", async () => {
-    device.account = { signedIn: true, owner: "other", email: "bob@example.com" };
+    device.account = { signedIn: true, owner: "other", email: "bob@example.com", userId: "id-bob" };
     await mount();
     hold = (path) => path === "/api/account/devices/claim";
     await click("Use with my account");
@@ -324,11 +326,11 @@ describe("R1 verified claim identity", () => {
   });
 
   it("rechecks at the click and requires another click if the session changed while the prompt was open", async () => {
-    device.account = { signedIn: true, owner: "other", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "other", email: "alice@example.com", userId: "id-alice" };
     await mount();
     const confirm = vi.fn(() => false);
     vi.stubGlobal("confirm", confirm);
-    device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com", userId: "id-bob" } };
     await click("Use with my account");
     expect(confirm).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("alice@example.com");
@@ -338,7 +340,7 @@ describe("R1 verified claim identity", () => {
   });
 
   it("blocks confirmation when the click-time identity check fails", async () => {
-    device.account = { signedIn: true, owner: "other", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "other", email: "alice@example.com", userId: "id-alice" };
     await mount();
     const confirm = vi.fn(() => true);
     vi.stubGlobal("confirm", confirm);
@@ -353,10 +355,10 @@ describe("R1 verified claim identity", () => {
   });
 
   it("does not transfer if another tab switches accounts while the confirmation is open", async () => {
-    device.account = { signedIn: true, owner: "other", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "other", email: "alice@example.com", userId: "id-alice" };
     await mount();
     const confirm = vi.fn(() => {
-      device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com" } };
+      device = { ...device, account: { signedIn: true, owner: "other", email: "bob@example.com", userId: "id-bob" } };
       return true;
     });
     vi.stubGlobal("confirm", confirm);
@@ -447,7 +449,7 @@ describe.each([
   ["Sign out everywhere", "/api/auth/revoke-sessions"],
 ])("R4 %s authoritative recovery", (label, endpoint) => {
   async function mountMe() {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     const previousFetch = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation((input, init) => {
       if (input === "/api/account/devices") return Promise.resolve(json({ devices: [] }));
@@ -591,9 +593,9 @@ describe("new-main query modes and gesture regressions", () => {
     expect(host.textContent).not.toContain("old-question"); expect(client.unread).toBe(0);
   });
   it("allows a new account's feeds to load while an old account's write is still pending", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" }; await mount();
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" }; await mount();
     hold = (p) => p.endsWith("/unread"); await click("Unread", await swipe("initial")); const old = take("/unread", "POST");
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
     list = page("bob-feed", 7); open = { ...open, messages: [message("bob-open", { allow_text: 1 })] };
     await act(async () => client.refreshDevice());
     expect(host.textContent).toContain("bob-feed"); expect(host.textContent).toContain("bob-open");
@@ -643,10 +645,10 @@ describe("new-main Undo and delayed mutation boundaries", () => {
   });
   it("does not hide the same id or close its notification for a new account after an old DELETE returns", async () => {
     vi.useFakeTimers(); const id = `shared-${serial}`; detail = message(id); list = page(id);
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     await mount(`/messages/${id}`); await click("Delete"); hold = (_p, method) => method === "DELETE";
     await tick(5000); const old = take(`/messages/${id}`, "DELETE");
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
     list = page(id, 7); await act(async () => client.refreshDevice());
     expect(host.textContent).toContain(id);
     await reply(old, { unread: 99 }); expect(host.textContent).toContain(id); expect(client.unread).toBe(7);
@@ -695,11 +697,11 @@ describe("new-main typed/passkey reply and detail safety", () => {
     expect(client.requests.blocked).toBe(false);
   });
   it("does not let an old native prompt submit after a new account has loaded", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     detail = message("old-risk", { choices: '["yes","no"]', passkey_choices: '["yes"]' });
     let resolve!: (v: never) => void; vi.mocked(startAuthentication).mockImplementation(() => new Promise((r) => { resolve = r; }));
     await mount("/messages/old-risk"); await click("yes");
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } }; detail = message("bob-detail");
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } }; detail = message("bob-detail");
     await act(async () => client.refreshDevice()); expect(host.textContent).toContain("bob-detail");
     await act(async () => resolve({ id: "old" } as never));
     expect(vi.mocked(fetch).mock.calls.some(([p]) => p === "/api/me/messages/old-risk/answer")).toBe(false);
@@ -778,7 +780,7 @@ describe("migration authentication recovery and pending verification", () => {
     expect(host.textContent).toContain("initial");
   });
   it.each([false, true])("waits for identity verification before showing a native passkey prompt (changed=%s)", async (changed) => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     detail = message("pre-prompt", { choices: '["yes","no"]', passkey_choices: '["yes"]' });
     await mount("/messages/pre-prompt"); hold = (p) => p.endsWith("/answer/challenge") || p === "/api/me" || p.endsWith("/answer");
     await click("yes"); const challenge = take("/answer/challenge", "POST");
@@ -786,7 +788,7 @@ describe("migration authentication recovery and pending verification", () => {
     await reply(challenge, { options: { challenge: "held" } });
     expect(startAuthentication).not.toHaveBeenCalled();
     if (changed) {
-      device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+      device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
       detail = message("bob");
     }
     await reply(check, { device });
@@ -800,9 +802,9 @@ describe("migration authentication recovery and pending verification", () => {
 
 describe("new-main settings intersections", () => {
   it("protects late group discovery when the account changes on muted settings", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     hold = (p) => p === "/api/me/messages?limit=1"; await mount("/me/muted"); const reads = pending.splice(0);
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
     list = { ...list, groups: ["Bob-only"], unread: 7 }; hold = () => false;
     await act(async () => client.refreshDevice());
     for (const read of reads) await reply(read, { ...list, groups: ["Alice-private"], unread: 99 });
@@ -810,10 +812,10 @@ describe("new-main settings intersections", () => {
     expect(client.unread).toBe(7);
   });
   it("ignores a late muted-groups save from the previous identity", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     await mount("/me/muted"); const oldDevice = device; hold = (p, method) => p === "/api/me" && method === "PATCH";
     await click("AMute"); const save = take("/api/me", "PATCH");
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" }, mutedGroups: ["Bob-only"] };
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" }, mutedGroups: ["Bob-only"] };
     await act(async () => client.refreshDevice()); const before = vi.mocked(fetch).mock.calls.length;
     await reply(save, { device: { ...oldDevice, mutedGroups: ["A"] } });
     expect(client.device?.account?.email).toBe("bob@example.com");
@@ -821,15 +823,15 @@ describe("new-main settings intersections", () => {
     expect(vi.mocked(fetch).mock.calls.length).toBe(before);
   });
   it("does not display the previous account's late device list on the new account settings", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     hold = (p) => p === "/api/account/devices"; await mount("/me/account"); const old = take("/api/account/devices");
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } }; hold = () => false;
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } }; hold = () => false;
     await act(async () => client.refreshDevice());
     await reply(old, { devices: [{ id: "alice-private", name: "Alice-private-phone", groups: [] }] });
     expect(host.textContent).toContain("bob@example.com"); expect(host.textContent).not.toContain("Alice-private-phone");
   });
   it("keeps the new Settings root's sign-out recovery and --top-edge inset", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     await mount("/me"); expect(host.querySelector("main")?.style.paddingTop).toBe("var(--top-edge)");
     hold = (p) => p === "/api/auth/sign-out"; await click("Sign out");
     await reply(take("/api/auth/sign-out", "POST"), { error: "root logout offline" }, 500);
@@ -837,7 +839,7 @@ describe("new-main settings intersections", () => {
     expect(client.requests.verified).toBe(true);
   });
   it("does not restore an old name or report an old save failure under a new identity", async () => {
-    device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+    device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
     await mount("/me"); const input = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "renamed");
@@ -845,7 +847,7 @@ describe("new-main settings intersections", () => {
     });
     hold = (p, method) => p === "/api/me" && method === "PATCH";
     await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
-    const save = take("/api/me", "PATCH"); device = { ...device, name: "Bob phone", account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+    const save = take("/api/me", "PATCH"); device = { ...device, name: "Bob phone", account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
     await act(async () => client.refreshDevice()); await reply(save, { error: "old metadata failure" }, 500);
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe("Bob phone");
     expect(host.textContent).not.toContain("old metadata failure");
@@ -865,13 +867,13 @@ it.each(["route", "account"])("isolates an old local decryption after a %s chang
   vi.spyOn(messageCrypto, "getEncryptionKey").mockResolvedValue("test-key");
   let resolve!: (value: string) => void;
   vi.spyOn(messageCrypto, "decryptMessage").mockImplementation(() => new Promise((r) => { resolve = r; }));
-  device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+  device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
   detail = message("encrypted", { encrypted: 1, ciphertext: "cipher", iv: "iv" });
   await mount("/messages/encrypted");
   detail = message(change === "route" ? "current" : "encrypted", { title: "Current public title" });
   if (change === "route") await act(async () => router.navigate("/messages/current"));
   else {
-    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+    device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
     await act(async () => client.refreshDevice());
   }
   await act(async () => resolve(JSON.stringify({ title: "Previous private title", body: "Previous private body" })));
@@ -889,11 +891,11 @@ it("refreshes shared unread on a detail-page push without accepting the pre-push
 });
 
 it("does not replay another layout lifetime's deletion from retained history state", async () => {
-  vi.useFakeTimers(); device.account = { signedIn: true, owner: "you", email: "alice@example.com" };
+  vi.useFakeTimers(); device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
   detail = message(`history-${serial}`); list = page(detail.id); await mount(`/messages/${detail.id}`);
   const stale = { deleted: detail, accessScope: client.requests.scopeKey };
   await act(async () => root.unmount()); router.dispose(); root = createRoot(host);
-  device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com" } };
+  device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
   await mount(); expect(client.requests.scopeKey).not.toBe(stale.accessScope);
   await act(async () => router.navigate("/", { state: stale })); await tick(5001);
   expect(host.textContent).toContain(detail.id);
@@ -928,4 +930,192 @@ it("does not let an older read-all response overwrite a newer row unread result"
   await click("Unread", await swipe("first")); const newer = take("/unread", "POST");
   await reply(newer, { unread: 1 }); hold = (p) => p.startsWith("/api/me/messages"); await reply(bulk, { unread: 0 });
   expect(button("Read", await swipe("first"))).toBeDefined();
+});
+
+
+describe("batch 2 approval and confirmed claim components", () => {
+  it("polls only pending, shows disabled separately, and follows admin approval changes", async () => {
+    vi.useFakeTimers();
+    device = { ...device, pending: true, approval: "pending" };
+    await mount();
+    expect(client.status).toBe("pending");
+    const count = () => vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/me").length;
+    const start = count();
+    await tick(10_000);
+    expect(count()).toBe(start + 1);
+    device = { ...device, approval: "disabled" };
+    await tick(10_000);
+    expect(client.status).toBe("disabled");
+    expect(host.textContent).toContain("An administrator disabled this device");
+    expect(host.textContent).not.toContain("Checking for approval");
+    const stopped = count();
+    await tick(30_000);
+    expect(count()).toBe(stopped);
+    device = { ...device, pending: false, approval: "active" };
+    await click("Check again");
+    expect(client.status).toBe("ready");
+    device = { ...device, pending: true, approval: "disabled" };
+    await act(async () => client.refreshDevice());
+    expect(client.status).toBe("disabled");
+    expect(client.unread).toBe(0);
+    expect(host.textContent).not.toContain("initial");
+  });
+
+  it("keeps same stable account metadata refresh in the same write/Undo identity", async () => {
+    device.account = { userId: "same-account", signedIn: true, owner: "you", email: "old@example.com" };
+    await mount();
+    const scope = client.requests.scopeKey;
+    const write = client.requests.beginWrite()!;
+    device = { ...device, name: "renamed", account: { ...device.account, email: "new@example.com" } };
+    await act(async () => client.refreshDevice());
+    expect(client.requests.scopeKey).toBe(scope);
+    let committed = false;
+    await act(async () => { await write.commit(() => { committed = true; }); write.finish(); });
+    expect(committed).toBe(true);
+    expect(client.device?.account?.email).toBe("new@example.com");
+  });
+
+  it("sends the confirmed stable account and snapshot, then requires another click on rejection", async () => {
+    device.account = { userId: "a", signedIn: true, owner: "other", email: "a@example.com" };
+    device.claimVersion = 7;
+    await mount();
+    hold = p => p === "/api/account/devices/claim";
+    await click("Use with my account");
+    const request = take("/api/account/devices/claim", "POST");
+    expect(JSON.parse(String(request.init.body))).toEqual({ transfer: true, expectedAccountId: "a", expectedDeviceId: "device", expectedClaimVersion: 7 });
+    device = { ...device, account: { ...device.account, userId: "b", email: "b@example.com" } };
+    await reply(request, { error: "changed", reason: "account_changed" }, 409);
+    expect(host.textContent).toContain("b@example.com");
+    expect(host.textContent).toContain("confirm again");
+    expect(pending.filter(p => p.path === "/api/account/devices/claim")).toHaveLength(0);
+    await click("Use with my account");
+    expect(JSON.parse(String(take("/api/account/devices/claim", "POST").init.body)).expectedAccountId).toBe("b");
+  });
+
+  it("requires a new confirmation when ownership changes while the native dialog is open", async () => {
+    device.account = { userId: "a", signedIn: true, owner: "other", email: "a@example.com" };
+    device.claimVersion = 3;
+    await mount();
+    vi.stubGlobal("confirm", vi.fn(() => { device = { ...device, claimVersion: 4 }; return true; }));
+    await click("Use with my account");
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => path === "/api/account/devices/claim")).toBe(false);
+    expect(client.device?.claimVersion).toBe(4);
+  });
+
+  it("reads legacy device state but refuses a transfer without a stable server identity", async () => {
+    device.account = { signedIn: true, owner: "other", email: "legacy@example.com" };
+    delete device.claimVersion;
+    await mount();
+    await click("Use with my account");
+    expect(host.textContent).toContain("Refresh or update the app");
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => path === "/api/account/devices/claim")).toBe(false);
+  });
+
+  it("shows disabled rather than pending in the real account device list", async () => {
+    device.account = { userId: "a", signedIn: true, owner: "you", email: "a@example.com" };
+    hold = p => p === "/api/account/devices";
+    await mount("/me/account");
+    await reply(take("/api/account/devices"), { devices: [{ ...device, id: "another-disabled-device", pending: true, approval: "disabled" }] });
+    expect(host.textContent).toContain("Disabled");
+    expect(host.textContent).toContain("An administrator disabled this device");
+    expect(button("Remove").disabled).toBe(true);
+    expect(host.textContent).not.toContain("Waiting for approval");
+  });
+});
+
+describe("password reset completed with separate login", () => {
+  it.each([true, false])("renders completed recovery for signedIn=%s and never resubmits the token", async (signedIn) => {
+    history.replaceState(null, "", "/reset#test-reset-token");
+    vi.mocked(fetch).mockImplementation(async (path) => {
+      if (path === "/api/account/mode") return json({ mode: "accounts", emailEnabled: false });
+      if (path === "/api/account/password-reset/lookup") return json({ reset: { email: "reset@example.com", expiresAt: Date.now() + 10000 } });
+      if (path === "/api/account/password-reset") return json({ success: true, passwordReset: true, signedIn, ...(signedIn ? { user: { id: "reset-user", role: "user" } } : {}) });
+      if (path === "/api/me") return json({ device: { ...device, account: { signedIn: true, userId: "reset-user", owner: "none" } } });
+      if (path === "/api/account/devices/claim") return json({ claimed: true });
+      throw new Error(`Unexpected reset call ${path}`);
+    });
+    router = createMemoryRouter([{ path: "/reset", element: <Reset /> }], { initialEntries: ["/reset"] });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    expect(location.hash).toBe("");
+    for (const input of host.querySelectorAll<HTMLInputElement>('input[type="password"]')) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new valid password");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(host.textContent).toContain(signedIn ? "You're signed in on this browser" : "Your password has been updated");
+    if (!signedIn) expect(host.textContent).toContain("Please sign in again");
+    expect(host.querySelector("form")).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/account/password-reset")).toHaveLength(1);
+    const claims = vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/account/devices/claim");
+    expect(claims).toHaveLength(signedIn ? 1 : 0);
+    if (signedIn) expect(JSON.parse(String(claims[0][1]?.body)).expectedAccountId).toBe("reset-user");
+    history.replaceState(null, "", "/");
+  });
+});
+
+
+describe("additional batch 2 real routes", () => {
+  it("shows disabled instructions on a notification detail route instead of a generic unavailable message", async () => {
+    device = { ...device, approval: "disabled", pending: true };
+    await mount("/messages/detail");
+    expect(host.textContent).toContain("An administrator disabled this device");
+    expect(host.textContent).not.toContain("Waiting for approval");
+    expect(host.textContent).not.toContain("body");
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).startsWith("/api/me/messages"))).toBe(false);
+  });
+
+  it("invalidates the old access scope for different stable IDs even if displayed emails match", async () => {
+    device.account = { signedIn: true, owner: "you", email: "same@example.com", userId: "a" };
+    await mount();
+    const scope = client.requests.scopeKey;
+    device = { ...device, account: { ...device.account, userId: "b" } };
+    await act(async () => client.refreshDevice());
+    expect(client.requests.scopeKey).not.toBe(scope);
+    expect(client.device?.account?.userId).toBe("b");
+  });
+
+  it("keeps automatic ownerless claims bound to the account returned by sign-in and rechecks rejection", async () => {
+    device.account = { signedIn: false, owner: "none" };
+    await mount();
+    for (const input of host.querySelectorAll<HTMLInputElement>("input")) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, input.type === "email" ? "a@example.com" : "new valid password");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    hold = p => p === "/api/auth/sign-in/email" || p === "/api/account/devices/claim";
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    device = { ...device, account: { signedIn: true, owner: "none", userId: "b", email: "b@example.com" } };
+    await reply(take("/api/auth/sign-in/email", "POST"), { user: { id: "a" } });
+    const claim = take("/api/account/devices/claim", "POST");
+    expect(JSON.parse(String(claim.init.body)).expectedAccountId).toBe("a");
+    await reply(claim, { reason: "account_changed", error: "account changed" }, 409);
+    expect(client.requests.verified).toBe(true);
+    expect(host.textContent).toContain("b@example.com");
+    expect(pending.filter(p => p.path === "/api/account/devices/claim")).toHaveLength(0);
+  });
+
+  it("uses explicit and legacy statuses in the real admin table and status filter", async () => {
+    const devices = [
+      { ...device, id: "active-row", name: "Active phone", approval: "active", disabled: false, pending: false },
+      { ...device, id: "pending-row", name: "Pending phone", disabled: true, pending: true },
+      { ...device, id: "disabled-row", name: "Disabled phone", approval: "disabled", disabled: true, pending: true },
+    ];
+    vi.mocked(fetch).mockImplementation(async (path) => {
+      if (path === "/api/devices") return json({ devices });
+      if (path === "/api/groups") return json({ groups: [] });
+      throw new Error(`Unexpected admin request ${path}`);
+    });
+    router = createMemoryRouter([{ path: "/admin/devices", element: <AdminDevices /> }], { initialEntries: ["/admin/devices"] });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    const rows = [...host.querySelectorAll("tbody tr")];
+    expect(rows).toHaveLength(3);
+    expect(rows.find(row => row.textContent?.includes("Disabled phone"))?.textContent).toContain("Disabled");
+    await act(async () => router.navigate("/admin/devices?status=disabled"));
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(host.querySelector("tbody")?.textContent).toContain("Disabled phone");
+    expect(host.querySelector("tbody")?.textContent).not.toContain("Pending phone");
+  });
 });

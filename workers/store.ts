@@ -2,14 +2,19 @@ import { afterCursor, pageSize, toPage, type Cursor, type Page } from './paginat
 import { parseJsonArray } from './util';
 import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
-const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
+const DEVICE_INSERT_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
   user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id, install_hash`;
+const DEVICE_COLUMNS = `${DEVICE_INSERT_COLUMNS}, claim_version`;
 
 // ---------------------------------------------------------------- devices
 
 /** `devices.disabled` values. Anything non-zero receives nothing; the two differ only in why. */
 export const DEVICE_PENDING = 1;
 export const DEVICE_DISABLED = 2;
+
+export function deviceApproval(disabled: number): 'active' | 'pending' | 'disabled' {
+  return disabled === 0 ? 'active' : disabled === DEVICE_PENDING ? 'pending' : 'disabled';
+}
 
 export function getDeviceById(db: D1Database, id: string): Promise<DeviceRow | null> {
   return db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE id = ?`).bind(id).first<DeviceRow>();
@@ -61,7 +66,7 @@ export async function deviceStats(db: D1Database): Promise<{ total: number; disa
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO devices (${DEVICE_INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          device_key = excluded.device_key,
          name = excluded.name,
@@ -71,7 +76,6 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
          muted_groups = excluded.muted_groups,
          user_id = excluded.user_id,
          platform = excluded.platform,
-         disabled = excluded.disabled,
          updated_at = excluded.updated_at,
          last_seen_at = excluded.last_seen_at,
          secret_hash = excluded.secret_hash,
@@ -107,10 +111,19 @@ export async function setDeviceOwner(
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`
+      `UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? AND disabled = 1 THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`
     )
     .bind(ownerId, approve ? 1 : 0, Date.now(), id)
     .run();
+}
+
+/** Compare-and-set: no stale confirmation can replace a concurrent admin/claim decision. */
+export async function claimDeviceOwner(db: D1Database, device: DeviceRow, ownerId: string): Promise<number> {
+  const result = await db.prepare(`UPDATE devices SET owner_id = ?,
+    disabled = CASE WHEN owner_id IS NULL AND disabled = 1 THEN 0 ELSE disabled END,
+    updated_at = ? WHERE id = ? AND claim_version = ? AND owner_id IS ? AND disabled = ? AND secret_hash IS ? RETURNING id`)
+    .bind(ownerId, Date.now(), device.id, device.claim_version, device.owner_id, device.disabled, device.secret_hash).all();
+  return result.results.length;
 }
 
 export async function listDevicesByOwner(db: D1Database, ownerId: string): Promise<DeviceRow[]> {

@@ -35,7 +35,7 @@ export default function Inbox() {
   if (status === "loading") return null;
   if (status === "unsubscribed") return <Onboarding />;
   if (status === "locked") return <AccountPrompt />;
-  if (status === "pending") return <PendingScreen />;
+  if (status === "pending" || status === "disabled") return <PendingScreen />;
   if (status === "error") return <ErrorScreen />;
   return <MessageList key={requests.scopeKey} />;
 }

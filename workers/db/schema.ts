@@ -132,6 +132,7 @@ export const devices = sqliteTable(
     userId: text('user_id'),
     platform: text('platform').notNull().default(''),
     disabled: integer('disabled').notNull().default(0),
+    claimVersion: integer('claim_version').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     lastSeenAt: integer('last_seen_at'),

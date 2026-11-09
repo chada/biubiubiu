@@ -2,7 +2,7 @@ import { and, count, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { devices, invites, sessions, users } from './db/schema';
 import * as schema from './db/schema';
-import { DEVICE_PENDING } from './store';
+import { DEVICE_DISABLED, DEVICE_PENDING } from './store';
 
 export type InviteRow = typeof invites.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
@@ -60,12 +60,13 @@ export async function setUserBanned(d1: D1Database, userId: string, banned: bool
 }
 
 /**
- * Deletes a user. Their devices stop receiving until an admin approves or reassigns them;
- * sessions, accounts, invites and personal tokens go with the user (ON DELETE).
+ * Deletes a user. Their devices become unowned/pending, except an administrative
+ * disable stays disabled. Sessions, accounts, invites and personal tokens cascade.
  */
 export async function deleteUser(d1: D1Database, userId: string): Promise<void> {
   await d1.batch([
-    d1.prepare('UPDATE devices SET disabled = ?, owner_id = NULL WHERE owner_id = ?').bind(DEVICE_PENDING, userId),
+    d1.prepare('UPDATE devices SET disabled = CASE WHEN disabled = ? THEN disabled ELSE ? END, owner_id = NULL WHERE owner_id = ?')
+      .bind(DEVICE_DISABLED, DEVICE_PENDING, userId),
     d1.prepare('DELETE FROM users WHERE id = ?').bind(userId),
     // Passkeys belong to the user (owner = users.id); there is no foreign key, since 'master' owns some.
     d1.prepare('DELETE FROM webauthn_credentials WHERE owner = ?').bind(userId),
@@ -74,8 +75,9 @@ export async function deleteUser(d1: D1Database, userId: string): Promise<void> 
 
 /** On bootstrap: every device without an owner goes to the first admin. */
 export async function assignUnownedDevices(d1: D1Database, userId: string): Promise<number> {
-  const result = await db(d1).update(devices).set({ ownerId: userId }).where(isNull(devices.ownerId));
-  return result.meta.changes ?? 0;
+  const rows = await db(d1).update(devices).set({ ownerId: userId }).where(isNull(devices.ownerId)).returning({ id: devices.id });
+  // D1 meta.changes includes claim-version trigger writes, not just assigned devices.
+  return rows.length;
 }
 
 /** Ends every session of a user (after a password reset). */
@@ -121,6 +123,26 @@ export async function findOpenInvite(d1: D1Database, hash: string, purpose: stri
 export async function claimInvite(d1: D1Database, id: string, now: number): Promise<boolean> {
   const result = await db(d1).update(invites).set({ usedAt: now }).where(and(eq(invites.id, id), isNull(invites.usedAt), gt(invites.expiresAt, now)));
   return (result.meta.changes ?? 0) > 0;
+}
+
+/** D1 batch is a transaction. changes() chains only this batch's winning writes,
+ * not a timestamp shared with another reset, and any SQL failure rolls all three back.
+ * Match Better Auth 1.7.14's credential identity, including account_id = user_id.
+ */
+export async function completePasswordReset(d1: D1Database, id: string, userId: string, hash: string, now: number): Promise<boolean> {
+  const results = await d1.batch([
+    d1.prepare(`UPDATE accounts SET password = ?, updated_at = ?
+      WHERE user_id = ? AND account_id = ? AND provider_id = 'credential'
+      AND EXISTS (SELECT 1 FROM invites i JOIN users u ON u.id = i.user_id
+        WHERE i.id = ? AND i.user_id = ? AND i.purpose = 'reset' AND i.used_at IS NULL
+        AND i.expires_at > ? AND coalesce(u.banned, 0) = 0)`)
+      .bind(hash, now, userId, userId, id, userId, now),
+    d1.prepare(`UPDATE invites SET used_at = ? WHERE id = ? AND user_id = ?
+      AND purpose = 'reset' AND used_at IS NULL AND expires_at > ? AND changes() > 0 RETURNING id`)
+      .bind(now, id, userId, now),
+    d1.prepare('DELETE FROM sessions WHERE user_id = ? AND changes() > 0').bind(userId),
+  ]);
+  return results[1].results.length === 1;
 }
 
 export async function releaseInvite(d1: D1Database, id: string): Promise<void> {

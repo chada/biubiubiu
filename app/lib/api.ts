@@ -1,3 +1,4 @@
+import type { ApiMe } from "./types";
 import { I18nError } from "./i18n";
 import { storageKey } from "./storage";
 
@@ -118,12 +119,12 @@ export async function lookupReset(ref: InviteRef): Promise<{ email: string; expi
 }
 
 /** Sets a new password from a reset link or code; signs this browser in. */
-export function resetPassword(ref: InviteRef, password: string): Promise<unknown> {
+export function resetPassword(ref: InviteRef, password: string): Promise<{ passwordReset?: boolean; signedIn?: boolean; user?: { id: string; role?: string } }> {
   return postJson("/api/account/password-reset", { ...ref, password });
 }
 
 /** Creates the invited account and signs this browser in. */
-export function redeemInvite(ref: InviteRef, name: string, password: string): Promise<unknown> {
+export function redeemInvite(ref: InviteRef, name: string, password: string): Promise<{ user: { id: string } }> {
   return postJson("/api/account/invite/redeem", { ...ref, name: name.trim(), password });
 }
 
@@ -166,7 +167,7 @@ export async function apiMe<T>(path: string, init: RequestInit = {}): Promise<T>
 // ---------------------------------------------------------------- accounts on this device (PWA)
 
 /** Signs this browser in with an account (a 90-day PWA session). */
-export function signInClient(email: string, password: string): Promise<unknown> {
+export function signInClient(email: string, password: string): Promise<{ user: { id: string } }> {
   return postJson("/api/auth/sign-in/email", { email: email.trim(), password, rememberMe: true });
 }
 
@@ -185,10 +186,21 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
 }
 
 /** Links this device (by its secret) to the signed-in account; `transfer` takes it from another account. */
-export async function claimThisDevice(transfer = false): Promise<{ claimed: boolean }> {
+export async function claimThisDevice(transfer = false, confirmed?: ApiMe, expectedAccountId = confirmed?.account?.userId): Promise<{ claimed: boolean }> {
   const secret = getDeviceSecret();
+  // An automatic ownerless claim can read a snapshot; a transfer must use the one
+  // the user actually confirmed, never authorize a new target here.
+  if (transfer && !confirmed) throw new I18nError("claim.refreshRequired");
+  const device = confirmed ?? (await apiMe<{ device: ApiMe }>("")).device;
+  if (!device.account?.userId || !Number.isSafeInteger(device.claimVersion)) throw new I18nError("claim.refreshRequired");
+  if (secret !== getDeviceSecret()) throw new I18nError("claim.changed");
+  const expectation = {
+    expectedAccountId: expectedAccountId ?? device.account.userId,
+    expectedDeviceId: device.id,
+    expectedClaimVersion: device.claimVersion,
+  };
   const res = await fetch("/api/account/devices/claim", {
-    ...withHeaders({ method: "POST", body: JSON.stringify({ transfer }) }, secret ? `Device ${secret}` : ""),
+    ...withHeaders({ method: "POST", body: JSON.stringify({ transfer, ...expectation }) }, secret ? `Device ${secret}` : ""),
     credentials: "same-origin",
   });
   return readJson(res);

@@ -162,7 +162,8 @@ export function Onboarding() {
 
 /** Registered but not approved: shows how the admin will see this device, and keeps checking. */
 export function PendingScreen() {
-  const { device, refreshDevice } = useClient();
+  const { device, refreshDevice, status } = useClient();
+  const disabled = status === "disabled";
   const [checking, setChecking] = useState(false);
   const { t } = useI18n();
 
@@ -174,11 +175,12 @@ export function PendingScreen() {
 
   // The layout also re-checks when the app returns to the foreground.
   useEffect(() => {
+    if (disabled) return;
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") refreshDevice();
     }, APPROVAL_POLL_MS);
     return () => clearInterval(timer);
-  }, [refreshDevice]);
+  }, [refreshDevice, disabled]);
 
   const key = device?.deviceKey ?? "";
 
@@ -190,8 +192,8 @@ export function PendingScreen() {
           <span className="mx-auto grid size-16 place-items-center rounded-full bg-primary/10 text-primary">
             <ClockIcon className="size-8" aria-hidden />
           </span>
-          <h1 className="pt-3 text-2xl font-bold tracking-tight">{t("home.pendingTitle")}</h1>
-          <p className="mx-auto max-w-sm text-muted-foreground">{t("home.pendingHint")}</p>
+          <h1 className="pt-3 text-2xl font-bold tracking-tight">{t(disabled ? "devices.status.disabled" : "home.pendingTitle")}</h1>
+          <p className="mx-auto max-w-sm text-muted-foreground">{t(disabled ? "home.disabledHint" : "home.pendingHint")}</p>
         </div>
       </div>
 
@@ -207,7 +209,7 @@ export function PendingScreen() {
       )}
 
       <div className="mt-auto space-y-3">
-        <BiuLoader label={t("pending.checking")} className="justify-center" />
+        {!disabled && <BiuLoader label={t("pending.checking")} className="justify-center" />}
         <Button variant="outline" className="h-12 w-full rounded-2xl text-base" disabled={checking} onClick={check}>
           {t("home.checkAgain")}
         </Button>

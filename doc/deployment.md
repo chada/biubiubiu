@@ -373,6 +373,18 @@ version that has release notes.
 
 ### Upgrade notes
 
+- Migration `0017` adds `devices.claim_version` and its security-state update
+  trigger. Apply it before deploying the Worker that reads the new column;
+  `npm run deploy` already applies migrations before deployment. Preserve the
+  custom trigger if regenerating schema migrations. Existing device approval
+  codes and ownership are retained, with versions starting at zero.
+  This update intentionally changes the claim/transfer protocol: clients must
+  send the confirmed account ID, device ID and claim version, or an
+  ownership-changing request is rejected with `409`. Refresh/update clients
+  together with the server; the compatibility and recovery rules are in the
+  [account API reference](api.md#user-accounts). Old responses remain readable,
+  but an old Worker does not enforce the new preconditions. Treat this as a
+  breaking API change in release notes, not a transparent patch-only upgrade.
 - Migration `0002` adds the device secret column; `0004` adds the
   `api_tokens` table and drops the old `rate_limits` table; `0005` adds the
   `settings` table used for generated VAPID keys. Deployments that already set

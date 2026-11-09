@@ -1,3 +1,4 @@
+import type { DeviceApproval } from "./device-approval";
 export interface ApiMessage {
   id: string;
   notif_id: string | null;
@@ -71,6 +72,7 @@ export interface ApiDevice {
   platform: string;
   disabled: boolean;
   /** Disabled because it still waits for approval, not by an admin. */
+  approval?: DeviceApproval;
   pending: boolean;
   createdAt: number;
   updatedAt: number;
@@ -103,6 +105,7 @@ export interface ApiLog {
 
 /** Accounts mode: who is signed in on this browser, and whether they own this device. */
 export interface ApiMeAccount {
+  userId?: string;
   signedIn: boolean;
   owner: "you" | "other" | "none";
   email?: string;
@@ -111,6 +114,7 @@ export interface ApiMeAccount {
 
 /** This device as seen by itself (`GET /api/me`). */
 export interface ApiMe {
+  claimVersion?: number;
   /** Only in accounts mode. */
   account?: ApiMeAccount;
   id: string;
@@ -119,6 +123,7 @@ export interface ApiMe {
   group: string;
   groups: string[];
   mutedGroups: string[];
+  approval?: DeviceApproval;
   pending: boolean;
   platform: string;
   createdAt: number;
@@ -187,6 +192,7 @@ export interface OwnDevice {
   name: string;
   group: string;
   mutedGroups: string[];
+  approval?: DeviceApproval;
   pending: boolean;
   platform: string;
   createdAt: number;

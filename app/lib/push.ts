@@ -10,7 +10,7 @@ const PENDING_KEY = () => storageKey("device-pending");
 
 export interface Registration {
   deviceKey: string;
-  /** True while the device waits for approval in the admin dashboard. */
+  /** Legacy inactive flag (pending OR disabled). The layout reads /me's explicit approval. */
   pending: boolean;
 }
 

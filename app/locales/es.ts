@@ -60,6 +60,10 @@ export const es = {
   "home.enable": "Activar notificaciones",
   "home.subscribeFailed": "No se pudo suscribir",
   "home.pendingTitle": "Pendiente de aprobación",
+  "home.disabledHint": "Un administrador desactivó este dispositivo. Contacta con tu administrador para restaurar el acceso y vuelve a comprobarlo.",
+  "claim.changed": "Cambió el propietario del dispositivo o la cuenta conectada. Revisa la cuenta actual y vuelve a confirmar.",
+  "claim.refreshRequired": "Actualiza o vuelve a cargar la aplicación antes de confirmar este dispositivo.",
+  "reset.signInRequired": "Tu contraseña se ha actualizado y las sesiones anteriores se han cerrado. Inicia sesión de nuevo con tu nueva contraseña.",
   "home.pendingHint":
     "Este dispositivo está registrado, pero no recibirá notificaciones hasta que un administrador lo apruebe en el panel de administración. Esta pantalla se actualizará cuando se apruebe.",
   "home.checkAgain": "Comprobar de nuevo",

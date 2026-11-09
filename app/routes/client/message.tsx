@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { AccountPrompt } from "@/components/account-prompt";
+import { PendingScreen } from "@/components/client-screens";
 import { BiuLoader } from "@/components/brand";
 import {
   ActionSheet,
@@ -300,6 +301,7 @@ function Message() {
 
   // Opened from a notification while signed out: sign in here, then the message loads.
   if (status === "locked") return <AccountPrompt />;
+  if (status === "pending" || status === "disabled") return <PendingScreen />;
 
   const question = message && isQuestion(message);
   const open = message !== null && questionStatus(message, now) === "open";

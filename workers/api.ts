@@ -82,6 +82,8 @@ import {
   revokeApiToken,
   rotateDeviceKey,
   setDeviceOwner,
+  claimDeviceOwner,
+  deviceApproval,
   updateDeviceFields,
   upsertDevice,
 } from './store';
@@ -146,6 +148,7 @@ function publicDevice(device: DeviceRow, groups: string[]) {
     userId: device.user_id,
     ownerId: device.owner_id,
     platform: device.platform,
+    approval: deviceApproval(device.disabled),
     disabled: Boolean(device.disabled),
     /** Disabled because it still waits for approval, not by an admin. */
     pending: device.disabled === DEVICE_PENDING,
@@ -304,18 +307,13 @@ api.post('/api/subscribe', async (c) => {
     disabled = approved ? 0 : DEVICE_PENDING;
   }
 
-  // Accounts mode: a signed-in user's device is claimed by them and approved. A device that
-  // already has another owner keeps it; the user can take it over with an explicit claim.
+  // Accounts mode: ownerless pending devices can be claimed and approved, never
+  // admin-disabled devices. Another owner's device requires an explicit transfer.
   let ownerId = existing?.owner_id ?? null;
-  let ownedByOther = false;
   const user = await optionalUser(c);
-  if (user) {
-    if (!ownerId) {
-      ownerId = user.userId;
-      disabled = 0;
-    } else if (ownerId !== user.userId) {
-      ownedByOther = true;
-    }
+  if (user && !ownerId) {
+    ownerId = user.userId;
+    if (disabled !== DEVICE_DISABLED) disabled = 0;
   }
 
   let deviceSecret: string | undefined;
@@ -339,6 +337,7 @@ api.post('/api/subscribe', async (c) => {
     user_id: body.userId ?? existing?.user_id ?? null,
     platform: body.platform ?? existing?.platform ?? '',
     disabled,
+    claim_version: existing?.claim_version ?? 0,
     created_at: existing?.created_at ?? now,
     updated_at: now,
     last_seen_at: now,
@@ -348,7 +347,14 @@ api.post('/api/subscribe', async (c) => {
   };
   await upsertDevice(c.env.DB, row);
   // upsertDevice never changes the owner of an existing row.
-  if (existing && !existing.owner_id && ownerId) await setDeviceOwner(c.env.DB, row.id, ownerId, { approve: true });
+  if (existing && !existing.owner_id && ownerId) {
+    await claimDeviceOwner(c.env.DB, {
+      ...existing, secret_hash: secretHash,
+      claim_version: existing.claim_version + (existing.secret_hash !== secretHash ? 1 : 0),
+    }, ownerId);
+  }
+  const saved = await getDeviceById(c.env.DB, row.id);
+  if (!saved) return gateResponse(409, 'snapshot_changed', 'The device was removed. Register it again.');
   // New devices join `default`; a re-registered device keeps the groups it has.
   if (!existing) await joinDefaultGroup(c.env.DB, row.id);
 
@@ -358,8 +364,9 @@ api.post('/api/subscribe', async (c) => {
     deviceKey: row.device_key,
     group: (await groupsOfDevice(c.env.DB, row.id))[0] ?? '',
     userId: row.user_id,
-    pending: Boolean(row.disabled),
-    ...(isAccountsMode(c.env) ? { owned: Boolean(user) && !ownedByOther, ownedByOther } : {}),
+    approval: deviceApproval(saved.disabled),
+    pending: Boolean(saved.disabled),
+    ...(isAccountsMode(c.env) ? { owned: Boolean(user) && saved.owner_id === user?.userId, ownedByOther: Boolean(saved.owner_id && saved.owner_id !== user?.userId) } : {}),
     ...(deviceSecret ? { deviceSecret } : {}),
   });
 });
@@ -535,6 +542,8 @@ function selfDevice(device: DeviceRow, groups: string[]) {
     deviceKey: device.device_key,
     ...groupFields(groups),
     mutedGroups: parseJsonArray(device.muted_groups),
+    claimVersion: device.claim_version,
+    approval: deviceApproval(device.disabled),
     pending: Boolean(device.disabled),
     platform: device.platform,
     createdAt: device.created_at,
@@ -547,7 +556,7 @@ async function deviceAccount(c: Context<AppEnv>, device: DeviceRow) {
   if (!isAccountsMode(c.env)) return undefined;
   const user = await optionalUser(c);
   const owner = !device.owner_id ? 'none' : device.owner_id === user?.userId ? 'you' : 'other';
-  return { signedIn: Boolean(user), owner, ...(user ? { email: user.email, name: user.name } : {}) };
+  return { signedIn: Boolean(user), owner, ...(user ? { userId: user.userId, email: user.email, name: user.name } : {}) };
 }
 
 /** Service-worker heartbeat: the device middleware has already recorded the activity. */

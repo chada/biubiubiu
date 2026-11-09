@@ -1,3 +1,4 @@
+import { deviceApproval } from "@/lib/device-approval";
 import { useCallback, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
@@ -28,6 +29,7 @@ export function AccountPrompt() {
       {account ? (account.signedIn ? <ClaimDevice /> : <SignInForm />) :
         requests.checking ? <BiuLoader label={t("common.loading")} /> :
           !error && <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>}
+      {device && deviceApproval(device) === "disabled" && <p className="text-sm text-muted-foreground">{t("home.disabledHint")}</p>}
       {error && <div role="alert" className="space-y-2 text-sm text-destructive">
         <p>{error}</p>
         <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>
@@ -37,9 +39,9 @@ export function AccountPrompt() {
 }
 
 /** After signing in, links this device if it has no owner yet. */
-async function claimIfFree(): Promise<void> {
+async function claimIfFree(userId: string): Promise<void> {
   try {
-    await claimThisDevice(false);
+    await claimThisDevice(false, undefined, userId);
   } catch (err) {
     // Another account owns it: the next screen offers to take it over.
     if (!(err instanceof ApiError && err.reason === "owned_by_other")) throw err;
@@ -61,12 +63,12 @@ function SignInForm() {
       setError("");
       requests.invalidateAccess();
       try {
-        await signInClient(email, password);
-        await claimIfFree();
-        await refreshDevice();
+        const signedIn = await signInClient(email, password);
+        await claimIfFree(signedIn.user.id);
       } catch (err) {
-        setError(t.error(err, "signin.failed"));
+        setError(err instanceof ApiError && err.reason === "account_changed" ? t("claim.changed") : t.error(err, "signin.failed"));
       } finally {
+        await refreshDevice();
         setBusy(false);
       }
     },
@@ -132,7 +134,8 @@ function ClaimDevice() {
       try {
         await action();
       } catch (err) {
-        setError(t.error(err, "claim.failed"));
+        setError(err instanceof ApiError && ["account_changed", "snapshot_changed", "confirmation_required"].includes(err.reason ?? "")
+          ? t("claim.changed") : t.error(err, "claim.failed"));
       } finally {
         await refreshDevice();
         setBusy(false);
@@ -151,7 +154,8 @@ function ClaimDevice() {
       // new click on the refreshed identity instead of confirming the cached target.
       const { device: latest } = await apiMe<{ device: ApiMe }>("");
       if (!request.current()) return;
-      if (latest.id !== device!.id || latest.pending !== device!.pending ||
+      if (latest.id !== device!.id || deviceApproval(latest) !== deviceApproval(device!) || latest.claimVersion !== device!.claimVersion ||
+          latest.account?.userId !== account.userId ||
           !latest.account?.signedIn || !latest.account.email || latest.account.email !== account.email || latest.account.owner !== account.owner) {
         await refreshDevice();
         return;
@@ -161,18 +165,20 @@ function ClaimDevice() {
         // A native confirmation can stay open while another tab changes cookies.
         const { device: afterConfirm } = await apiMe<{ device: ApiMe }>("");
         if (!request.current()) return;
-        if (afterConfirm.id !== latest.id || afterConfirm.pending !== latest.pending ||
+        if (afterConfirm.id !== latest.id || deviceApproval(afterConfirm) !== deviceApproval(latest) || afterConfirm.claimVersion !== latest.claimVersion ||
+            afterConfirm.account?.userId !== latest.account?.userId ||
             !afterConfirm.account?.signedIn || afterConfirm.account.email !== latest.account.email ||
             afterConfirm.account.owner !== latest.account.owner) {
           await refreshDevice();
           return;
         }
       }
-      await run(() => claimThisDevice(ownedByOther));
+      await run(() => claimThisDevice(ownedByOther, latest));
     } catch (err) {
       if (request.current()) {
         requests.invalidateAccess();
-        setError(t.error(err, "claim.failed"));
+        setError(err instanceof ApiError && ["account_changed", "snapshot_changed", "confirmation_required"].includes(err.reason ?? "")
+          ? t("claim.changed") : t.error(err, "claim.failed"));
       }
     } finally {
       setBusy(false);

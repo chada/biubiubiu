@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useReducer, useState, useSyncExternalStore } from "react";
 import { Outlet } from "react-router";
 import { SplashScreen } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
-import type { ClientContext, ClientStatus } from "@/lib/client";
+import type { ClientContext } from "@/lib/client";
+import { accessReducer, accessStatus, initialAccess } from "@/lib/client-access";
 import { ClientRequests } from "@/lib/client-requests";
 import { I18nError, useI18n } from "@/lib/i18n";
 import {
@@ -19,9 +20,9 @@ import type { ApiMe, ApiMessageList } from "@/lib/types";
 import { storageKey } from "@/lib/storage";
 
 export default function ClientLayout() {
-  const [status, setStatus] = useState<ClientStatus>("loading");
-  const [device, setDevice] = useState<ApiMe | null>(null);
-  const [error, setError] = useState("");
+  const [access, dispatch] = useReducer(accessReducer, initialAccess);
+  const { device, error } = access;
+  const status = accessStatus(access);
   const [unread, setUnread] = useState(0);
   const [requests] = useState(() => new ClientRequests(setUnread));
   const revision = useSyncExternalStore(requests.subscribe, requests.getSnapshot, requests.getSnapshot);
@@ -30,6 +31,7 @@ export default function ClientLayout() {
 
   const refreshDevice = useCallback(async (inboxDenied = false): Promise<void> => {
     const request = requests.beginAccess();
+    dispatch({ type: "checking" });
     let checkingDevice = false;
     let secret = "";
     try {
@@ -37,9 +39,8 @@ export default function ClientLayout() {
         if (!isPushSupported() || !(await getExistingSubscription())) {
           if (request.current()) {
             request.confirm(null);
-            setDevice(null);
+            dispatch({ type: "missing" });
             setUnread(0);
-            setStatus("unsubscribed");
           }
           return;
         }
@@ -49,9 +50,8 @@ export default function ClientLayout() {
         if (registration === null) {
           // ensureRegistration returns null only when the browser subscription vanished.
           request.confirm(null);
-          setDevice(null);
+          dispatch({ type: "missing" });
           setUnread(0);
-          setStatus("unsubscribed");
           return;
         }
         if (!getDeviceSecret()) throw new I18nError("push.registerFailed");
@@ -60,9 +60,8 @@ export default function ClientLayout() {
       secret = getDeviceSecret();
       if (!secret) {
         request.confirm(null);
-        setDevice(null);
+        dispatch({ type: "missing" });
         setUnread(0);
-        setStatus("unsubscribed");
         return;
       }
       checkingDevice = true;
@@ -73,18 +72,9 @@ export default function ClientLayout() {
         return;
       }
       request.confirm(data.device);
-      // Accounts mode: the inbox opens only for this device's signed-in owner.
-      if (inboxDenied || (data.device.account && data.device.account.owner !== "you")) {
-        setDevice(data.device);
-        setStatus("locked");
-        setUnread(0);
-        setError("");
-        return;
-      }
-      if (data.device.pending) setUnread(0);
-      setDevice(data.device);
-      setStatus(data.device.pending ? "pending" : "ready");
-      setError("");
+      const next = accessReducer(initialAccess, { type: "confirmed", device: data.device, denied: inboxDenied });
+      if (accessStatus(next) !== "ready") setUnread(0);
+      dispatch({ type: "confirmed", device: data.device, denied: inboxDenied });
     } catch (err) {
       if (!request.current()) return;
       if (checkingDevice && secret !== getDeviceSecret()) {
@@ -94,12 +84,10 @@ export default function ClientLayout() {
       if (checkingDevice && err instanceof ApiError && err.status === 401 && !err.reason) {
         request.confirm(null);
         // Only /api/me is device-only; an inbox 401 can instead mean an expired account session.
-        setDevice(null);
+        dispatch({ type: "missing" });
         setUnread(0);
-        setStatus("unsubscribed");
       } else {
-        setError(t.error(err, "common.loadFailed"));
-        setStatus((prev) => (prev === "loading" || prev === "unsubscribed" ? "error" : prev));
+        dispatch({ type: "failed", error: t.error(err, "common.loadFailed") });
       }
     } finally {
       request.finish();
@@ -111,19 +99,13 @@ export default function ClientLayout() {
     if (err.status === 401 && err.reason === "sign_in_required") {
       requests.invalidateAccess();
       setUnread(0);
-      setDevice((prev) => prev && ({ ...prev, account: {
-        signedIn: false,
-        owner: prev.account?.owner === "none" ? "none" : "other",
-      } }));
-      setStatus("locked");
-      setError("");
+      dispatch({ type: "denied", signedOut: true });
       return true;
     }
     if (err.status === 403 && err.reason === "claim_required") {
       requests.invalidateAccess();
       setUnread(0);
-      setStatus("locked");
-      setError("");
+      dispatch({ type: "denied" });
       // A gate error proves access was lost, not which account now owns the session.
       // Keep inbox access locked until rechecked; never synthesize a transfer identity.
       void refreshDevice(true);
@@ -144,7 +126,7 @@ export default function ClientLayout() {
     void apiMe<ApiMessageList>("/messages?limit=1").then((list) => {
       if (active) request.unread(list.unread);
     }).catch((err: unknown) => {
-      if (active && request.current() && !handleAccessError(err)) setError(t.error(err, "common.loadFailed"));
+      if (active && request.current() && !handleAccessError(err)) dispatch({ type: "failed", error: t.error(err, "common.loadFailed") });
     });
     return () => { active = false; };
   }, [status, revision, requests, handleAccessError, t]);
@@ -205,7 +187,7 @@ export default function ClientLayout() {
           paddingBottom: "max(1rem, env(safe-area-inset-bottom))",
         }}
       >
-        {error && (status === "ready" || status === "pending") && (
+        {error && (status === "ready" || status === "pending" || status === "disabled") && (
           <div role="alert" className="mb-4 space-y-2 text-sm text-destructive">
             <p>{error}</p>
             <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>

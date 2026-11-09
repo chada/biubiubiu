@@ -60,6 +60,10 @@ export const en = {
   "home.enable": "Enable notifications",
   "home.subscribeFailed": "Subscription failed",
   "home.pendingTitle": "Waiting for approval",
+  "home.disabledHint": "An administrator disabled this device. Contact your administrator to restore access, then check again.",
+  "claim.changed": "Device ownership or the signed-in account changed. Review the current account and confirm again.",
+  "claim.refreshRequired": "Refresh or update the app before confirming this device.",
+  "reset.signInRequired": "Your password has been updated and your old sessions ended. Please sign in again with your new password.",
   "home.pendingHint":
     "This device is registered but won't receive notifications until an admin approves it in the admin dashboard. This screen updates once it's approved.",
   "home.checkAgain": "Check again",
