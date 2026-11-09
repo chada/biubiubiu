@@ -1,5 +1,6 @@
 import { useOutletContext } from "react-router";
 import type { ApiMe } from "./types";
+import type { ClientRequests } from "./client-requests";
 
 /**
  * loading: checking the push subscription and device; unsubscribed: no subscription or
@@ -16,7 +17,9 @@ export interface ClientContext {
   error: string;
   /** This device's unread count; drives the app badge. */
   unread: number;
-  setUnread: (unread: number) => void;
+  requests: ClientRequests;
+  revision: number;
+  handleAccessError: (error: unknown) => boolean;
   setDevice: (device: ApiMe) => void;
   refreshDevice: () => Promise<void>;
   /** Subscribes to push and registers this device. Throws on failure. */

@@ -944,11 +944,13 @@ export async function completeScheduled(
   id: string,
   status: 'sent' | 'failed',
   error?: string
-): Promise<void> {
-  await db
-    .prepare('UPDATE scheduled SET status = ?, sent_at = ?, error = ? WHERE id = ?')
+): Promise<boolean> {
+  // Cleanup may have failed this claim while delivery awaited the push service.
+  const result = await db
+    .prepare("UPDATE scheduled SET status = ?, sent_at = ?, error = ? WHERE id = ? AND status = 'sending'")
     .bind(status, Date.now(), error ?? null, id)
     .run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 // ---------------------------------------------------------------- re-alerts

@@ -46,19 +46,21 @@ export function AccountCard({ account, report }: { account: ApiMeAccount; report
 }
 
 function SignOutButtons({ report }: { report: Report }) {
-  const { refreshDevice } = useClient();
+  const { refreshDevice, requests } = useClient();
   const { t } = useI18n();
 
   const run = useCallback(
     async (action: () => Promise<unknown>) => {
+      requests.invalidateAccess();
       try {
         await action();
-        await refreshDevice();
       } catch (err) {
         report(t.error(err, "common.actionFailed"), true);
+      } finally {
+        await refreshDevice();
       }
     },
-    [refreshDevice, report, t]
+    [refreshDevice, requests, report, t]
   );
 
   return (

@@ -390,7 +390,7 @@ accountApi.post('/api/account/invite/redeem', async (c) => {
   const credentials = readCredentials({ ...body, email: invite.email }, { needName: true });
   if (credentials instanceof Response) return credentials;
   if (await getUserByEmail(c.env.DB, invite.email)) return errorResponse(409, 'An account with this email already exists.');
-  if (!(await claimInvite(c.env.DB, invite.id, Date.now()))) return errorResponse(409, 'This invite was already used.');
+  if (!(await claimInvite(c.env.DB, invite.id, Date.now()))) return errorResponse(409, 'This invite was already used or has expired.');
 
   const auth = await createAuth(c.env, c.req.raw);
   let userId: string;
@@ -461,7 +461,7 @@ accountApi.post('/api/account/password-reset', async (c) => {
   if (credentials instanceof Response) return credentials;
   const user = await getUserById(c.env.DB, reset.userId);
   if (!user || user.banned) return authFailure(c.env, c.req.raw, 'This reset link is invalid or has expired.');
-  if (!(await claimInvite(c.env.DB, reset.id, Date.now()))) return errorResponse(409, 'This reset link was already used.');
+  if (!(await claimInvite(c.env.DB, reset.id, Date.now()))) return errorResponse(409, 'This reset link was already used or has expired.');
 
   const auth = await createAuth(c.env, c.req.raw);
   const ctx = await auth.$context;

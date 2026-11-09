@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader } from "@/components/brand";
@@ -34,10 +34,17 @@ export function meta({ params, matches }: Route.MetaArgs) {
 /** `answering` while a typed reply is in flight (never a real choice: choices are trimmed). */
 const TYPED = " typed";
 
-export default function Message() {
+export default function MessageRoute() {
+  const { id } = useParams();
+  const { requests } = useClient();
+  // Local async work (including decryption and reply drafts) belongs to this view too.
+  return <Message key={`${requests.scopeKey}:${id}`} />;
+}
+
+function Message() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { status, device, setUnread } = useClient();
+  const { status, device, requests, revision, handleAccessError } = useClient();
   const [message, setMessage] = useState<ApiMessage | null>(null);
   const [error, setError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -45,55 +52,90 @@ export default function Message() {
   const { decrypted, decryptError } = useDecrypted(message);
   const { toast } = useToast();
   const { t } = useI18n();
+  const generation = useRef(0);
+  const view = useRef(0);
+  const readAttempt = useRef<string | null>(null);
+  const answerRun = useRef(0);
+  const [answering, setAnswering] = useState("");
 
   useEffect(() => {
-    // Wait for the layout: a device opened from a notification may still be re-registering.
-    // A locked inbox shows the sign-in prompt; the message loads once it opens.
+    setMessage(null);
+    setError("");
+    setAnswering("");
+    setSheetOpen(false);
+    readAttempt.current = null;
+    return () => { view.current++; generation.current++; answerRun.current++; };
+  }, [id, status, requests.scopeKey]);
+
+  const load = useCallback(async () => {
+    const token = ++generation.current;
     if (!id || status === "loading" || status === "locked") return;
     if (status !== "ready") {
       setError(t("detail.unavailable"));
       return;
     }
-    (async () => {
-      try {
-        const data = await apiMe<{ message: ApiMessage }>(`/messages/${encodeURIComponent(id)}`);
-        setMessage(data.message);
-        setError("");
-        if (!data.message.read) {
+    if (requests.blocked) return;
+    const request = requests.read();
+    const current = () => token === generation.current && request.current();
+    try {
+      const data = await apiMe<{ message: ApiMessage }>(`/messages/${encodeURIComponent(id)}`);
+      if (!current()) return;
+      setMessage(data.message);
+      setError("");
+      if (!data.message.read && readAttempt.current !== id) {
+        const write = requests.beginWrite();
+        if (!write) return;
+        readAttempt.current = id;
+        const viewId = view.current;
+        let count: number | undefined;
+        try {
           const read = await apiMe<{ unread: number }>(`/messages/${encodeURIComponent(id)}/read`, {
             method: "POST",
           });
-          setUnread(read.unread);
+          await write.commit(() => {
+            count = read.unread;
+            if (viewId === view.current) setMessage((prev) => prev && { ...prev, read: 1 });
+          });
+        } catch (err) {
+          await write.commit(() => {
+            if (viewId === view.current && !handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" });
+          });
+        } finally {
+          write.finish(count);
         }
-      } catch (err) {
+      }
+    } catch (err) {
+      if (current() && !handleAccessError(err)) {
+        if (err instanceof ApiError && err.status === 404) setMessage(null);
         setError(
           err instanceof ApiError && (err.status === 404 || err.status === 401)
             ? t("detail.unavailable")
             : t.error(err, "common.loadFailed")
         );
       }
-    })();
-    // `t` is deliberately not a dependency: a language switch must not re-fetch.
-  }, [id, status, setUnread]);
+    }
+  }, [id, status, requests, handleAccessError, toast, t]);
+
+  useEffect(() => {
+    void load();
+    return () => { generation.current++; };
+  }, [load, revision]);
 
   // A question answered on another device or expired arrives as a push: refresh it.
   useEffect(() => {
     if (!id || status !== "ready" || !("serviceWorker" in navigator)) return;
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== "pushed") return;
-      apiMe<{ message: ApiMessage }>(`/messages/${encodeURIComponent(id)}`)
-        .then((data) => setMessage(data.message))
-        .catch(() => {});
+      requests.invalidateReads();
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
-  }, [id, status]);
+  }, [id, status, requests]);
 
   // Countdowns tick while the question is open; the bar leaves when the deadline passes.
   const ticking = message?.deadline_at && !message.answer && message.deadline_at > Date.now();
   const now = useNow(ticking ? 1000 : null);
 
-  const [answering, setAnswering] = useState("");
   // The notification's Reply button opens the message with ?reply=1.
   const [searchParams] = useSearchParams();
   const focusReply = searchParams.get("reply") === "1";
@@ -118,65 +160,88 @@ export default function Message() {
    */
   const answer = useCallback(
     async (choice: string, typed = false): Promise<boolean> => {
-      if (!message) return false;
+      if (!message || requests.blocked) return false;
+      const intent = requests.captureAccess();
+      const viewId = view.current;
+      const run = ++answerRun.current;
+      const sameView = () => viewId === view.current && run === answerRun.current;
+      const operation: {
+        write?: NonNullable<ReturnType<typeof requests.beginWrite>>;
+        response?: Promise<Response>;
+      } = {};
+      let count: number | undefined;
+      let accepted = false;
       setAnswering(typed ? TYPED : choice);
-      const fail = (text: string) => {
-        toast(text, { tone: "error" });
-        return false;
-      };
+      const fail = (text: string) => toast(text, { tone: "error" });
       try {
         const body: { choice: string } | { text: string } = typed ? { text: choice } : { choice };
         let assertion: unknown;
         if (needsPasskey(message, choice, typed)) {
           try {
-            assertion = await confirmAnswer(message.id, body);
+            assertion = await confirmAnswer(message.id, body, async () => {
+              let current = false;
+              await intent.commit(() => { current = sameView(); });
+              return current;
+            });
           } catch (err) {
             const problem = await passkeyProblem(err);
-            return problem ? fail(problem) : false;
+            await intent.commit(() => {
+              if (sameView() && !handleAccessError(err) && problem) fail(problem);
+            });
+            return false;
           }
         }
-        const res = await fetch(`/api/me/messages/${encodeURIComponent(message.id)}/answer`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Device ${getDeviceSecret()}` },
-          body: JSON.stringify(assertion ? { ...body, assertion } : body),
+        // Native authentication is not itself a write. Only start the mutation after
+        // the original view/identity is still current and any access check has finished.
+        await intent.commit(() => {
+          if (!sameView()) return;
+          const write = requests.beginWrite();
+          if (!write) return;
+          operation.write = write;
+          operation.response = fetch(`/api/me/messages/${encodeURIComponent(message.id)}/answer`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Device ${getDeviceSecret()}` },
+            body: JSON.stringify(assertion ? { ...body, assertion } : body),
+          });
         });
+        if (!operation.response || !operation.write) return false;
+        const res = await operation.response;
         const data = (await res.json().catch(() => ({}))) as {
           question?: {
-            answer: string | null;
-            answeredAt: number | null;
-            answeredBy: string | null;
-            deadlineAt: number | null;
-            verified?: boolean;
+            answer: string | null; answeredAt: number | null; answeredBy: string | null;
+            deadlineAt: number | null; verified?: boolean;
           };
-          reason?: string;
-          unread?: number;
+          reason?: string; error?: string; unread?: number;
         };
-        if (data.question) {
-          const { answer: chosen, answeredAt, answeredBy, deadlineAt, verified } = data.question;
-          setMessage({
-            ...message,
-            answer: chosen,
-            answered_at: answeredAt,
-            answered_by: answeredBy,
-            deadline_at: deadlineAt,
-            answer_verified: verified ? 1 : 0,
-          });
-        }
-        if (data.reason === "passkey_required") return fail(t("question.passkeyFailed"));
-        if (res.status === 409) return fail(t("question.alreadyAnswered"));
-        if (res.status === 410) return fail(t("question.expiredNow"));
-        if (!res.ok) return fail(t("question.answerFailed"));
-        if (typeof data.unread === "number") setUnread(data.unread);
-        closeNotification(notificationTag(message));
-        toast(t("question.sent"), { tone: "success" });
-        return true;
-      } catch {
-        return fail(t("question.answerFailed"));
+        await operation.write.commit(() => {
+          if (res.ok) count = data.unread;
+          if (!sameView()) return;
+          if (!res.ok && handleAccessError(new ApiError(data.error ?? "", res.status, data.reason))) return;
+          if (data.question) {
+            const { answer: chosen, answeredAt, answeredBy, deadlineAt, verified } = data.question;
+            setMessage({ ...message, answer: chosen, answered_at: answeredAt, answered_by: answeredBy,
+              deadline_at: deadlineAt, answer_verified: verified ? 1 : 0 });
+          }
+          if (data.reason === "passkey_required") return void fail(t("question.passkeyFailed"));
+          if (res.status === 409) return void fail(t("question.alreadyAnswered"));
+          if (res.status === 410) return void fail(t("question.expiredNow"));
+          if (!res.ok) return void fail(t("question.answerFailed"));
+          closeNotification(notificationTag(message));
+          toast(t("question.sent"), { tone: "success" });
+          accepted = true;
+        });
+        return accepted;
+      } catch (err) {
+        await intent.commit(() => {
+          if (sameView() && !handleAccessError(err)) fail(t("question.answerFailed"));
+        });
+        return false;
       } finally {
-        setAnswering("");
+        operation.write?.finish(count);
+        if (sameView()) setAnswering("");
       }
     },
-    [message, passkeyProblem, setUnread, toast, t]
+    [message, requests, handleAccessError, passkeyProblem, toast, t]
   );
 
   const copy = useCallback(async () => {
@@ -204,22 +269,34 @@ export default function Message() {
 
   // Back to the inbox, as Mail does, with the message unread again.
   const markUnread = useCallback(async () => {
-    if (!message) return;
+    if (!message || requests.blocked) return;
+    const write = requests.beginWrite();
+    if (!write) return;
+    const viewId = view.current;
+    let count: number | undefined;
     try {
       const data = await apiMe<{ unread: number }>(`/messages/${encodeURIComponent(message.id)}/unread`, {
         method: "POST",
       });
-      setUnread(data.unread);
-      navigate("/");
+      await write.commit(() => {
+        count = data.unread;
+        if (viewId === view.current) navigate("/");
+      });
     } catch (err) {
-      toast(t.error(err, "common.actionFailed"), { tone: "error" });
+      await write.commit(() => {
+        if (viewId === view.current && !handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" });
+      });
+    } finally {
+      write.finish(count);
     }
-  }, [message, navigate, setUnread, toast, t]);
+  }, [message, navigate, requests, handleAccessError, toast, t]);
 
   // The inbox deletes it, with Undo.
   const remove = useCallback(() => {
-    if (message) navigate("/", { state: { deleted: message } satisfies DeleteRequest });
-  }, [message, navigate]);
+    if (message && !requests.blocked) {
+      navigate("/", { state: { deleted: message, accessScope: requests.scopeKey } satisfies DeleteRequest });
+    }
+  }, [message, navigate, requests]);
 
   // Opened from a notification while signed out: sign in here, then the message loads.
   if (status === "locked") return <AccountPrompt />;
@@ -231,8 +308,8 @@ export default function Message() {
     ? [
         { key: "copy", label: t("common.copy"), onSelect: copy },
         ...(canShare ? [{ key: "share" as const, label: t("detail.share"), onSelect: share }] : []),
-        { key: "unread", label: t("inbox.markUnread"), onSelect: markUnread },
-        { key: "delete", label: t("common.delete"), onSelect: remove },
+        { key: "unread", label: t("inbox.markUnread"), onSelect: markUnread, disabled: requests.blocked },
+        { key: "delete", label: t("common.delete"), onSelect: remove, disabled: requests.blocked },
       ]
     : [];
 
@@ -260,9 +337,11 @@ export default function Message() {
       {message &&
         (open ? (
           <AnswerBar
+            key={`${requests.scopeKey}:${message.id}`}
             message={message}
             now={now}
             answering={answering}
+            disabled={requests.blocked}
             autoFocusReply={focusReply}
             onAnswer={answer}
             onHeight={setBarHeight}

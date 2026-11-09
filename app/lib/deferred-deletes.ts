@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 /**
  * Deletes that wait out an Undo window. Kept outside React so they survive the inbox
@@ -11,10 +11,17 @@ const committing = new Set<string>();
 /** Deleted on the server: hidden for the rest of the session, whichever list still holds them. */
 const deleted = new Set<string>();
 const listeners = new Set<() => void>();
-let snapshot: ReadonlySet<string> = new Set();
+let snapshots = new Map<string, ReadonlySet<string>>();
+const keyOf = (id: string, scope: string) => JSON.stringify([scope, id]);
 
 function emit() {
-  snapshot = new Set([...timers.keys(), ...committing, ...deleted]);
+  const next = new Map<string, Set<string>>();
+  for (const key of [...timers.keys(), ...committing, ...deleted]) {
+    const [scope, id] = JSON.parse(key) as [string, string];
+    if (!next.has(scope)) next.set(scope, new Set());
+    next.get(scope)!.add(id);
+  }
+  snapshots = next;
   for (const listener of listeners) listener();
 }
 
@@ -22,18 +29,19 @@ function emit() {
  * Hides `id` now and runs `commit` after `ms`, unless undone first. `commit` resolves true
  * once the server deleted it (it then stays hidden), false to show the row again.
  */
-export function scheduleDelete(id: string, commit: () => Promise<boolean>, ms: number): void {
-  clearTimeout(timers.get(id));
+export function scheduleDelete(id: string, commit: () => Promise<boolean>, ms: number, scope = ""): void {
+  const key = keyOf(id, scope);
+  clearTimeout(timers.get(key));
   timers.set(
-    id,
+    key,
     setTimeout(() => {
-      timers.delete(id);
-      committing.add(id);
+      timers.delete(key);
+      committing.add(key);
       commit()
         .catch(() => false)
         .then((ok) => {
-          committing.delete(id);
-          if (ok) deleted.add(id);
+          committing.delete(key);
+          if (ok) deleted.add(key);
           emit();
         });
     }, ms)
@@ -42,11 +50,12 @@ export function scheduleDelete(id: string, commit: () => Promise<boolean>, ms: n
 }
 
 /** Cancels a waiting delete; false when it already ran. */
-export function undoDelete(id: string): boolean {
-  const timer = timers.get(id);
+export function undoDelete(id: string, scope = ""): boolean {
+  const key = keyOf(id, scope);
+  const timer = timers.get(key);
   if (timer === undefined) return false;
   clearTimeout(timer);
-  timers.delete(id);
+  timers.delete(key);
   emit();
   return true;
 }
@@ -59,10 +68,11 @@ function subscribe(listener: () => void) {
 const EMPTY: ReadonlySet<string> = new Set();
 
 /** Ids to hide from lists: waiting, being deleted, or deleted this session. */
-export function hiddenIds(): ReadonlySet<string> {
-  return snapshot;
+export function hiddenIds(scope = ""): ReadonlySet<string> {
+  return snapshots.get(scope) ?? EMPTY;
 }
 
-export function usePendingDeletes(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribe, hiddenIds, () => EMPTY);
+export function usePendingDeletes(scope = ""): ReadonlySet<string> {
+  const getSnapshot = useCallback(() => hiddenIds(scope), [scope]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
 }

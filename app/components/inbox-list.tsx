@@ -16,7 +16,7 @@ import type { ApiMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Mark all read (while anything is unread) and the way to Settings. */
-export function InboxActions({ unread, onMarkAllRead }: { unread: number; onMarkAllRead?: () => void }) {
+export function InboxActions({ unread, onMarkAllRead, disabled }: { unread: number; onMarkAllRead?: () => void; disabled?: boolean }) {
   const { t } = useI18n();
   return (
     <div className="-mr-2 flex items-center">
@@ -28,6 +28,7 @@ export function InboxActions({ unread, onMarkAllRead }: { unread: number; onMark
           aria-label={t("messages.markAllRead")}
           title={t("messages.markAllRead")}
           onClick={onMarkAllRead}
+          disabled={disabled}
         >
           <CheckCheckIcon className="size-5" />
         </Button>

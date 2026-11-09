@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 /** Location state for the inbox: delete this message there, with Undo. */
 export interface DeleteRequest {
   deleted: ApiMessage;
+  accessScope: string;
 }
 
 /** Matches the server's MAX_TEXT_ANSWER_LENGTH. */
@@ -433,6 +434,7 @@ export function AnswerBar({
   autoFocusReply,
   onAnswer,
   onHeight,
+  disabled = false,
 }: {
   message: ApiMessage;
   now: number;
@@ -440,6 +442,7 @@ export function AnswerBar({
   autoFocusReply: boolean;
   onAnswer: (answer: string, typed: boolean) => Promise<boolean>;
   onHeight: (height: number) => void;
+  disabled?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [reply, setReply] = useState("");
@@ -451,7 +454,7 @@ export function AnswerBar({
       ? Math.max(0, Math.min(1, (message.deadline_at - now) / (message.deadline_at - message.created_at)))
       : null;
   const passkeyChoices = choices.filter((c) => needsPasskey(message, c, false));
-  const busy = Boolean(answering);
+  const busy = Boolean(answering) || disabled;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -548,6 +551,7 @@ export interface DetailAction {
   key: "copy" | "share" | "unread" | "delete";
   label: string;
   onSelect: () => void;
+  disabled?: boolean;
 }
 
 const ACTION_ICONS = { copy: CopyIcon, share: ShareIcon, unread: MailIcon, delete: Trash2Icon };
@@ -557,13 +561,14 @@ export function ActionToolbar({ actions, onHeight }: { actions: DetailAction[]; 
   return (
     <BottomBar onHeight={onHeight}>
       <div className="flex justify-around pb-1">
-        {actions.map(({ key, label, onSelect }) => {
+        {actions.map(({ key, label, onSelect, disabled }) => {
           const Icon = ACTION_ICONS[key];
           return (
             <button
               key={key}
               type="button"
               onClick={onSelect}
+              disabled={disabled}
               className={cn(
                 "flex min-w-16 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium transition-colors hover:bg-muted active:bg-muted",
                 key === "delete" ? "text-destructive" : "text-primary"
@@ -601,12 +606,13 @@ export function ActionSheet({
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted" aria-hidden />
         <SheetTitle className="sr-only">{t("detail.more")}</SheetTitle>
         <div className="mx-auto w-full max-w-lg overflow-hidden rounded-2xl bg-muted/60">
-          {actions.map(({ key, label, onSelect }) => {
+          {actions.map(({ key, label, onSelect, disabled }) => {
             const Icon = ACTION_ICONS[key];
             return (
               <button
                 key={key}
                 type="button"
+                disabled={disabled}
                 className={cn(
                   "flex h-14 w-full items-center gap-3 border-b border-background px-4 text-left text-base last:border-0 active:bg-muted",
                   key === "delete" && "text-destructive"

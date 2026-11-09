@@ -50,24 +50,19 @@ export async function runDueScheduled(
       const payload = JSON.parse(raw) as ScheduledPayload;
       // A personal token's push goes out only while its account is still active.
       if (payload.target.ownerScope && !(await isActiveUser(env, payload.target.ownerScope))) {
-        failed++;
-        await completeScheduled(env.DB, row.id, 'failed', 'account no longer active');
+        if (await completeScheduled(env.DB, row.id, 'failed', 'account no longer active')) failed++;
         continue;
       }
       const result = await deliverMessage(env, payload.input, payload.target, options);
       if (result.total === 0) {
-        failed++;
-        await completeScheduled(env.DB, row.id, 'failed', 'no matching devices');
+        if (await completeScheduled(env.DB, row.id, 'failed', 'no matching devices')) failed++;
       } else if (result.failed > 0 && result.sent === 0 && result.skipped === 0) {
-        failed++;
-        await completeScheduled(env.DB, row.id, 'failed', `${result.failed} device(s) failed`);
+        if (await completeScheduled(env.DB, row.id, 'failed', `${result.failed} device(s) failed`)) failed++;
       } else {
-        sent++;
-        await completeScheduled(env.DB, row.id, 'sent');
+        if (await completeScheduled(env.DB, row.id, 'sent')) sent++;
       }
     } catch (err) {
-      failed++;
-      await completeScheduled(env.DB, row.id, 'failed', err instanceof Error ? err.message : String(err));
+      if (await completeScheduled(env.DB, row.id, 'failed', err instanceof Error ? err.message : String(err))) failed++;
     }
   }
   return { sent, failed };

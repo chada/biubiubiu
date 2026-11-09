@@ -77,11 +77,14 @@ export async function enrollPasskey(scope: PasskeyScope): Promise<Passkey> {
  */
 export async function confirmAnswer(
   messageId: string,
-  answer: { choice: string } | { text: string }
+  answer: { choice: string } | { text: string },
+  isCurrent: () => boolean | Promise<boolean> = () => true
 ): Promise<AuthenticationResponseJSON> {
   const { options } = await apiMe<{ options: PublicKeyCredentialRequestOptionsJSON }>(
     `/messages/${encodeURIComponent(messageId)}/answer/challenge`,
     { method: "POST", body: JSON.stringify(answer) }
   );
-  return (await webauthn()).startAuthentication({ optionsJSON: options });
+  const browser = await webauthn();
+  if (!(await isCurrent())) throw new DOMException("The answer view changed", "AbortError");
+  return browser.startAuthentication({ optionsJSON: options });
 }

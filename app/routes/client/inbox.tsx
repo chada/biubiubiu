@@ -9,7 +9,7 @@ import type { DeleteRequest } from "@/components/message-detail";
 import { notificationTag } from "@/components/message-view";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { ApiError, apiMe } from "@/lib/api";
+import { apiMe } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { sectionInbox } from "@/lib/inbox";
 import { metaTranslator, useI18n } from "@/lib/i18n";
@@ -29,7 +29,7 @@ export function meta({ matches }: Route.MetaArgs) {
 const PAGE_SIZE = 50;
 
 export default function Inbox() {
-  const { status } = useClient();
+  const { status, requests } = useClient();
 
   // The layout shows the launch screen while loading.
   if (status === "loading") return null;
@@ -37,11 +37,11 @@ export default function Inbox() {
   if (status === "locked") return <AccountPrompt />;
   if (status === "pending") return <PendingScreen />;
   if (status === "error") return <ErrorScreen />;
-  return <MessageList />;
+  return <MessageList key={requests.scopeKey} />;
 }
 
 function MessageList() {
-  const { device, unread, setUnread, refreshDevice } = useClient();
+  const { device, unread, requests, revision, handleAccessError } = useClient();
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [openQuestions, setOpenQuestions] = useState<ApiMessage[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
@@ -56,14 +56,24 @@ function MessageList() {
   const [scrolled, setScrolled] = useState(false);
   const titleRef = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
+  const mutation = useRef(0);
+  const rowMutations = useRef(new Map<string, number>());
+  const mounted = useRef(false);
   const { toast } = useToast();
   const { t } = useI18n();
 
   const load = useCallback(
     async (cursor?: string) => {
-      const request = cursor ? latest.current : ++latest.current;
+      const generation = ++latest.current;
+      if (requests.blocked) {
+        setLoading(false);
+        return;
+      }
+      const request = requests.read(true);
+      const current = () => generation === latest.current && request.current();
       setLoading(true);
       setError("");
+      if (!cursor) setNextCursor(null);
       try {
         const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
         if (filter) params.set("group", filter);
@@ -80,31 +90,42 @@ function MessageList() {
           apiMe<ApiMessageList>(`/messages?${params}`),
           cursor || occurrencesOf ? null : apiMe<ApiMessageList>(`/messages?${openParams}`),
         ]);
-        if (request !== latest.current) return;
+        if (!current()) return;
         setMessages((prev) => (cursor ? [...prev, ...data.messages] : data.messages));
         if (open) setOpenQuestions(open.messages);
         else if (!cursor) setOpenQuestions([]);
         setGroups(data.groups);
-        setUnread(data.unread);
+        request.unread(data.unread);
         setNextCursor(data.nextCursor);
         setLoaded(true);
       } catch (err) {
-        if (request !== latest.current) return;
-        // Signed out elsewhere, or the device moved to another account: the layout locks again.
-        if (err instanceof ApiError && err.reason) {
-          refreshDevice();
-          return;
-        }
+        if (!current() || handleAccessError(err)) return;
         setError(t.error(err, "common.loadFailed"));
+      } finally {
+        if (current()) setLoading(false);
       }
-      setLoading(false);
     },
-    [filter, grouped, occurrencesOf, setUnread, refreshDevice, t]
+    [filter, grouped, occurrencesOf, requests, handleAccessError, t]
   );
 
   useEffect(() => {
-    load();
-  }, [load]);
+    void load();
+    return () => { latest.current++; };
+  }, [load, revision]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const resetQuery = () => {
+    latest.current++;
+    setSwiped(null);
+    setMessages([]);
+    setOpenQuestions([]);
+    setLoaded(false);
+    setNextCursor(null);
+  };
 
   // Reload when the app returns to the foreground, or when a push arrives while it is open.
   useEffect(() => {
@@ -112,7 +133,7 @@ function MessageList() {
       if (document.visibilityState === "visible") load();
     };
     const onPush = (event: MessageEvent) => {
-      if (event.data?.type === "pushed") load();
+      if (event.data?.type === "pushed") requests.invalidateReads();
     };
     document.addEventListener("visibilitychange", onVisible);
     navigator.serviceWorker?.addEventListener("message", onPush);
@@ -120,7 +141,7 @@ function MessageList() {
       document.removeEventListener("visibilitychange", onVisible);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
-  }, [load]);
+  }, [load, requests]);
 
   const { pull, refreshing } = usePullToRefresh(() => load());
 
@@ -137,7 +158,7 @@ function MessageList() {
     return () => observer.disconnect();
   }, []);
 
-  const pendingDeletes = usePendingDeletes();
+  const pendingDeletes = usePendingDeletes(requests.scopeKey);
   const sections = useMemo(() => {
     const visible = (list: ApiMessage[]) => list.filter((m) => !pendingDeletes.has(m.id));
     return sectionInbox(visible(messages), visible(openQuestions));
@@ -146,60 +167,109 @@ function MessageList() {
   useTick(sections.needsYou.some((m) => m.deadline_at) ? 30_000 : null);
 
   const markAllRead = useCallback(async () => {
+    if (requests.blocked) return;
+    const write = requests.beginWrite();
+    if (!write) return;
+    const version = ++mutation.current;
+    let count: number | undefined;
     try {
       const data = await apiMe<{ unread: number }>("/messages/read-all", { method: "POST" });
-      setMessages((prev) => prev.map((m) => ({ ...m, read: 1 })));
-      setOpenQuestions((prev) => prev.map((m) => ({ ...m, read: 1 })));
-      setUnread(data.unread);
+      await write.commit(() => {
+        count = data.unread;
+        if (!mounted.current || version !== mutation.current) return;
+        setMessages((prev) => prev.map((m) => ({ ...m, read: 1 })));
+        setOpenQuestions((prev) => prev.map((m) => ({ ...m, read: 1 })));
+      });
     } catch (err) {
-      toast(t.error(err, "common.actionFailed"), { tone: "error" });
+      await write.commit(() => {
+        if (!handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" });
+      });
+    } finally {
+      write.finish(count);
     }
-  }, [setUnread, toast, t]);
+  }, [requests, handleAccessError, toast, t]);
 
   const setRead = useCallback(
     async (message: ApiMessage, read: boolean) => {
+      if (!requests.verified) return;
+      const write = requests.beginWrite();
+      if (!write) return;
+      const version = ++mutation.current;
+      rowMutations.current.set(message.id, version);
+      let count: number | undefined;
       try {
         const data = await apiMe<{ unread: number }>(
           `/messages/${encodeURIComponent(message.id)}/${read ? "read" : "unread"}`,
           { method: "POST" }
         );
         const update = (list: ApiMessage[]) => list.map((m) => (m.id === message.id ? { ...m, read: read ? 1 : 0 } : m));
-        setMessages(update);
-        setOpenQuestions(update);
-        setUnread(data.unread);
+        await write.commit(() => {
+          count = data.unread;
+          if (!mounted.current || rowMutations.current.get(message.id) !== version) return;
+          setMessages(update);
+          setOpenQuestions(update);
+        });
       } catch (err) {
-        toast(t.error(err, "common.actionFailed"), { tone: "error" });
+        await write.commit(() => {
+          if (!handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" });
+        });
+      } finally {
+        if (rowMutations.current.get(message.id) === version) rowMutations.current.delete(message.id);
+        write.finish(count);
       }
     },
-    [setUnread, toast, t]
+    [requests, handleAccessError, toast, t]
   );
 
   const remove = useCallback(
     (message: ApiMessage) => {
+      if (!requests.verified) return;
+      const intent = requests.captureAccess();
+      const scope = requests.scopeKey;
       // The row hides now; the server hears about it once Undo has expired.
       scheduleDelete(
         message.id,
-        () =>
-          apiMe<{ unread: number }>(`/messages/${encodeURIComponent(message.id)}`, { method: "DELETE" })
-            .then((data) => {
-              setUnread(data.unread);
+        async () => {
+          const operation: {
+            write?: NonNullable<ReturnType<typeof requests.beginWrite>>;
+            deletion?: Promise<{ unread: number }>;
+          } = {};
+          await intent.commit(() => {
+            const write = requests.beginWrite();
+            if (write) {
+              operation.write = write;
+              operation.deletion = apiMe(`/messages/${encodeURIComponent(message.id)}`, { method: "DELETE" });
+            }
+          });
+          if (!operation.deletion || !operation.write) return false;
+          const active = operation.write;
+          let count: number | undefined;
+          let deleted = false;
+          try {
+            const data = await operation.deletion;
+            await active.commit(() => {
+              count = data.unread;
+              deleted = true;
               closeNotification(notificationTag(message));
-              void load();
-              return true;
-            })
-            // The row comes back, so the user can see it wasn't removed.
-            .catch(() => {
-              toast(t("common.deleteFailed"), { tone: "error" });
-              return false;
-            }),
-        UNDO_MS
+            });
+          } catch (err) {
+            await active.commit(() => {
+              if (!handleAccessError(err)) toast(t("common.deleteFailed"), { tone: "error" });
+            });
+          } finally {
+            active.finish(count);
+          }
+          return deleted;
+        },
+        UNDO_MS,
+        scope
       );
       toast(t("inbox.deleted"), {
         duration: UNDO_MS,
-        action: { label: t("common.undo"), onClick: () => undoDelete(message.id) },
+        action: { label: t("common.undo"), onClick: () => undoDelete(message.id, scope) },
       });
     },
-    [load, setUnread, toast, t]
+    [requests, handleAccessError, toast, t]
   );
 
   // Delete from the message screen lands here, so it gets the same Undo.
@@ -207,16 +277,17 @@ function MessageList() {
   const navigate = useNavigate();
   const handledDelete = useRef<string | null>(null);
   useEffect(() => {
-    const deleted = (location.state as Partial<DeleteRequest> | null)?.deleted;
+    const state = location.state as Partial<DeleteRequest> | null;
+    const deleted = state?.deleted;
     if (!deleted || handledDelete.current === deleted.id) return;
     handledDelete.current = deleted.id;
     navigate(location.pathname, { replace: true, state: null });
-    remove(deleted);
-  }, [location.state, location.pathname, navigate, remove]);
+    if (state?.accessScope === requests.scopeKey) remove(deleted);
+  }, [location.state, location.pathname, navigate, remove, requests]);
 
   const needCount = sections.needsYou.length;
   const empty = sections.needsYou.length === 0 && sections.days.length === 0;
-  const actions = <InboxActions unread={unread} onMarkAllRead={markAllRead} />;
+  const actions = <InboxActions unread={unread} onMarkAllRead={markAllRead} disabled={requests.blocked} />;
 
   return (
     <div className="pb-4">
@@ -238,10 +309,13 @@ function MessageList() {
             <div className="absolute right-0">{actions}</div>
           </div>
         )}
-        <GroupChips groups={groups} filter={filter} onFilter={(group) => { setOccurrencesOf(""); setFilter(group); }} />
+        <GroupChips groups={groups} filter={filter} onFilter={(group) => {
+          if (group === filter && !occurrencesOf) return;
+          resetQuery(); setOccurrencesOf(""); setFilter(group);
+        }} />
         <div className="flex flex-wrap items-center gap-2 pb-3">
           {occurrencesOf && (
-            <Button variant="ghost" size="sm" className="text-primary" onClick={() => setOccurrencesOf("")}>
+            <Button variant="ghost" size="sm" className="text-primary" onClick={() => { resetQuery(); setOccurrencesOf(""); }}>
               {t("common.back")}
             </Button>
           )}
@@ -250,7 +324,7 @@ function MessageList() {
             variant={grouped ? "default" : "outline"}
             size="sm"
             aria-pressed={grouped}
-            onClick={() => { setOccurrencesOf(""); setGrouped((value) => !value); }}
+            onClick={() => { resetQuery(); setOccurrencesOf(""); setGrouped((value) => !value); }}
           >
             {t("event.groupRepeats")}
           </Button>
@@ -282,11 +356,7 @@ function MessageList() {
           onRead={setRead}
           onDelete={remove}
           onOccurrence={grouped && !occurrencesOf ? (id) => {
-            setSwiped(null);
-            setMessages([]);
-            setOpenQuestions([]);
-            setLoaded(false);
-            setNextCursor(null);
+            resetQuery();
             setOccurrencesOf(id);
             window.scrollTo({ top: 0, behavior: "smooth" });
           } : undefined}
@@ -294,7 +364,7 @@ function MessageList() {
       )}
 
       {nextCursor && (
-        <Button variant="outline" className="mt-4 h-11 w-full" disabled={loading} onClick={() => load(nextCursor)}>
+        <Button variant="outline" className="mt-4 h-11 w-full" disabled={loading || requests.blocked} onClick={() => load(nextCursor)}>
           {loading ? <BiuLoader label={t("common.loading")} /> : t("messages.loadMore")}
         </Button>
       )}

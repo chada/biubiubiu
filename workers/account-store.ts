@@ -117,9 +117,9 @@ export async function findOpenInvite(d1: D1Database, hash: string, purpose: stri
   return byCode ?? null;
 }
 
-/** Marks an invite used; false when another request used it first. */
+/** Atomically consumes an unused, unexpired invite/reset; the exact deadline is closed. */
 export async function claimInvite(d1: D1Database, id: string, now: number): Promise<boolean> {
-  const result = await db(d1).update(invites).set({ usedAt: now }).where(and(eq(invites.id, id), isNull(invites.usedAt)));
+  const result = await db(d1).update(invites).set({ usedAt: now }).where(and(eq(invites.id, id), isNull(invites.usedAt), gt(invites.expiresAt, now)));
   return (result.meta.changes ?? 0) > 0;
 }
 
