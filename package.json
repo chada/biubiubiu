@@ -70,7 +70,7 @@
     "@remotion/renderer": "4.0.539",
     "@remotion/tailwind-v4": "4.0.539",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^22",
+    "@types/node": "^26",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "drizzle-kit": "0.31.11",
