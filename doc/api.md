@@ -250,7 +250,7 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | `POST /api/schedule` | `send` | Same payload, `scheduledAt` required |
 | `GET /api/questions/:id` (`?wait=`) | `send` | A question's `choices`, its first `answer`, `answeredAt` and `answeredBy` (device name), `deadlineAt` and `expired`; `wait` (up to 60 s) holds the request until it is answered or expires. Only the token (or account) that asked, or an `admin` token, can read it; anyone else gets 404 |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes, latest `scheduledAt` first, with `nextCursor` for the next page / cancel one |
-| `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them); `pending` tells a device waiting for approval apart from one an admin disabled |
+| `GET /api/devices` | `read` | List devices, each with `groups` (and `group`, the first of them) and `approval: active \| pending \| disabled`; the legacy `pending` and `disabled` fields remain |
 | `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Device management (`name`, `groups`, `mutedGroups`, `disabled`) |
 | `POST /api/devices/bulk` | `admin` | One change to up to 500 devices: `{ids, action}` with `action` one of `approve`, `disable`, `delete`, `addToGroup` (plus `group`) or `setOwner` (plus `ownerId`, accounts mode); returns `{changed, missing}` |
 | `GET /api/groups` · `POST /api/groups` · `PATCH /api/groups/:id` · `DELETE /api/groups/:id` | `admin` | Device groups: list with `deviceCount`, create, rename, delete |
@@ -258,7 +258,7 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
 | `GET /api/silences` · `POST /api/silences` · `DELETE /api/silences/:id` | `admin` | Instance-wide event silence rules (see [Events](events.md#silence-noisy-events)) |
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
-| `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
+| `GET /api/admin/stats` | `read` | Device totals, delivery counts for the last 24 hours, and retained `questionClosures` state/reason aggregates (no payloads or recipient identifiers) |
 | `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
 | `GET /api/version` | public | The release this server runs: `{"version":"0.1.0","commit":"b7f3df1"}` |
 
@@ -276,7 +276,8 @@ redaction, repeat grouping, silence rules and encrypted-message behavior.
 
 A subscribed device reads its own inbox with `Authorization: Device <deviceSecret>`.
 Tokens, the master key and the admin session cookie are not accepted here, and the
-device secret is not accepted anywhere else.
+device secret is not an admin credential. The account claim endpoint also uses
+it, together with an account session and the confirmed identity preconditions.
 
 A device's `lastSeenAt` is the last time the device itself contacted the server:
 subscribing, or any request with its device secret (written at most once an hour). An
@@ -286,14 +287,17 @@ removed long ago. The hourly cleanup deletes devices not seen for `DEVICE_INACTI
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `pending`, …); a device may change only `name` and `mutedGroups` |
+| `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `approval`, `pending`, `claimVersion`, …); a device may change only `name` and `mutedGroups` |
 | `POST /api/me/seen` | Heartbeat (`204`). The service worker calls it at most hourly when a push arrives, so a device that only receives pushes still counts as seen |
 | `GET /api/me/messages` (`?group=&limit=&cursor=&open=`) | Sent or explicitly event-silenced messages for this device (not hidden, unexpired), with per-device `unread` and `nextCursor`. Event filters/grouping are described in [Events](events.md); `open=1` still lists only questions waiting for an answer |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/:id/unread` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
 | `POST /api/me/messages/:id/answer` | Answer a question with `{"choice": "…"}`; the first answer from any device wins, a later one gets `409`, one after the deadline `410` |
 
-A pending (not yet approved) device gets an empty inbox.
+Pending (not yet approved) and administratively disabled devices get empty inboxes.
+Use `approval` to distinguish them. The legacy self/owner API `pending` boolean
+is true for both; on the admin device API, `pending` means awaiting approval and
+`disabled` is true for either non-active state.
 
 ### Questions
 
@@ -337,10 +341,57 @@ with a passkey (Face ID, Touch ID, Windows Hello or a security key):
 - `GET /api/questions/:id` reports `verified: true` for an answer confirmed this way.
 
 A question stays answerable for `answerWithin` seconds after delivery (default 24 hours,
-1 minute to 7 days); after that it is `expired` and answers are rejected. Once it is
-answered or expires, the other devices' notifications are replaced with the outcome
-(no buttons), so a stale question can't be tapped. On a device where the notification
-was already dismissed, this shows a silent notification with the outcome.
+1 minute to 7 days); at the exact deadline it is `expired` and answers are rejected.
+An answer or expiration closes the question in D1 and atomically records durable
+closure-update tasks. Logical closure (`closed_at`) is **not** a receipt from other
+devices. The answer response and long-poll wake-up do not wait for Web Push delivery.
+
+The answering device is excluded. Other eligible recipients get a passive
+`question-closed` replacement (no answer buttons), using the stable browser tag
+`q-<messageId>` and a 120-character typed-answer preview. On a device where the
+notification was already dismissed, this can show a silent outcome notification.
+No closure attempt adds a delivery-log `sent` row, inbox entry or unread count.
+Recipients that hid the message, changed ownership/secret/approval, or whose
+message was deleted, replaced or TTL-expired are skipped. Subscription-only
+rotation requires a successful `sent` **or `realert`** receipt on the current
+subscription, plus an original, still-visible `sent` inbox receipt under the same
+identity. A re-alert is transport evidence, never a new inbox entry or permission
+to restore a hidden/deleted/old-identity inbox. Device snapshots
+are checked both after claiming work and immediately before the network request;
+an already in-flight push cannot be recalled.
+
+The immediate post-answer attempt and every-minute cron share the same durable
+lease. Temporary network/5xx/429 failures retry with bounded backoff; permanent
+HTTP failures, invalidated recipients and exhausted budgets have separate terminal
+states. Each recipient has its own result, so another recipient's failure does not
+resend to those already marked delivered. `delivered` means **the push service
+accepted the request**, not that a browser displayed or read it. A crash after
+acceptance but before recording it may replay the update: bounded at-least-once
+attempts, not external exactly-once. The stable tag/topic replaces duplicates; it
+does not prove that only one request was sent.
+
+### Closure diagnostics
+
+`GET /api/admin/stats` retains its `read`/`admin` authorization. Its additional
+`questionClosures` object contains:
+
+- `states`: counts for `pending`, `leased`, `retry`, `delivered`,
+  `permanent_failed`, `canceled`.
+- `reasons`: counts for `accepted`, `transport`, `provider_5xx`, `rate_limited`,
+  `provider_4xx`, `subscription_gone`, `configuration`, `ineligible`,
+  `no_recipients`, `attempts_exhausted`, `age_exhausted`, `retry_after_expiry`.
+- `due`, `oldestDueAgeSeconds`: ready work (including expired leases) and its age
+  since logical closure. Future retries and live leases are not yet due.
+- `maxAttempts: 8`, `maxAgeSeconds: 86400`, `leaseSeconds: 120`,
+  `retentionSeconds: 604800`.
+
+Counts describe **retained rows**, not lifetime totals or the last 24 hours.
+Reasons are the last recorded outcome, not an attempt history. A closure with no
+eligible recipients has one canceled `no_recipients` sentinel; this can remain as
+historical evidence if a late original delivery subsequently creates a real task.
+There is no public task/payload enumeration or automatic terminal-task replay API.
+See [deployment and recovery](deployment.md#question-closure-recovery) for budgets,
+schema prerequisites, safe recovery and the no-historical-backfill policy.
 
 ### Re-alerts
 
@@ -458,13 +509,15 @@ Response:
 
 ```json
 { "success": true, "id": "…", "deviceKey": "…", "group": "default", "userId": "…",
-  "pending": false, "deviceSecret": "…" }
+  "approval": "active", "pending": false, "deviceSecret": "…" }
 ```
 
 - `deviceSecret` is present only when the server issues a new one (new devices,
   and existing devices that don't have one yet). Store it; it is not shown again.
-- `pending: true` means the device is disabled until it is approved
-  (`PATCH /api/devices/:id` with `{"disabled": false}`, or the admin dashboard).
+- `approval` is `active`, `pending` (awaiting approval), or `disabled`
+  (administratively stopped). The legacy `pending` field is true for either
+  non-active state. An administrator restores access with
+  `PATCH /api/devices/:id` and `{"disabled": false}`, or the admin dashboard.
   A new device is approved immediately when the request carries an `admin`
   credential (the master key, an `admin` token, or the admin session cookie of a
   browser signed in to the dashboard), when it is the first device on the
@@ -503,23 +556,63 @@ Auth routes are exposed (there is no public sign-up):
 | `POST /api/account/invite/redeem` | `{"token" \| "code", "name", "password"}`: creates the account (the email comes from the invite) and signs in |
 | `POST /api/account/password-reset/request` | `{"email"}`: sends a 30-minute reset link and code to the account's devices (and email, when set up). Always answers `{"success": true}`; also limited by `RECOVERY_LIMITER` |
 | `POST /api/account/password-reset/lookup` | `{"token"}` or `{"code"}`: the account's `email` |
-| `POST /api/account/password-reset` | `{"token" \| "code", "password"}`: sets the password, ends every session, signs this browser in |
+| `POST /api/account/password-reset` | `{"token" \| "code", "password"}`: atomically updates the password, consumes the reset and ends old sessions; then separately attempts to sign this browser in |
 
 Passwords are 10 to 256 characters. Invite and reset links carry their token
 in the URL fragment (`/join#…`, `/reset#…`), so it never reaches server logs.
 Codes look like `XXXX-XXXX`; case, spaces and dashes don't matter.
+
+After a committed reset, the response is
+`{"success":true,"passwordReset":true,"signedIn":true,"user":{…}}` when
+automatic sign-in succeeds, or
+`{"success":true,"passwordReset":true,"signedIn":false}` when it does not.
+In the latter case the password has already changed and the old sessions have
+ended: ask the user to sign in with the new password, not to reuse the reset
+token. SQL failures in the atomic batch roll back the password, token consumption and
+session revocation together. A lost HTTP response can still leave the browser
+uncertain about the result; it does not make a consumed token reusable.
 
 **The signed-in user's devices and tokens** (any session):
 
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/account/devices` | The account's devices |
-| `POST /api/account/devices/claim` | With `Authorization: Device <secret>`: links this device to the account (and approves it if it had no owner). A device owned by another account needs `{"transfer": true}`; otherwise `409` with `"reason": "owned_by_other"` |
+| `POST /api/account/devices/claim` | With `Authorization: Device <secret>` and the expected account/device/version below: links this device to the signed-in account. Another owner's device also requires `"transfer": true`; otherwise `409 owned_by_other`. Only ownerless pending devices are automatically approved, never administratively disabled ones |
 | `PATCH /api/account/devices/:id` | `{"name"?, "mutedGroups"?}` |
-| `DELETE /api/account/devices/:id` | Removes the device; it stops receiving until it subscribes again |
+| `DELETE /api/account/devices/:id` | Removes an owned device unless administratively disabled (`403 device_disabled`); concurrent ownership/approval changes can return `409 snapshot_changed` |
 | `GET /api/account/tokens` | The account's personal tokens |
 | `POST /api/account/tokens` | `{"name"}`: a personal token, returned once |
 | `DELETE /api/account/tokens/:id` | Revoke |
+
+**Confirmed claims and transfers.** First read `GET /api/me` with the device
+secret and the signed-in account cookie. Keep `device.account.userId`,
+`device.id` and `device.claimVersion` from that snapshot. After the user confirms
+the account and any transfer, send:
+
+```json
+{
+  "expectedAccountId": "<device.account.userId>",
+  "expectedDeviceId": "<device.id>",
+  "expectedClaimVersion": 7,
+  "transfer": true
+}
+```
+
+Use the actual numeric `claimVersion` from the snapshot; `7` is only an example.
+The server checks the authenticated account and conditionally updates the device
+only while its ownership, approval and device-secret version still match.
+Successful changes return `claimed: true, changes: 1`. An already-owned device
+can return `claimed: false, changes: 0` without another write.
+
+`409 account_changed`, `snapshot_changed` or `confirmation_required` means the
+client must reload the snapshot and obtain a fresh confirmation; never silently
+retry a transfer to a different account. Every ownership-changing request needs
+the three expected fields, including an ownerless claim. Legacy requests can
+only retain the no-write, already-owned behavior; old clients must refresh or
+update before making ownership changes. Explicitly incorrect expected account
+or device IDs are rejected even on that no-write path. `claimVersion` increases
+on owner, approval or secret changes, but not on ordinary metadata or activity
+updates.
 
 **Admin** (scope `admin`: an admin's dashboard session, the master key or an admin token):
 
@@ -527,7 +620,7 @@ Codes look like `XXXX-XXXX`; case, spaces and dashes don't matter.
 | --- | --- |
 | `GET /api/admin/users` | Accounts (with device counts) and open invites |
 | `PATCH /api/admin/users/:id` | `{"role"?: "admin" \| "user", "banned"?: boolean}`. Disabling ends every session. The last active admin can't be demoted or disabled (`409`) |
-| `DELETE /api/admin/users/:id` | Deletes the account and its personal tokens; its devices lose their owner and wait for approval |
+| `DELETE /api/admin/users/:id` | Deletes the account and its personal tokens; its devices lose their owner and become pending, except an administrative disable remains disabled |
 | `POST /api/admin/invites` | `{"email", "role"?}`: a 48-hour invite `url` and `code`, returned once (`"emailed": true` when it was also emailed) |
 | `DELETE /api/admin/invites/:id` | Revoke an open invite |
 | `POST /api/admin/users/:id/reset` | A 24-hour reset `url` and `code` to hand over (also emailed when set up) |
@@ -537,10 +630,12 @@ accepts `{"ownerId": "…" | null}`. `GET /api/admin/tokens` labels personal
 tokens with their `owner`.
 
 **Subscribing and the inbox.** `POST /api/subscribe` from a signed-in browser
-links a new or ownerless device to that account and approves it. It never
+links a new or ownerless device to that account, approving pending devices but
+preserving an administrative disable. It never
 moves a device that another account owns; the response then has
 `"ownedByOther": true`. `GET /api/me` adds
-`"account": {"signedIn", "owner": "you" | "other" | "none", "email"?}`.
+`"account": {"signedIn", "owner": "you" | "other" | "none", "userId"?, "email"?, "name"?}`;
+`userId` is the signed-in account's stable ID, not the other owner's identity.
 `/api/me/messages*` needs the device's owner signed in: otherwise `401` with
 `"reason": "sign_in_required"`, or `403` with `"reason": "claim_required"`.
 

@@ -1,3 +1,5 @@
+import { answerQuestion, completeScheduled, failStaleScheduled } from "../workers/store";
+import { runQuestionClosures } from "../workers/question-outbox";
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../workers/app";
@@ -920,6 +922,37 @@ async function createReceiver() {
 }
 
 describe("scheduled claims", () => {
+  it.each(["sent", "failed"] as const)("completes sending -> %s once", async (status) => {
+    await insertScheduledRow("job-complete", { status: "sending", sentAt: Date.now() });
+    expect(await completeScheduled(env.DB, "job-complete", status, "result")).toBe(true);
+    const before = await scheduledRow("job-complete");
+    expect(before).toEqual({ status, error: "result" });
+    expect(await completeScheduled(env.DB, "job-complete", "failed", "late")).toBe(false);
+    expect(await scheduledRow("job-complete")).toEqual(before);
+  });
+
+  it.each(["pending", "canceled", "sent", "failed"])("cannot complete a %s row", async (status) => {
+    await insertScheduledRow("job-terminal", { status });
+    const before = await env.DB.prepare("SELECT * FROM scheduled WHERE id = 'job-terminal'").first();
+    await completeScheduled(env.DB, "job-terminal", "sent");
+    expect(await env.DB.prepare("SELECT * FROM scheduled WHERE id = 'job-terminal'").first()).toEqual(before);
+  });
+
+  it.each([201, 400])("does not revive a stale-cleaned row or count a late %i delivery as completed", async (status) => {
+    await subscribe(`${PUSH_HOST}/one`);
+    await insertScheduledRow("job-late");
+    const result = await runDueScheduled(env as unknown as Env, Date.now(), {
+      fetchImpl: (async () => {
+        // Cleanup wins while this run is waiting for the push service.
+        expect(await failStaleScheduled(env.DB, Date.now() + 1)).toBe(1);
+        return new Response(null, { status });
+      }) as typeof fetch,
+    });
+    expect(await scheduledRow("job-late")).toEqual({ status: "failed", error: "interrupted while sending" });
+    expect(result).toEqual({ sent: 0, failed: 0 });
+  });
+
+
   it("delivers a due row only once across overlapping cron runs", async () => {
     await subscribe(`${PUSH_HOST}/one`);
     await insertScheduledRow("job-race");
@@ -1012,6 +1045,24 @@ describe("payload size", () => {
       fetchImpl: receiver.fetchImpl,
     });
     expect(receiver.payloads[0].messageId).toBeUndefined();
+  });
+
+  it("encrypts a passive question-closed payload with bounded typed preview and stable identity", async () => {
+    const receiver = await createReceiver();
+    await subscribe(`${PUSH_HOST}/closure-decrypt`, { keys: receiver.keys });
+    const result = await deliverMessage(env as unknown as Env, messageInput({ title: "Question", choices: ["yes"], allowText: true }), {}, {
+      fetchImpl: receiver.fetchImpl,
+    });
+    const answer = "A".repeat(1000);
+    await answerQuestion(env.DB, result.messageId!, answer, "Phone");
+    await runQuestionClosures(env as unknown as Env, { fetchImpl: receiver.fetchImpl }, result.messageId!);
+    expect(receiver.payloads).toHaveLength(2);
+    expect(receiver.payloads[1]).toMatchObject({ type: "question-closed", title: "Question", messageId: result.messageId, answeredBy: "Phone" });
+    expect(String(receiver.payloads[1].answer).length).toBeLessThanOrEqual(121);
+    expect(String(receiver.payloads[1].answer)).toMatch(/^A+…$/);
+    expect(receiver.payloads[1].choices).toBeUndefined();
+    expect(await env.DB.prepare("SELECT answer FROM messages WHERE id = ?").bind(result.messageId).first("answer")).toBe(answer);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_logs WHERE message_id = ?").bind(result.messageId).first("n")).toBe(1);
   });
 
   it("reserves room for messageId when checking a scheduled payload", async () => {

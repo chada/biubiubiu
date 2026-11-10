@@ -63,6 +63,9 @@ export interface DeviceRow {
   platform: string;
   /** 0 = active, DEVICE_PENDING = waiting for approval, DEVICE_DISABLED = disabled by an admin. */
   disabled: number;
+  claim_version: number;
+  notification_version: string;
+  notification_identity: string;
   created_at: number;
   updated_at: number;
   last_seen_at: number | null;

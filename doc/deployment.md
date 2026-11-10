@@ -373,6 +373,41 @@ version that has release notes.
 
 ### Upgrade notes
 
+- Migration `0018_question_closure_outbox.sql` adds durable question-closure tasks,
+  non-secret device transport and identity incarnations, their actual send-time
+  snapshots on delivery logs, and the excluded answering-device reference on messages.
+  Identity changes on insertion or owner/approval/secret changes; a subscription-only
+  rotation changes the transport incarnation but keeps the identity. Eligibility
+  requires both a visible original `sent` inbox anchor under that identity and a
+  successful current-transport `sent`/`realert` receipt. A late re-alert alone
+  cannot recreate a hidden/deleted inbox or borrow another identity's anchor.
+  It adds custom triggers and a receipt lookup index; preserve these **and the
+  existing 0017 claim-version trigger** when generating future migrations.
+  Existing device/message/log data is retained; old log incarnations remain NULL.
+  No historical closed question is enqueued. Old open questions still accept
+  answers, but unversioned historical recipients do not receive closure pushes:
+  their former ownership/subscription cannot safely be reconstructed.
+  Back up first, pause traffic for the upgrade, apply migrations through 0018,
+  deploy the matching Worker, then resume traffic and verify the cron/stats.
+  `npm run deploy` applies migrations before deploying, but does not itself pause
+  traffic. Avoid a mixed old/new Worker window: old code can still directly send
+  closure pushes and does not record the new exclusion/receipt snapshots.
+  Do not backfill tasks from all historical `closed_at` rows or reset terminal
+  tasks to pending. Roll back code only with a reviewed compatibility plan; do
+  not drop the new columns/table/triggers and lose pending work. No new service,
+  Queue binding, account or dependency is required.
+- Migration `0017` adds `devices.claim_version` and its security-state update
+  trigger. Apply it before deploying the Worker that reads the new column;
+  `npm run deploy` already applies migrations before deployment. Preserve the
+  custom trigger if regenerating schema migrations. Existing device approval
+  codes and ownership are retained, with versions starting at zero.
+  This update intentionally changes the claim/transfer protocol: clients must
+  send the confirmed account ID, device ID and claim version, or an
+  ownership-changing request is rejected with `409`. Refresh/update clients
+  together with the server; the compatibility and recovery rules are in the
+  [account API reference](api.md#user-accounts). Old responses remain readable,
+  but an old Worker does not enforce the new preconditions. Treat this as a
+  breaking API change in release notes, not a transparent patch-only upgrade.
 - Migration `0002` adds the device secret column; `0004` adds the
   `api_tokens` table and drops the old `rate_limits` table; `0005` adds the
   `settings` table used for generated VAPID keys. Deployments that already set
@@ -405,5 +440,64 @@ version that has release notes.
 
 | Schedule | Job |
 | --- | --- |
-| `* * * * *` | Deliver scheduled pushes that are due |
+| `* * * * *` | Deliver due scheduled pushes and re-alerts; logically expire questions and process/retry durable closure updates |
 | `17 * * * *` | Hourly cleanup (expired messages; in accounts mode also expired sessions and old invites and resets) |
+
+### Question closure recovery
+
+Closure tasks use D1, not an external queue. The same claim/lease guard serves the
+post-answer `waitUntil` path and every-minute cron. A process interrupted before
+acknowledgement leaves a 120-second lease; cron can reclaim it with a new random
+token. Late success, failure or 404/410 cleanup from an old token cannot overwrite
+a newer attempt. Subscription removal additionally compares the exact non-secret
+incarnation used for that send, including in ordinary push delivery: a late 410
+must not delete a replacement subscription.
+
+Operational budgets (constants in `workers/question-outbox.ts`):
+
+- At most 50 selected tasks per invocation and six concurrent sends. A network
+  request has a 20-second abort signal; the runtime can still interrupt work.
+- At most eight persisted claims and 24 hours from logical closure. Claims count
+  even if a process dies before sending; one claim makes **at most one** HTTP
+  request. Ordinary pushes retain their existing maximum of two inline attempts;
+  closure tasks bypass that retry loop. No unbounded double-layer retry.
+- Backoff is 30 seconds times `2^(attempt-1)`, capped at one hour. A valid
+  `Retry-After` (seconds or HTTP date) may extend that delay, never shorten it.
+  A delay reaching the remaining 24-hour budget ends as `retry_after_expiry`,
+  rather than retrying earlier than the provider requested. Cron granularity can
+  make the effective delay longer.
+- Terminal rows stay seven days, then cron removes at most 200 per invocation.
+  This policy is independent of `RETENTION_DAYS`, including `0`. The due and
+  finished indexes bound selected work; a receipt index avoids scanning the
+  delivery-log history for every recipient. Sustained ingress beyond processing
+  or cleanup capacity still creates backlog; bounded batches are not a claim of
+  infinite throughput. Inspect retained counts and age, reduce ingress and let
+  cron drain it instead of disabling limits or dumping payloads into logs.
+
+Use the existing protected `/api/admin/stats` endpoint. Growing `due` and
+`oldestDueAgeSeconds` indicate backlog or a missing cron; `leased` plus repeated
+structured-log `stale`/`errors` suggests interrupted work or storage trouble.
+`transport`, `provider_5xx`, and `rate_limited` retry automatically. Check Worker
+and push-provider health; for `configuration` check VAPID configuration privately,
+without logging keys. `provider_4xx` is terminal; `subscription_gone` is a dead
+snapshot. `ineligible` is an intentional privacy/lifecycle skip, not delivery.
+`no_recipients` includes excluded-only, hidden, changed and unversioned historical
+recipients. `attempts_exhausted`, `age_exhausted`, and `retry_after_expiry` require
+operator investigation, not blind replay of an old answer to a new identity.
+
+One `question_closures` JSON summary is emitted per invocation **with work**, with
+claimed/delivered/retry/permanent_failed/canceled/stale/errors counts. A top-level
+storage failure emits the fixed `question_closure_processor` classification.
+Idle polls emit nothing. Logs do not include task IDs, subscription endpoints,
+raw errors/SQL bindings, credentials, names, email, titles or answers. The task
+table stores references and non-secret versions only, not payload/credential
+copies; aggregate stats remain read-authorized. There is no new monitoring UI.
+
+After repairs, leave pending/retry/expired leases for cron. Terminal tasks are not
+automatically reopened. If an outcome still matters after the budget expires,
+confirm current authorization and send a **new** question through the normal API.
+Successful acceptance followed by a lost database ack can safely replay the same
+passive tag without a new inbox/unread entry, but Web Push cannot guarantee
+exactly-once display or recall a push already in flight. New re-alert requests
+recheck logical closure/read/hide termination; an older in-flight prompt may still
+arrive late. D1 answer checks continue to reject it as answerable.

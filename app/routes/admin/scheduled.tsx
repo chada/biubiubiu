@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { BiuLoader } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
+import { usePagedRequests, useSubmitOnce } from "@/lib/admin-requests";
 import { formatDateTime } from "@/lib/format";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
 import type { ApiScheduled } from "@/lib/types";
@@ -39,10 +40,7 @@ export default function Scheduled() {
   const status = raw === ALL || (raw && STATUS[raw]) ? raw : DEFAULT_STATUS;
   const [rows, setRows] = useState<ApiScheduled[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
-  const latest = useRef(0);
   const { t } = useI18n();
 
   const fetchPage = useCallback(
@@ -55,38 +53,18 @@ export default function Scheduled() {
     [status]
   );
 
-  const load = useCallback(async () => {
-    const request = ++latest.current;
-    setLoading(true);
-    setError("");
-    try {
-      const data = await fetchPage(null);
-      if (request !== latest.current) return;
-      setRows(data.scheduled);
-      setNextCursor(data.nextCursor);
-    } catch (err) {
-      if (request === latest.current) setError(t.error(err, "common.loadFailed"));
-    }
-    if (request === latest.current) setLoading(false);
-  }, [fetchPage, t]);
-
-  const loadMore = async () => {
-    if (!nextCursor) return;
-    const request = latest.current;
-    setLoadingMore(true);
-    try {
-      const data = await fetchPage(nextCursor);
-      // A filter change meanwhile started a new list; this page belongs to the old one.
-      if (request !== latest.current) return;
-      setRows((prev) => [...prev, ...data.scheduled]);
-      setNextCursor(data.nextCursor);
-    } catch (err) {
-      if (request === latest.current) setError(t.error(err, "common.loadFailed"));
-    } finally {
-      // Also on the early return above, or the new list's button would stay disabled.
-      setLoadingMore(false);
-    }
-  };
+  const replacePage = useCallback((data: ScheduledList) => {
+    setRows(data.scheduled);
+    setNextCursor(data.nextCursor);
+  }, []);
+  const appendPage = useCallback((data: ScheduledList) => {
+    setRows(prev => [...prev, ...data.scheduled]);
+    setNextCursor(data.nextCursor);
+  }, []);
+  const loadError = useCallback((error: unknown) => setError(t.error(error, "common.loadFailed")), [t]);
+  const clearError = useCallback(() => setError(""), []);
+  const { load, loadMore, loading, loadingMore, invalidate, revalidate } = usePagedRequests(fetchPage, replacePage, appendPage, loadError, clearError);
+  const submitOnce = useSubmitOnce(fetchPage, revalidate);
 
   const setStatus = (value: string | null) => {
     if (!value) return;
@@ -107,18 +85,13 @@ export default function Scheduled() {
     load();
   }, [load]);
 
-  const cancel = useCallback(
-    async (row: ApiScheduled) => {
-      if (!confirm(t("admin.scheduled.confirmCancel"))) return;
-      try {
-        await apiJson(`/api/scheduled/${encodeURIComponent(row.id)}`, { method: "DELETE" });
-        load();
-      } catch (err) {
-        setError(t.error(err, "common.actionFailed"));
-      }
-    },
-    [load, t]
-  );
+  const cancel = useCallback((row: ApiScheduled) => submitOnce(row.id, async () => {
+    if (!confirm(t("admin.scheduled.confirmCancel"))) return false;
+    invalidate();
+    await apiJson(`/api/scheduled/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+    return true;
+  }, undefined, err => setError(t.error(err, "common.actionFailed"))),
+  [submitOnce, invalidate, t]);
 
   const describeTarget = (row: ApiScheduled): string => {
     const target = row.payload?.target ?? {};
@@ -199,7 +172,7 @@ export default function Scheduled() {
           })}
           {nextCursor && (
             <div className="flex justify-center pt-2">
-              <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore || loading}>
+              <Button variant="outline" size="sm" onClick={() => loadMore(nextCursor)} disabled={loadingMore || loading}>
                 {loadingMore ? t("common.loading") : t("messages.loadMore")}
               </Button>
             </div>

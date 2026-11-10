@@ -442,6 +442,45 @@ describe("question deadlines", () => {
 });
 
 describe("closing a question on other devices", () => {
+  it("keeps a committed answer HTTP-successful and wakes its DO when closure acknowledgement fails", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    await subscribe("https://push.example.com/laptop", "Laptop");
+    const id = await ask();
+    await env.DB.prepare(`CREATE TRIGGER closure_ack_fault BEFORE UPDATE OF state ON question_closures
+      WHEN NEW.state = 'delivered' BEGIN SELECT RAISE(ABORT, 'ack unavailable'); END;`).run();
+    try {
+      const waiting = jsonCall<{ question: Question }>(`/api/questions/${id}?wait=60`, { headers: admin });
+      expect((await answer(id, phone, "Hold")).status).toBe(200);
+      expect((await waiting).body.question.answer).toBe("Hold");
+      expect(await env.DB.prepare("SELECT state FROM question_closures WHERE message_id = ?").bind(id).first("state")).toBe("leased");
+    } finally { await env.DB.exec("DROP TRIGGER closure_ack_fault"); }
+    await env.DB.prepare("UPDATE question_closures SET due_at = 0, lease_until = 0 WHERE message_id = ?").bind(id).run();
+    pushed = [];
+    await closeExpiredQuestions(env as unknown as Env);
+    expect(pushed).toEqual(["https://push.example.com/laptop"]);
+    expect(await env.DB.prepare("SELECT state FROM question_closures WHERE message_id = ?").bind(id).first("state")).toBe("delivered");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_logs WHERE message_id = ?").bind(id).first("n")).toBe(2);
+  });
+
+  it("returns a safe retryable error when atomic closure fails, without forwarding SQL details", async () => {
+    const phone = await subscribe("https://push.example.com/phone", "Phone");
+    await subscribe("https://push.example.com/laptop", "Laptop");
+    const id = await ask();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await env.DB.prepare(`CREATE TRIGGER closure_commit_fault BEFORE INSERT ON question_closures
+      BEGIN SELECT RAISE(ABORT, 'PRIVATE SQL detail'); END;`).run();
+    try {
+      pushed = [];
+      const result = await answer(id, phone, "Hold");
+      expect(result.status).toBe(503); expect(JSON.stringify(result)).not.toContain("PRIVATE");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("PRIVATE");
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ event: "question_closure_processor", result: "storage_or_processing_failure" }));
+      expect(pushed).toEqual([]);
+      expect(await env.DB.prepare("SELECT answer FROM messages WHERE id = ?").bind(id).first("answer")).toBeNull();
+    } finally { await env.DB.exec("DROP TRIGGER closure_commit_fault"); warn.mockRestore(); }
+    expect((await answer(id, phone, "Hold")).status).toBe(200);
+  });
+
   it("pushes an update to every other recipient once answered", async () => {
     const phone = await subscribe("https://push.example.com/phone", "Phone");
     const laptop = await subscribe("https://push.example.com/laptop", "Laptop");

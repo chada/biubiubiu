@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useReducer, useState, useSyncExternalStore } from "react";
 import { Outlet } from "react-router";
 import { SplashScreen } from "@/components/brand";
+import { Button } from "@/components/ui/button";
 import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
-import type { ClientContext, ClientStatus } from "@/lib/client";
-import { useI18n } from "@/lib/i18n";
+import type { ClientContext } from "@/lib/client";
+import { accessReducer, accessStatus, initialAccess } from "@/lib/client-access";
+import { ClientRequests } from "@/lib/client-requests";
+import { I18nError, useI18n } from "@/lib/i18n";
 import {
   ensureRegistration,
   getExistingSubscription,
@@ -14,60 +17,123 @@ import {
   syncAppBadge,
 } from "@/lib/push";
 import type { ApiMe, ApiMessageList } from "@/lib/types";
+import { storageKey } from "@/lib/storage";
 
 export default function ClientLayout() {
-  const [status, setStatus] = useState<ClientStatus>("loading");
-  const [device, setDevice] = useState<ApiMe | null>(null);
-  const [error, setError] = useState("");
+  const [access, dispatch] = useReducer(accessReducer, initialAccess);
+  const { device, error } = access;
+  const status = accessStatus(access);
   const [unread, setUnread] = useState(0);
+  const [requests] = useState(() => new ClientRequests(setUnread));
+  const revision = useSyncExternalStore(requests.subscribe, requests.getSnapshot, requests.getSnapshot);
+  const initialized = useRef(false);
   const { t } = useI18n();
 
-  const refreshDevice = useCallback(async () => {
-    if (!getDeviceSecret()) {
-      setDevice(null);
-      setStatus("unsubscribed");
-      return;
-    }
+  const refreshDevice = useCallback(async (inboxDenied = false): Promise<void> => {
+    const request = requests.beginAccess();
+    dispatch({ type: "checking" });
+    let checkingDevice = false;
+    let secret = "";
     try {
-      const data = await apiMe<{ device: ApiMe }>("");
-      // Accounts mode: the inbox opens only for this device's signed-in owner.
-      if (data.device.account && data.device.account.owner !== "you") {
-        setDevice(data.device);
-        setStatus("locked");
-        setError("");
+      if (!initialized.current) {
+        if (!isPushSupported() || !(await getExistingSubscription())) {
+          if (request.current()) {
+            request.confirm(null);
+            dispatch({ type: "missing" });
+            setUnread(0);
+          }
+          return;
+        }
+        if (!request.current()) return;
+        const registration = await ensureRegistration(getUserId());
+        if (!request.current()) return;
+        if (registration === null) {
+          // ensureRegistration returns null only when the browser subscription vanished.
+          request.confirm(null);
+          dispatch({ type: "missing" });
+          setUnread(0);
+          return;
+        }
+        if (!getDeviceSecret()) throw new I18nError("push.registerFailed");
+        initialized.current = true;
+      }
+      secret = getDeviceSecret();
+      if (!secret) {
+        request.confirm(null);
+        dispatch({ type: "missing" });
+        setUnread(0);
         return;
       }
-      // Load the unread count before reporting "ready", so a page that marks a
-      // message read right after cannot be overwritten by this older count.
-      if (!data.device.pending) {
-        const list = await apiMe<ApiMessageList>("/messages?limit=1");
-        setUnread(list.unread);
+      checkingDevice = true;
+      const data = await apiMe<{ device: ApiMe }>("");
+      if (!request.current()) return;
+      if (secret !== getDeviceSecret()) {
+        void refreshDevice();
+        return;
       }
-      setDevice(data.device);
-      setStatus(data.device.pending ? "pending" : "ready");
-      setError("");
+      request.confirm(data.device);
+      const next = accessReducer(initialAccess, { type: "confirmed", device: data.device, denied: inboxDenied });
+      if (accessStatus(next) !== "ready") setUnread(0);
+      dispatch({ type: "confirmed", device: data.device, denied: inboxDenied });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        // Unknown secret: the device was deleted. Enabling notifications again re-registers it.
-        setDevice(null);
-        setStatus("unsubscribed");
-      } else {
-        setError(t.error(err, "common.loadFailed"));
-        setStatus((prev) => (prev === "loading" ? "error" : prev));
+      if (!request.current()) return;
+      if (checkingDevice && secret !== getDeviceSecret()) {
+        void refreshDevice();
+        return;
       }
+      if (checkingDevice && err instanceof ApiError && err.status === 401 && !err.reason) {
+        request.confirm(null);
+        // Only /api/me is device-only; an inbox 401 can instead mean an expired account session.
+        dispatch({ type: "missing" });
+        setUnread(0);
+      } else {
+        dispatch({ type: "failed", error: t.error(err, "common.loadFailed") });
+      }
+    } finally {
+      request.finish();
     }
-  }, [t]);
+  }, [requests, t]);
+
+  const handleAccessError = useCallback((err: unknown) => {
+    if (!(err instanceof ApiError)) return false;
+    if (err.status === 401 && err.reason === "sign_in_required") {
+      requests.invalidateAccess();
+      setUnread(0);
+      dispatch({ type: "denied", signedOut: true });
+      return true;
+    }
+    if (err.status === 403 && err.reason === "claim_required") {
+      requests.invalidateAccess();
+      setUnread(0);
+      dispatch({ type: "denied" });
+      // A gate error proves access was lost, not which account now owns the session.
+      // Keep inbox access locked until rechecked; never synthesize a transfer identity.
+      void refreshDevice(true);
+      return true;
+    }
+    if (err.status === 401) {
+      void refreshDevice();
+      return true;
+    }
+    return false;
+  }, [requests, refreshDevice]);
+
+  // The unread query shares its invalidation barrier with every inbox/detail mutation.
+  useEffect(() => {
+    if (status !== "ready" || requests.blocked) return;
+    const request = requests.read(true);
+    let active = true;
+    void apiMe<ApiMessageList>("/messages?limit=1").then((list) => {
+      if (active) request.unread(list.unread);
+    }).catch((err: unknown) => {
+      if (active && request.current() && !handleAccessError(err)) dispatch({ type: "failed", error: t.error(err, "common.loadFailed") });
+    });
+    return () => { active = false; };
+  }, [status, revision, requests, handleAccessError, t]);
 
   useEffect(() => {
-    (async () => {
-      if (!isPushSupported() || !(await getExistingSubscription())) {
-        setStatus("unsubscribed");
-        return;
-      }
-      // Issues a device secret to devices registered before secrets existed.
-      await ensureRegistration(getUserId());
-      await refreshDevice();
-    })();
+    void refreshDevice();
+    return () => requests.invalidateAccess();
     // Runs once per app load; a language switch must not re-register.
   }, []);
 
@@ -82,17 +148,33 @@ export default function ClientLayout() {
   }, [status, refreshDevice]);
 
   useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === storageKey("device-secret")) void refreshDevice();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [refreshDevice]);
+
+  useEffect(() => {
     if (status === "ready") syncAppBadge(unread);
   }, [status, unread]);
 
   const subscribe = useCallback(async () => {
+    requests.invalidateAccess();
     await subscribeToPush(getUserId(), getStoredGroup());
+    initialized.current = true;
     await refreshDevice();
+  }, [requests, refreshDevice]);
+
+  const updateDevice = useCallback((_next: ApiMe) => {
+    // A metadata PATCH response may be older than the current account snapshot.
+    // Re-read it without treating a name/group update as an identity change.
+    void refreshDevice();
   }, [refreshDevice]);
 
   const context = useMemo<ClientContext>(
-    () => ({ status, device, error, unread, setUnread, setDevice, refreshDevice, subscribe }),
-    [status, device, error, unread, refreshDevice, subscribe]
+    () => ({ status, device, error, unread, requests, revision, handleAccessError, setDevice: updateDevice, refreshDevice, subscribe }),
+    [status, device, error, unread, requests, revision, handleAccessError, updateDevice, refreshDevice, subscribe]
   );
 
   return (
@@ -105,6 +187,12 @@ export default function ClientLayout() {
           paddingBottom: "max(1rem, env(safe-area-inset-bottom))",
         }}
       >
+        {error && (status === "ready" || status === "pending" || status === "disabled") && (
+          <div role="alert" className="mb-4 space-y-2 text-sm text-destructive">
+            <p>{error}</p>
+            <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>
+          </div>
+        )}
         <Outlet context={context} />
       </main>
     </>

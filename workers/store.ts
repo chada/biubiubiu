@@ -2,14 +2,19 @@ import { afterCursor, pageSize, toPage, type Cursor, type Page } from './paginat
 import { parseJsonArray } from './util';
 import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
 
-const DEVICE_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
+const DEVICE_INSERT_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
   user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id, install_hash`;
+const DEVICE_COLUMNS = `${DEVICE_INSERT_COLUMNS}, claim_version, notification_version, notification_identity`;
 
 // ---------------------------------------------------------------- devices
 
 /** `devices.disabled` values. Anything non-zero receives nothing; the two differ only in why. */
 export const DEVICE_PENDING = 1;
 export const DEVICE_DISABLED = 2;
+
+export function deviceApproval(disabled: number): 'active' | 'pending' | 'disabled' {
+  return disabled === 0 ? 'active' : disabled === DEVICE_PENDING ? 'pending' : 'disabled';
+}
 
 export function getDeviceById(db: D1Database, id: string): Promise<DeviceRow | null> {
   return db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE id = ?`).bind(id).first<DeviceRow>();
@@ -61,7 +66,7 @@ export async function deviceStats(db: D1Database): Promise<{ total: number; disa
 export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO devices (${DEVICE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO devices (${DEVICE_INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          device_key = excluded.device_key,
          name = excluded.name,
@@ -71,7 +76,6 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
          muted_groups = excluded.muted_groups,
          user_id = excluded.user_id,
          platform = excluded.platform,
-         disabled = excluded.disabled,
          updated_at = excluded.updated_at,
          last_seen_at = excluded.last_seen_at,
          secret_hash = excluded.secret_hash,
@@ -107,10 +111,19 @@ export async function setDeviceOwner(
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`
+      `UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? AND disabled = 1 THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`
     )
     .bind(ownerId, approve ? 1 : 0, Date.now(), id)
     .run();
+}
+
+/** Compare-and-set: no stale confirmation can replace a concurrent admin/claim decision. */
+export async function claimDeviceOwner(db: D1Database, device: DeviceRow, ownerId: string): Promise<number> {
+  const result = await db.prepare(`UPDATE devices SET owner_id = ?,
+    disabled = CASE WHEN owner_id IS NULL AND disabled = 1 THEN 0 ELSE disabled END,
+    updated_at = ? WHERE id = ? AND claim_version = ? AND owner_id IS ? AND disabled = ? AND secret_hash IS ? RETURNING id`)
+    .bind(ownerId, Date.now(), device.id, device.claim_version, device.owner_id, device.disabled, device.secret_hash).all();
+  return result.results.length;
 }
 
 export async function listDevicesByOwner(db: D1Database, ownerId: string): Promise<DeviceRow[]> {
@@ -187,8 +200,10 @@ export async function deleteDevice(db: D1Database, id: string): Promise<void> {
   await deleteDeviceStatement(db, id).run();
 }
 
-export function deleteDeviceStatement(db: D1Database, id: string): D1PreparedStatement {
-  return db.prepare('DELETE FROM devices WHERE id = ?').bind(id);
+export function deleteDeviceStatement(db: D1Database, id: string, notificationVersion?: string): D1PreparedStatement {
+  return notificationVersion === undefined
+    ? db.prepare('DELETE FROM devices WHERE id = ?').bind(id)
+    : db.prepare('DELETE FROM devices WHERE id = ? AND notification_version = ?').bind(id, notificationVersion);
 }
 
 export type BulkDeviceChange =
@@ -759,12 +774,12 @@ export async function hideDeviceMessage(db: D1Database, deviceId: string, id: st
 
 export function pushLogStatement(
   db: D1Database,
-  log: Omit<PushLogRow, 'id' | 'read_at' | 'hidden'>
+  log: Omit<PushLogRow, 'id' | 'read_at' | 'hidden'> & { device_version?: string; device_identity?: string }
 ): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO push_logs (message_id, device_id, device_name, title, status, http_status, error, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO push_logs (message_id, device_id, device_name, title, status, http_status, error, created_at, device_version, device_identity)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       log.message_id,
@@ -774,7 +789,9 @@ export function pushLogStatement(
       log.status,
       log.http_status,
       log.error,
-      log.created_at
+      log.created_at,
+      log.device_version ?? null,
+      log.device_identity ?? null
     );
 }
 
@@ -944,11 +961,13 @@ export async function completeScheduled(
   id: string,
   status: 'sent' | 'failed',
   error?: string
-): Promise<void> {
-  await db
-    .prepare('UPDATE scheduled SET status = ?, sent_at = ?, error = ? WHERE id = ?')
+): Promise<boolean> {
+  // Cleanup may have failed this claim while delivery awaited the push service.
+  const result = await db
+    .prepare("UPDATE scheduled SET status = ?, sent_at = ?, error = ? WHERE id = ? AND status = 'sending'")
     .bind(status, Date.now(), error ?? null, id)
     .run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 // ---------------------------------------------------------------- re-alerts
@@ -1174,17 +1193,21 @@ export async function answerQuestion(
   id: string,
   answer: string,
   by: string,
-  verified = false
+  verified = false,
+  excludeDeviceId?: string
 ): Promise<boolean> {
   const now = Date.now();
   const res = await db
     .prepare(
-      `UPDATE messages SET answer = ?, answered_at = ?, answered_by = ?, closed_at = ?, answer_verified = ?
-       WHERE id = ? AND answer IS NULL AND (deadline_at IS NULL OR deadline_at > ?)`
+      `UPDATE messages SET answer = ?, answered_at = ?, answered_by = ?, closed_at = ?, answer_verified = ?,
+         closed_exclude_device_id = ?
+       WHERE id = ? AND choices IS NOT NULL AND closed_at IS NULL AND answer IS NULL
+         AND (deadline_at IS NULL OR deadline_at > ?) AND (expires_at IS NULL OR expires_at > ?)
+       RETURNING id`
     )
-    .bind(answer, now, by, now, verified ? 1 : 0, id, now)
-    .run();
-  return (res.meta.changes ?? 0) > 0;
+    .bind(answer, now, by, now, verified ? 1 : 0, excludeDeviceId ?? null, id, now, now)
+    .first<{ id: string }>();
+  return res !== null;
 }
 
 /**
@@ -1202,18 +1225,6 @@ export async function claimExpiredQuestions(db: D1Database, now: number, limit =
     .bind(now, now, limit)
     .all<QuestionRow>();
   return (results ?? []).map((row) => toQuestion(row, now));
-}
-
-/** Devices a message was delivered to, except `excludeDeviceId`. */
-export async function recipientsOf(db: D1Database, messageId: string, excludeDeviceId?: string): Promise<DeviceRow[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT d.* FROM devices d JOIN push_logs l ON l.device_id = d.id
-       WHERE l.message_id = ? AND l.status = 'sent' AND d.id != ? AND d.disabled = 0`
-    )
-    .bind(messageId, excludeDeviceId ?? '')
-    .all<DeviceRow>();
-  return results ?? [];
 }
 
 /**

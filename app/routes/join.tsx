@@ -75,9 +75,9 @@ export default function Join() {
     setBusy(true);
     setError("");
     try {
-      await redeemInvite(ref, name, password);
+      const result = await redeemInvite(ref, name, password);
       // Joining from the app itself: link this device to the new account right away.
-      if (getDeviceSecret()) await claimThisDevice(false).catch(() => {});
+      if (getDeviceSecret()) await claimThisDevice(false, undefined, result.user.id).catch(() => {});
       setDone(true);
     } catch (err) {
       setError(t.error(err, "join.failed"));

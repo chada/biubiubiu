@@ -29,6 +29,7 @@ import {
 } from './message';
 import { PasskeyNotEnrolledError } from './passkeys';
 import {
+  deviceApproval,
   deviceGroupNames,
   getMessage,
   insertScheduled,
@@ -409,6 +410,7 @@ function createServer(env: Env, principal: Principal): McpServer {
           device_key: d.device_key,
           ...groupFields(groups.get(d.id) ?? []),
           platform: d.platform,
+          approval: deviceApproval(d.disabled),
           disabled: Boolean(d.disabled),
           created_at: d.created_at,
           last_seen_at: d.last_seen_at,

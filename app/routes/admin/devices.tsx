@@ -1,3 +1,4 @@
+import { deviceApproval } from "@/lib/device-approval";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTable, type RowSelectionState } from "@tanstack/react-table";
@@ -45,7 +46,7 @@ const STATUS_STYLE: Record<DeviceStatus, string> = {
 };
 
 function deviceStatus(device: ApiDevice): DeviceStatus {
-  return device.pending ? "pending" : device.disabled ? "disabled" : "active";
+  return deviceApproval(device);
 }
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

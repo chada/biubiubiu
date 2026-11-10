@@ -1,3 +1,4 @@
+import { deviceApproval } from "@/lib/device-approval";
 import { useCallback, useEffect, useState } from "react";
 import { CopyIcon } from "lucide-react";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -21,7 +22,7 @@ const ROW_SELECT =
   "h-9 w-auto max-w-[60%] justify-end gap-1 border-0 bg-transparent px-0 text-[15px] text-muted-foreground shadow-none hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent focus-visible:ring-0";
 
 export default function Me() {
-  const { device, refreshDevice } = useClient();
+  const { device, refreshDevice, requests } = useClient();
   const [encryption, setEncryption] = useState<boolean | null>(null);
   const { toast } = useToast();
   const { t } = useI18n();
@@ -32,13 +33,15 @@ export default function Me() {
   }, []);
 
   const signOut = useCallback(async () => {
+    requests.invalidateAccess();
     try {
       await signOutClient();
-      await refreshDevice();
     } catch (err) {
       toast(t.error(err, "common.actionFailed"), { tone: "error" });
+    } finally {
+      await refreshDevice();
     }
-  }, [refreshDevice, toast, t]);
+  }, [refreshDevice, requests, toast, t]);
 
   return (
     <SettingsPage title={t("nav.me")} back={{ to: "/", label: t("nav.inbox") }}>
@@ -51,7 +54,8 @@ export default function Me() {
       {device ? (
         <>
           <SettingsGroup header={t("me.device")} footer={t("me.groupsHint")}>
-            <NameRow device={device} />
+            <SettingsRow label={t("devices.status." + deviceApproval(device) as "devices.status.active" | "devices.status.pending" | "devices.status.disabled")} />
+          <NameRow key={requests.scopeKey} device={device} />
             <SettingsRow
               label={t("groups.label")}
               value={device.groups.length ? device.groups.join(", ") : t("groups.none")}
@@ -128,7 +132,7 @@ function AccountRow({ account }: { account: ApiMeAccount }) {
 
 /** The device name, edited in place and saved when the field loses focus. */
 function NameRow({ device }: { device: ApiMe }) {
-  const { setDevice } = useClient();
+  const { setDevice, requests, handleAccessError } = useClient();
   const [name, setName] = useState(device.name);
   const { toast } = useToast();
   const { t } = useI18n();
@@ -137,15 +141,21 @@ function NameRow({ device }: { device: ApiMe }) {
 
   const save = useCallback(async () => {
     if (name === device.name) return;
+    const intent = requests.captureAccess();
+    if (!intent.current()) return;
     try {
       const data = await apiMe<{ device: ApiMe }>("", { method: "PATCH", body: JSON.stringify({ name }) });
-      setDevice(data.device);
-      toast(t("me.saved"), { tone: "success" });
+      await intent.commit(() => {
+        setDevice(data.device);
+        toast(t("me.saved"), { tone: "success" });
+      });
     } catch (err) {
-      setName(device.name);
-      toast(t.error(err, "common.saveFailed"), { tone: "error" });
+      await intent.commit(() => {
+        setName(device.name);
+        if (!handleAccessError(err)) toast(t.error(err, "common.saveFailed"), { tone: "error" });
+      });
     }
-  }, [name, device.name, setDevice, toast, t]);
+  }, [name, device.name, setDevice, requests, handleAccessError, toast, t]);
 
   return (
     <SettingsRow label={t("devices.name")}>

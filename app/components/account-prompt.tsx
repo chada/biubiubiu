@@ -1,22 +1,24 @@
+import { deviceApproval } from "@/lib/device-approval";
 import { useCallback, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { BrandGlyph } from "@/components/brand";
+import { BiuLoader, BrandGlyph } from "@/components/brand";
 import { ClientCorner } from "@/components/client-corner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ApiError, claimThisDevice, signInClient, signOutClient } from "@/lib/api";
+import { ApiError, apiMe, claimThisDevice, signInClient, signOutClient } from "@/lib/api";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { ApiMe } from "@/lib/types";
 
 /**
  * Accounts mode, when the inbox is locked: sign in, or link this device to the signed-in
  * account. Notifications keep arriving either way; only the inbox waits.
  */
 export function AccountPrompt() {
-  const { device } = useClient();
+  const { device, error, refreshDevice, requests } = useClient();
+  const { t } = useI18n();
   const account = device?.account;
-  if (!account) return null;
 
   return (
     <div className="flex flex-col justify-between gap-6" style={FULL_HEIGHT}>
@@ -24,15 +26,22 @@ export function AccountPrompt() {
         <ClientCorner />
         <BrandGlyph className="mx-auto h-12 w-auto" />
       </div>
-      {account.signedIn ? <ClaimDevice /> : <SignInForm />}
+      {account ? (account.signedIn ? <ClaimDevice /> : <SignInForm />) :
+        requests.checking ? <BiuLoader label={t("common.loading")} /> :
+          !error && <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>}
+      {device && deviceApproval(device) === "disabled" && <p className="text-sm text-muted-foreground">{t("home.disabledHint")}</p>}
+      {error && <div role="alert" className="space-y-2 text-sm text-destructive">
+        <p>{error}</p>
+        <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>
+      </div>}
     </div>
   );
 }
 
 /** After signing in, links this device if it has no owner yet. */
-async function claimIfFree(): Promise<void> {
+async function claimIfFree(userId: string): Promise<void> {
   try {
-    await claimThisDevice(false);
+    await claimThisDevice(false, undefined, userId);
   } catch (err) {
     // Another account owns it: the next screen offers to take it over.
     if (!(err instanceof ApiError && err.reason === "owned_by_other")) throw err;
@@ -40,7 +49,7 @@ async function claimIfFree(): Promise<void> {
 }
 
 function SignInForm() {
-  const { refreshDevice } = useClient();
+  const { refreshDevice, requests } = useClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,16 +61,18 @@ function SignInForm() {
       event.preventDefault();
       setBusy(true);
       setError("");
+      requests.invalidateAccess();
       try {
-        await signInClient(email, password);
-        await claimIfFree();
-        await refreshDevice();
+        const signedIn = await signInClient(email, password);
+        await claimIfFree(signedIn.user.id);
       } catch (err) {
-        setError(t.error(err, "signin.failed"));
+        setError(err instanceof ApiError && err.reason === "account_changed" ? t("claim.changed") : t.error(err, "signin.failed"));
+      } finally {
+        await refreshDevice();
         setBusy(false);
       }
     },
-    [email, password, refreshDevice, t]
+    [email, password, refreshDevice, requests, t]
   );
 
   return (
@@ -108,7 +119,7 @@ function SignInForm() {
 }
 
 function ClaimDevice() {
-  const { device, refreshDevice } = useClient();
+  const { device, error: accessError, refreshDevice, requests } = useClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { t } = useI18n();
@@ -119,21 +130,72 @@ function ClaimDevice() {
     async (action: () => Promise<unknown>) => {
       setBusy(true);
       setError("");
+      requests.invalidateAccess();
       try {
         await action();
-        await refreshDevice();
       } catch (err) {
-        setError(t.error(err, "claim.failed"));
+        setError(err instanceof ApiError && ["account_changed", "snapshot_changed", "confirmation_required"].includes(err.reason ?? "")
+          ? t("claim.changed") : t.error(err, "claim.failed"));
+      } finally {
+        await refreshDevice();
+        setBusy(false);
       }
-      setBusy(false);
     },
-    [refreshDevice, t]
+    [refreshDevice, requests, t]
   );
 
-  const claim = () => {
-    if (ownedByOther && !confirm(t("claim.confirmTransfer", { email: account.email ?? "" }))) return;
-    run(() => claimThisDevice(ownedByOther));
+  const claim = async () => {
+    if (requests.blocked || !account.email || account.owner === "you") return;
+    const request = requests.read();
+    setBusy(true);
+    setError("");
+    try {
+      // The session may have changed again while this prompt was open. Require a
+      // new click on the refreshed identity instead of confirming the cached target.
+      const { device: latest } = await apiMe<{ device: ApiMe }>("");
+      if (!request.current()) return;
+      if (latest.id !== device!.id || deviceApproval(latest) !== deviceApproval(device!) || latest.claimVersion !== device!.claimVersion ||
+          latest.account?.userId !== account.userId ||
+          !latest.account?.signedIn || !latest.account.email || latest.account.email !== account.email || latest.account.owner !== account.owner) {
+        await refreshDevice();
+        return;
+      }
+      if (ownedByOther) {
+        if (!confirm(t("claim.confirmTransfer", { email: latest.account.email }))) return;
+        // A native confirmation can stay open while another tab changes cookies.
+        const { device: afterConfirm } = await apiMe<{ device: ApiMe }>("");
+        if (!request.current()) return;
+        if (afterConfirm.id !== latest.id || deviceApproval(afterConfirm) !== deviceApproval(latest) || afterConfirm.claimVersion !== latest.claimVersion ||
+            afterConfirm.account?.userId !== latest.account?.userId ||
+            !afterConfirm.account?.signedIn || afterConfirm.account.email !== latest.account.email ||
+            afterConfirm.account.owner !== latest.account.owner) {
+          await refreshDevice();
+          return;
+        }
+      }
+      await run(() => claimThisDevice(ownedByOther, latest));
+    } catch (err) {
+      if (request.current()) {
+        requests.invalidateAccess();
+        setError(err instanceof ApiError && ["account_changed", "snapshot_changed", "confirmation_required"].includes(err.reason ?? "")
+          ? t("claim.changed") : t.error(err, "claim.failed"));
+      }
+    } finally {
+      setBusy(false);
+    }
   };
+
+  // A cached account is not a transfer target. Hide both its identity and actions
+  // until /me confirms the current session and ownership; a failed check stays retryable.
+  if (busy || !requests.verified || !account.email || account.owner === "you") {
+    return (
+      <div className="space-y-3">
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {busy || requests.checking ? <BiuLoader label={t("common.loading")} /> :
+          !accessError && <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -148,7 +210,7 @@ function ClaimDevice() {
       {error && (
         <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>
       )}
-      <Button size="lg" className="h-12 w-full text-base" disabled={busy} onClick={claim}>
+      <Button size="lg" className="h-12 w-full text-base" disabled={busy || requests.blocked} onClick={claim}>
         {ownedByOther ? t("claim.transfer") : t("claim.link")}
       </Button>
       <Button variant="ghost" className="h-11 w-full" disabled={busy} onClick={() => run(signOutClient)}>

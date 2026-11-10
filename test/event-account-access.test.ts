@@ -50,10 +50,14 @@ describe('silenced event account access', () => {
     expect(own.messages[0].aggregation.count).toBe(2);
     expect((await call('/api/messages', { headers: { Authorization: `Bearer ${token}` } })).status).toBe(403);
 
+    const confirmed = await (await asDevice('/api/me', bob)).json() as {
+      device: { id: string; claimVersion: number; account: { userId: string } };
+    };
     const transfer = await call('/api/account/devices/claim', {
       method: 'POST', headers: { Authorization: `Device ${device.deviceSecret}`, Origin: ORIGIN,
         Cookie: bob, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transfer: true }),
+      body: JSON.stringify({ transfer: true, expectedAccountId: confirmed.device.account.userId,
+        expectedDeviceId: confirmed.device.id, expectedClaimVersion: confirmed.device.claimVersion }),
     });
     expect(transfer.status).toBe(200);
     expect((await asDevice(list, alice)).status).toBe(403);

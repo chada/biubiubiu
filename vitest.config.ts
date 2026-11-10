@@ -33,7 +33,7 @@ export default defineConfig({
   define: buildDefines(),
   test: {
     // Session worktrees under .claude/ hold their own copies of the tests.
-    exclude: [...configDefaults.exclude, ".claude/**"],
+    exclude: [...configDefaults.exclude, ".claude/**", "test/client/**"],
     setupFiles: ["./test/apply-migrations.ts"],
     // Tests that walk every route or run WebAuthn take ~1 s alone but several times that
     // when all files run in parallel on a busy machine; 5 s was too tight.

@@ -10,7 +10,7 @@ const PENDING_KEY = () => storageKey("device-pending");
 
 export interface Registration {
   deviceKey: string;
-  /** True while the device waits for approval in the admin dashboard. */
+  /** Legacy inactive flag (pending OR disabled). The layout reads /me's explicit approval. */
   pending: boolean;
 }
 
@@ -181,8 +181,10 @@ export async function ensureRegistration(userId: string): Promise<Registration |
   if (!inSync && mirrored?.deviceSecret) setDeviceSecret(mirrored.deviceSecret);
   try {
     return await registerOnServer(existing, userId, getStoredGroup());
-  } catch {
-    return stored ? { deviceKey: stored, pending } : null;
+  } catch (err) {
+    // Offline fallback requires both credentials; otherwise registration must be retried.
+    if (stored && getDeviceSecret()) return { deviceKey: stored, pending };
+    throw err;
   }
 }
 

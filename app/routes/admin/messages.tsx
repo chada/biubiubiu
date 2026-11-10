@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BiuLoader } from "@/components/brand";
 import { EventBadges, RepeatCount } from "@/components/event-metadata";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
+import { usePagedRequests, useSubmitOnce } from "@/lib/admin-requests";
 import { formatRelative } from "@/lib/format";
 import type { ApiMessage, ApiMessageList, EventSeverity } from "@/lib/types";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
@@ -48,13 +49,10 @@ export default function Messages() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [groups, setGroups] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   // The search box updates the URL after a pause, so typing does not fetch on every key.
   const [search, setSearch] = useState(q);
   const [sourceSearch, setSourceSearch] = useState(source);
-  const latest = useRef(0);
 
   const fetchPage = useCallback(
     (cursor: string | null) => {
@@ -73,45 +71,23 @@ export default function Messages() {
     [group, q, range, source, severity, silenced, grouped, occurrencesOf]
   );
 
-  const load = useCallback(async () => {
-    const request = ++latest.current;
-    setLoading(true);
-    setError("");
-    try {
-      const data = await fetchPage(null);
-      if (request !== latest.current) return;
-      setMessages(data.messages);
-      setNextCursor(data.nextCursor);
-      setGroups(data.groups);
-      setUnread(data.unread);
-    } catch (err) {
-      if (request === latest.current) setError(t.error(err, "common.loadFailed"));
-    }
-    if (request === latest.current) setLoading(false);
-  }, [fetchPage, t]);
+  const replacePage = useCallback((data: ApiMessageList) => {
+    setMessages(data.messages);
+    setNextCursor(data.nextCursor);
+    setGroups(data.groups);
+    setUnread(data.unread);
+  }, []);
+  const appendPage = useCallback((data: ApiMessageList) => {
+    setMessages(prev => [...prev, ...data.messages]);
+    setNextCursor(data.nextCursor);
+    setUnread(data.unread);
+  }, []);
+  const loadError = useCallback((error: unknown) => setError(t.error(error, "common.loadFailed")), [t]);
+  const clearError = useCallback(() => setError(""), []);
+  const { load, loadMore, loading, loadingMore, invalidate, revalidate } = usePagedRequests(fetchPage, replacePage, appendPage, loadError, clearError);
+  const submitOnce = useSubmitOnce(fetchPage, revalidate);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const loadMore = async () => {
-    if (!nextCursor) return;
-    const request = latest.current;
-    setLoadingMore(true);
-    try {
-      const data = await fetchPage(nextCursor);
-      // A filter change meanwhile started a new list; this page belongs to the old one.
-      if (request !== latest.current) return;
-      setMessages((prev) => [...prev, ...data.messages]);
-      setNextCursor(data.nextCursor);
-      setUnread(data.unread);
-    } catch (err) {
-      if (request === latest.current) setError(t.error(err, "common.loadFailed"));
-    } finally {
-      // Also on the early return above, or the new list's button would stay disabled.
-      setLoadingMore(false);
-    }
-  };
+  useEffect(() => { void load(); }, [load]);
 
   const setParam = useCallback(
     (name: string, value: string) =>
@@ -156,15 +132,14 @@ export default function Messages() {
     );
   };
 
-  const markAllRead = useCallback(async () => {
-    try {
-      await apiJson("/api/messages/read-all", { method: "POST" });
-      setMessages((prev) => prev.map((m) => ({ ...m, read: 1 })));
-      setUnread(0);
-    } catch (err) {
-      setError(t.error(err, "common.actionFailed"));
-    }
-  }, [t]);
+  const markAllRead = useCallback(() => submitOnce("read-all", async () => {
+    invalidate();
+    await apiJson("/api/messages/read-all", { method: "POST" });
+    return true;
+  }, () => {
+    setMessages(prev => prev.map(m => ({ ...m, read: 1 })));
+    setUnread(0);
+  }, err => setError(t.error(err, "common.actionFailed"))), [submitOnce, invalidate, t]);
 
   return (
     <div className="space-y-4">
@@ -346,7 +321,7 @@ export default function Messages() {
           ))}
           {nextCursor && (
             <div className="flex justify-center pt-2">
-              <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore || loading}>
+              <Button variant="outline" size="sm" onClick={() => loadMore(nextCursor)} disabled={loadingMore || loading}>
                 {loadingMore ? t("common.loading") : t("messages.loadMore")}
               </Button>
             </div>

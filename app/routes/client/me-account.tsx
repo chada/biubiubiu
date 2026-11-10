@@ -11,7 +11,7 @@ export function meta({ matches }: Route.MetaArgs) {
 
 /** Accounts mode: this account's devices, send tokens, password and sign-out. */
 export default function MeAccount() {
-  const { device } = useClient();
+  const { device, requests } = useClient();
   const report = useReport();
   const { t } = useI18n();
   const account = device?.account;
@@ -20,7 +20,7 @@ export default function MeAccount() {
     <SettingsPage title={t("me.account.title")} back={{ to: "/me", label: t("nav.me") }}>
       {account ? (
         <div className="space-y-4">
-          <AccountCard account={account} report={report} />
+          <AccountCard key={requests.scopeKey} account={account} report={report} />
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">{t("me.account.signedOut")}</p>

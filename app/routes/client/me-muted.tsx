@@ -13,30 +13,42 @@ export function meta({ matches }: Route.MetaArgs) {
 
 /** Mute or unmute categories, picked from those the inbox has seen; typing one stays possible. */
 export default function MeMuted() {
-  const { device, setDevice } = useClient();
+  const { device, setDevice, status, requests, revision, handleAccessError } = useClient();
   const [seen, setSeen] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const { toast } = useToast();
   const { t } = useI18n();
 
+  useEffect(() => setInput(""), [requests.scopeKey]);
+
   useEffect(() => {
-    if (!device || device.pending) return;
+    setSeen([]);
+    if (status !== "ready" || !device || device.pending || requests.blocked) return;
+    const request = requests.read();
+    let active = true;
     apiMe<ApiMessageList>("/messages?limit=1")
-      .then((data) => setSeen(data.groups))
-      .catch(() => {});
-  }, [device?.id, device?.pending]);
+      .then((data) => { if (active && request.current()) setSeen(data.groups); })
+      .catch((err: unknown) => { if (active && request.current()) handleAccessError(err); });
+    return () => { active = false; };
+  }, [device?.id, device?.pending, status, requests, revision, handleAccessError]);
 
   const save = useCallback(
     async (mutedGroups: string[]) => {
+      const intent = requests.captureAccess();
+      if (!intent.current()) return;
       try {
         const data = await apiMe<{ device: ApiMe }>("", { method: "PATCH", body: JSON.stringify({ mutedGroups }) });
-        setDevice(data.device);
-        toast(t("me.saved"), { tone: "success" });
+        await intent.commit(() => {
+          setDevice(data.device);
+          toast(t("me.saved"), { tone: "success" });
+        });
       } catch (err) {
-        toast(t.error(err, "common.saveFailed"), { tone: "error" });
+        await intent.commit(() => {
+          if (!handleAccessError(err)) toast(t.error(err, "common.saveFailed"), { tone: "error" });
+        });
       }
     },
-    [setDevice, toast, t]
+    [setDevice, requests, handleAccessError, toast, t]
   );
 
   if (!device) {

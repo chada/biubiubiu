@@ -1,10 +1,11 @@
+import { deviceApproval } from "@/lib/device-approval";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { MIN_PASSWORD_LENGTH, PasswordHint } from "@/components/password-hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { accountJson, changePassword, signOutClient, signOutEverywhere } from "@/lib/api";
+import { ApiError, accountJson, changePassword, signOutClient, signOutEverywhere } from "@/lib/api";
 import { useClient } from "@/lib/client";
 import { formatRelative } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -46,19 +47,21 @@ export function AccountCard({ account, report }: { account: ApiMeAccount; report
 }
 
 function SignOutButtons({ report }: { report: Report }) {
-  const { refreshDevice } = useClient();
+  const { refreshDevice, requests } = useClient();
   const { t } = useI18n();
 
   const run = useCallback(
     async (action: () => Promise<unknown>) => {
+      requests.invalidateAccess();
       try {
         await action();
-        await refreshDevice();
       } catch (err) {
         report(t.error(err, "common.actionFailed"), true);
+      } finally {
+        await refreshDevice();
       }
     },
-    [refreshDevice, report, t]
+    [refreshDevice, requests, report, t]
   );
 
   return (
@@ -102,7 +105,8 @@ function MyDevices({ report }: { report: Report }) {
         await accountJson(`/devices/${encodeURIComponent(device.id)}`, { method: "DELETE" });
         load();
       } catch (err) {
-        report(t.error(err, "common.deleteFailed"), true);
+        report(err instanceof ApiError && err.reason === "device_disabled" ? t("home.disabledHint") :
+          err instanceof ApiError && err.reason === "snapshot_changed" ? t("claim.changed") : t.error(err, "common.deleteFailed"), true);
       }
     },
     [load, report, t]
@@ -125,7 +129,7 @@ function MyDevices({ report }: { report: Report }) {
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-medium">{device.name || t("common.unknownDevice")}</span>
                       {isCurrent && <Badge variant="outline">{t("me.account.thisDevice")}</Badge>}
-                      {device.pending && <Badge variant="secondary">{t("home.pendingTitle")}</Badge>}
+                      {deviceApproval(device) !== "active" && <Badge variant="secondary">{t(deviceApproval(device) === "disabled" ? "devices.status.disabled" : "home.pendingTitle")}</Badge>}
                     </div>
                     <span className="text-xs text-muted-foreground">
                       {device.platform ? `${device.platform} · ` : ""}
@@ -133,10 +137,11 @@ function MyDevices({ report }: { report: Report }) {
                         ? t("me.account.lastSeen", { time: formatRelative(device.lastSeenAt, locale) })
                         : ""}
                     </span>
+                    {deviceApproval(device) === "disabled" && <p className="text-xs text-muted-foreground">{t("home.disabledHint")}</p>}
                   </div>
                   {/* This device is removed by turning notifications off, not from here. */}
                   {!isCurrent && (
-                    <Button variant="outline" className="h-11 shrink-0 px-4" onClick={() => remove(device)}>
+                    <Button variant="outline" className="h-11 shrink-0 px-4" disabled={deviceApproval(device) === "disabled"} onClick={() => remove(device)}>
                       {t("me.account.remove")}
                     </Button>
                   )}
