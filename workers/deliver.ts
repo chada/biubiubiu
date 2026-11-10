@@ -11,7 +11,6 @@ import {
   insertRealert,
   listDevicesForTarget,
   pushLogStatement,
-  recipientsOf,
   type QuestionState,
 } from './store';
 import {
@@ -163,6 +162,8 @@ export interface SendOutcome {
   permanent: boolean;
   /** Subscription no longer exists (404/410); the device should be removed. */
   gone: boolean;
+  retryAfterMs?: number;
+  canceled?: boolean;
 }
 
 async function sendToDevice(
@@ -172,7 +173,9 @@ async function sendToDevice(
   payload: PushPayload,
   input: MessageInput,
   fetchImpl: typeof fetch,
-  sleep: (ms: number) => Promise<void>
+  sleep: (ms: number) => Promise<void>,
+  singleAttempt = false,
+  beforeSend?: () => Promise<boolean>
 ): Promise<SendOutcome> {
   const messageOptions: { ttl: number; urgency?: 'very-low' | 'low' | 'normal' | 'high'; topic?: string } = {
     ttl: pushTtlSeconds(input.ttl),
@@ -205,14 +208,27 @@ async function sendToDevice(
     let delay = RETRY_DELAY_MS;
     try {
       const request = await build();
+      if (beforeSend && !(await beforeSend())) {
+        return { ok: false, status: null, permanent: false, gone: false, canceled: true };
+      }
       const res = await fetchImpl(request.endpoint, {
         method: 'POST',
         headers: request.headers,
         body: request.body,
+        ...(singleAttempt ? { signal: AbortSignal.timeout(20_000) } : {}),
       });
       status = res.status;
       if (status >= 200 && status < 300) {
         return { ok: true, status, permanent: false, gone: false };
+      }
+      // Outbox owns cross-run retries. Never retain a push provider's response body.
+      if (singleAttempt) {
+        const retryAfterMs = status === 429 ? parseRetryAfter(res.headers.get('Retry-After')) : null;
+        await res.body?.cancel();
+        return {
+          ...fail(status, `HTTP ${status}`, status !== 429 && status < 500, status === 404 || status === 410),
+          ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+        };
       }
       lastError = `HTTP ${status}: ${truncate(await res.text().catch(() => ''), 200)}`;
       if (status === 404 || status === 410) return fail(status, lastError, true, true);
@@ -231,6 +247,7 @@ async function sendToDevice(
       status = null;
       lastError = err instanceof Error ? err.message : String(err);
     }
+    if (singleAttempt) return fail(status, 'transport', false);
     if (attempt === 0) await sleep(delay);
   }
   return fail(status, lastError, false);
@@ -253,6 +270,8 @@ function recordOutcome(
     pushLogStatement(env.DB, {
       message_id: result.messageId,
       device_id: device.id,
+      device_version: device.notification_version,
+      device_identity: device.notification_identity,
       device_name: device.name,
       title,
       status: outcome.ok ? sentStatus : 'failed',
@@ -264,7 +283,7 @@ function recordOutcome(
   // An accepted push does not touch last_seen_at: web.push.apple.com answers 201 for
   // Home Screen apps that were deleted long ago, so it says nothing about the device.
   // Dead subscription: remove it so future sends skip it.
-  if (outcome.gone) statements.push(deleteDeviceStatement(env.DB, device.id));
+  if (outcome.gone) statements.push(deleteDeviceStatement(env.DB, device.id, device.notification_version));
 }
 
 async function runBatch(env: Env, statements: D1PreparedStatement[]): Promise<void> {
@@ -383,6 +402,8 @@ export async function deliverMessage(
     const statements = devices.map((device) => pushLogStatement(env.DB, {
       message_id: messageId,
       device_id: device.id,
+      device_version: device.notification_version,
+      device_identity: device.notification_identity,
       device_name: device.name,
       title: input.title || null,
       status: 'skipped',
@@ -446,6 +467,10 @@ export async function realertMessage(
   target: SendTarget,
   options: DeliverOptions = {}
 ): Promise<DeliveryResult & { silenced?: boolean }> {
+  const stillOpen = async () => Boolean(await env.DB.prepare(`SELECT 1 FROM realerts r JOIN messages m ON m.id = r.message_id
+    WHERE m.id = ? AND m.closed_at IS NULL AND (m.deadline_at IS NULL OR m.deadline_at > ?)
+      AND (m.expires_at IS NULL OR m.expires_at > ?)`)
+    .bind(messageId, Date.now(), Date.now()).first());
   const devices = (await listDevicesForTarget(env.DB, target)).filter(
     (d) => !parseJsonArray(d.muted_groups).includes(input.group)
   );
@@ -455,6 +480,7 @@ export async function realertMessage(
     await ackRealert(env.DB, messageId);
     return { messageId, sent: 0, failed: 0, skipped: devices.length, total: devices.length, silenced: true };
   }
+  if (!(await stillOpen())) return { messageId, sent: 0, failed: 0, skipped: devices.length, total: devices.length };
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
   const { privateJWK } = await getVapidKeys(env);
@@ -462,58 +488,39 @@ export async function realertMessage(
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
   const inbox = await devicesWithMessage(env.DB, messageId);
   const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
-    sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep)
+    sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep, false, stillOpen)
   );
   const statements: D1PreparedStatement[] = [];
   const now = Date.now();
   const logTitle = input.ciphertext ? null : input.title || null;
-  devices.forEach((device, i) =>
-    recordOutcome(env, result, statements, device, outcomes[i], logTitle, now, inbox.has(device.id) ? 'realert' : 'sent')
-  );
+  devices.forEach((device, i) => {
+    if (outcomes[i].canceled) result.skipped++;
+    else recordOutcome(env, result, statements, device, outcomes[i], logTitle, now, inbox.has(device.id) ? 'realert' : 'sent');
+  });
   await runBatch(env, statements);
   return result;
 }
 
-/**
- * Replaces a question's notification on its other recipients once it is answered or
- * expired, so a stale question cannot be tapped. Web Push expects every push to show a
- * notification, so this updates it in place rather than closing it silently. Best effort:
- * nothing is logged, since the inbox is derived from the delivery log.
- */
-export async function notifyQuestionClosed(
+/** One outbox attempt; caller owns eligibility, leases, retries and snapshot-guarded cleanup. */
+export async function sendQuestionClosure(
   env: Env,
   question: QuestionState,
-  excludeDeviceId?: string,
-  options: DeliverOptions = {}
-): Promise<number> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const sleep = options.sleep ?? defaultSleep;
-  const devices = await recipientsOf(env.DB, question.id, excludeDeviceId);
-  if (devices.length === 0) return 0;
+  device: DeviceRow,
+  options: DeliverOptions,
+  beforeSend: () => Promise<boolean>
+): Promise<SendOutcome> {
   const { privateJWK } = await getVapidKeys(env);
   const payload: PushPayload = {
-    type: 'question-closed',
-    title: question.title,
-    body: ' ',
-    group: question.group,
-    messageId: question.id,
+    type: 'question-closed', title: question.title, body: ' ',
+    group: question.group, messageId: question.id,
   };
-  // A typed answer can be long; the notification only needs its start.
   if (question.answer !== null) payload.answer = truncate(question.answer, CLOSED_ANSWER_PREVIEW);
   if (question.answeredBy) payload.answeredBy = question.answeredBy;
   const input: MessageInput = {
-    title: question.title,
-    subtitle: '',
-    body: '',
-    markdown: false,
-    group: question.group,
-    level: 'passive',
-    isArchive: false,
+    title: question.title, subtitle: '', body: '', markdown: false,
+    group: question.group, level: 'passive', isArchive: false,
+    // Stable transport topic as well as the browser's q-<messageId> notification tag.
+    notifId: `q-${question.id}`,
   };
-  const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
-    sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep)
-  );
-  const gone = devices.filter((_, i) => outcomes[i].gone).map((d) => deleteDeviceStatement(env.DB, d.id));
-  await runBatch(env, gone);
-  return outcomes.filter((o) => o.ok).length;
+  return sendToDevice(env, privateJWK, device, payload, input, options.fetchImpl ?? fetch, defaultSleep, true, beforeSend);
 }

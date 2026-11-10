@@ -258,7 +258,7 @@ curl "https://push.example.com/api/questions/<messageId>?wait=60" -H "Authorizat
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Message actions |
 | `GET /api/silences` · `POST /api/silences` · `DELETE /api/silences/:id` | `admin` | Instance-wide event silence rules (see [Events](events.md#silence-noisy-events)) |
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (message × device), newest first, with `nextCursor` for the next page |
-| `GET /api/admin/stats` | `read` | Device totals and delivery counts for the last 24 hours |
+| `GET /api/admin/stats` | `read` | Device totals, delivery counts for the last 24 hours, and retained `questionClosures` state/reason aggregates (no payloads or recipient identifiers) |
 | `GET /api/vapid-key` · `POST /api/subscribe` | public | VAPID key and device registration |
 | `GET /api/version` | public | The release this server runs: `{"version":"0.1.0","commit":"b7f3df1"}` |
 
@@ -341,10 +341,57 @@ with a passkey (Face ID, Touch ID, Windows Hello or a security key):
 - `GET /api/questions/:id` reports `verified: true` for an answer confirmed this way.
 
 A question stays answerable for `answerWithin` seconds after delivery (default 24 hours,
-1 minute to 7 days); after that it is `expired` and answers are rejected. Once it is
-answered or expires, the other devices' notifications are replaced with the outcome
-(no buttons), so a stale question can't be tapped. On a device where the notification
-was already dismissed, this shows a silent notification with the outcome.
+1 minute to 7 days); at the exact deadline it is `expired` and answers are rejected.
+An answer or expiration closes the question in D1 and atomically records durable
+closure-update tasks. Logical closure (`closed_at`) is **not** a receipt from other
+devices. The answer response and long-poll wake-up do not wait for Web Push delivery.
+
+The answering device is excluded. Other eligible recipients get a passive
+`question-closed` replacement (no answer buttons), using the stable browser tag
+`q-<messageId>` and a 120-character typed-answer preview. On a device where the
+notification was already dismissed, this can show a silent outcome notification.
+No closure attempt adds a delivery-log `sent` row, inbox entry or unread count.
+Recipients that hid the message, changed ownership/secret/approval, or whose
+message was deleted, replaced or TTL-expired are skipped. Subscription-only
+rotation requires a successful `sent` **or `realert`** receipt on the current
+subscription, plus an original, still-visible `sent` inbox receipt under the same
+identity. A re-alert is transport evidence, never a new inbox entry or permission
+to restore a hidden/deleted/old-identity inbox. Device snapshots
+are checked both after claiming work and immediately before the network request;
+an already in-flight push cannot be recalled.
+
+The immediate post-answer attempt and every-minute cron share the same durable
+lease. Temporary network/5xx/429 failures retry with bounded backoff; permanent
+HTTP failures, invalidated recipients and exhausted budgets have separate terminal
+states. Each recipient has its own result, so another recipient's failure does not
+resend to those already marked delivered. `delivered` means **the push service
+accepted the request**, not that a browser displayed or read it. A crash after
+acceptance but before recording it may replay the update: bounded at-least-once
+attempts, not external exactly-once. The stable tag/topic replaces duplicates; it
+does not prove that only one request was sent.
+
+### Closure diagnostics
+
+`GET /api/admin/stats` retains its `read`/`admin` authorization. Its additional
+`questionClosures` object contains:
+
+- `states`: counts for `pending`, `leased`, `retry`, `delivered`,
+  `permanent_failed`, `canceled`.
+- `reasons`: counts for `accepted`, `transport`, `provider_5xx`, `rate_limited`,
+  `provider_4xx`, `subscription_gone`, `configuration`, `ineligible`,
+  `no_recipients`, `attempts_exhausted`, `age_exhausted`, `retry_after_expiry`.
+- `due`, `oldestDueAgeSeconds`: ready work (including expired leases) and its age
+  since logical closure. Future retries and live leases are not yet due.
+- `maxAttempts: 8`, `maxAgeSeconds: 86400`, `leaseSeconds: 120`,
+  `retentionSeconds: 604800`.
+
+Counts describe **retained rows**, not lifetime totals or the last 24 hours.
+Reasons are the last recorded outcome, not an attempt history. A closure with no
+eligible recipients has one canceled `no_recipients` sentinel; this can remain as
+historical evidence if a late original delivery subsequently creates a real task.
+There is no public task/payload enumeration or automatic terminal-task replay API.
+See [deployment and recovery](deployment.md#question-closure-recovery) for budgets,
+schema prerequisites, safe recovery and the no-historical-backfill policy.
 
 ### Re-alerts
 

@@ -1,7 +1,8 @@
 import { isAccountsMode } from './accounts';
 import { cleanupAccounts } from './account-store';
 import { isActiveUser, overSendLimit } from './auth';
-import { deliverMessage, notifyQuestionClosed, realertMessage, type DeliverOptions } from './deliver';
+import { deliverMessage, realertMessage, type DeliverOptions } from './deliver';
+import { reportClosureFailure, runQuestionClosures } from './question-outbox';
 import { deleteExpiredChallenges } from './passkeys';
 import {
   ackRealert,
@@ -105,14 +106,17 @@ export async function runDueRealerts(
 
 /** Tells recipients of questions that passed their deadline unanswered. Every-minute cron. */
 export async function closeExpiredQuestions(env: Env, at = Date.now(), options: DeliverOptions = {}): Promise<number> {
-  const expired = await claimExpiredQuestions(env.DB, at);
-  for (const question of expired) {
-    try {
-      await notifyQuestionClosed(env, question, undefined, options);
-    } catch {
-      /* best effort: the inbox shows it expired regardless */
-    }
+  let expired;
+  try {
+    expired = await claimExpiredQuestions(env.DB, at);
+  } catch {
+    reportClosureFailure();
+    // A failed closure transaction must not prevent recovery of previously committed tasks.
+    await runQuestionClosures(env, options).catch(reportClosureFailure);
+    return 0;
   }
+  // Also retries older closures when this run did not expire any new questions.
+  await runQuestionClosures(env, options).catch(reportClosureFailure);
   return expired.length;
 }
 

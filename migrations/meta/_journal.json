@@ -127,6 +127,13 @@
       "when": 1794246291383,
       "tag": "0017_device_claim_version",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1794256004128,
+      "tag": "0018_question_closure_outbox",
+      "breakpoints": true
     }
   ]
 }

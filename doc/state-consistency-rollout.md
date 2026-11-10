@@ -55,7 +55,27 @@ change; local acceptance is not authorization to deploy or merge the draft PR.
 
 ## Batch 3: reliable propagation and shared mechanisms
 
-Status: not started. Scope will be refined after batch-two acceptance.
+Status: independently accepted after repair, 2026-11-10.
+All three batches have now passed scoped local independent acceptance. The
+original review chat adds the accepted third batch to draft PR #39; merge,
+production migration and deployment remain separate, unauthorized steps.
+
+Update 2026-11-10: the first independent review did **not** accept batch three.
+B3-R1 found missing closure delivery after a successful current-subscription
+re-alert; B3-R2 found lost current-query invalidation after an earlier-query write
+committed. The three failures were reproduced against saved pre-repair sources.
+After explicit user permission, only two identity-reverified external workerd
+instances were stopped to release system file resources; no other process or
+system limit was changed. The repaired sources now pass a fresh **default**
+`npm test`: 479 Worker + 142 client = 621, without failures or skips. Typecheck,
+both builds and diff check also pass; 18 code/test/migration file hashes remain
+unchanged across final verification. The earlier single-worker runs are recorded
+separately, not substituted for default verification. The 601-test implementation
+run below is historical. The original review chat subsequently reran the default
+621-test suite, typecheck and both builds successfully and closed B3-R1/B3-R2.
+Three original reproduction scenarios also passed a targeted independent replay;
+overlapping or unselected cases are not counted as extra coverage. PR #39 remains
+draft even though all three local acceptance steps are complete.
 
 - Separate logical question closure from delivery of closure updates, with
   durable retry only where needed and safe repeat processing.
@@ -63,6 +83,22 @@ Status: not started. Scope will be refined after batch-two acceptance.
   transition observability; do not introduce a framework just to name states.
 - Verify interactions with current re-alerts, answer-wakeup Durable Objects,
   access controls and existing notification behavior.
+
+Implemented SM-09 through SM-11: atomic D1 closure outbox, per-recipient fenced
+leases and bounded retry, subscription/identity snapshot checks, shared typed
+request/submission hooks used by two existing admin pages, and protected aggregate
+diagnostics. Migration 0018 preserves 0017 and existing data; it does not backfill
+historical closures or infer ownership of old unversioned receipts. Keep its
+custom triggers and snapshot/journal with the release. External Web Push remains
+at-least-once, not exactly-once or proof of browser display.
+
+Implementation and independent evidence: `state-consistency-batch-3.md`.
+The initial 601-test implementation run preceded review and repair; the final
+independently executed default suite has 479 Worker + 142 client = 621 passing,
+retaining all 522 earlier-batch tests. Typecheck, app build, site build and diff
+check pass. The original directory's 25 protected hashes, Git status and HEAD
+remain unchanged; dependencies and 0017 are byte-identical. No remote migration,
+deployment, new PR or change from draft was performed.
 
 ## Acceptance and release boundaries
 

@@ -133,6 +133,10 @@ export const devices = sqliteTable(
     platform: text('platform').notNull().default(''),
     disabled: integer('disabled').notNull().default(0),
     claimVersion: integer('claim_version').notNull().default(0),
+    /** Random, non-secret subscription/identity incarnation; maintained by SQL triggers. */
+    notificationVersion: text('notification_version').notNull().default(''),
+    /** Inbox identity survives subscription-only rotations, but not ownership/credential changes. */
+    notificationIdentity: text('notification_identity').notNull().default(''),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     lastSeenAt: integer('last_seen_at'),
@@ -217,8 +221,9 @@ export const messages = sqliteTable(
     answeredBy: text('answered_by'),
     /** After this time a question can no longer be answered. */
     deadlineAt: integer('deadline_at'),
-    /** When the other devices were told the question is answered or expired. */
+    /** Logical closure time, NOT confirmation that other devices received an update. */
     closedAt: integer('closed_at'),
+    closedExcludeDeviceId: text('closed_exclude_device_id'),
     /** Who asked (see askerKey): only they, or an instance admin, may read the answer. */
     askedBy: text('asked_by'),
     /** 1 when the question also takes a typed answer. */
@@ -258,6 +263,8 @@ export const pushLogs = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     messageId: text('message_id'),
     deviceId: text('device_id'),
+    deviceVersion: text('device_version'),
+    deviceIdentity: text('device_identity'),
     deviceName: text('device_name'),
     // Snapshot of the message title, so the log still names it after the message is replaced or deleted.
     title: text('title'),
@@ -272,6 +279,7 @@ export const pushLogs = sqliteTable(
     index('idx_push_logs_created').on(sql`${table.createdAt} DESC`),
     index('idx_push_logs_device').on(table.deviceId, sql`${table.createdAt} DESC`),
     index('idx_push_logs_status').on(table.status, sql`${table.createdAt} DESC`),
+    index('idx_push_logs_receipt').on(table.messageId, table.status, table.deviceId),
   ]
 );
 
@@ -287,6 +295,29 @@ export const scheduled = sqliteTable(
     error: text('error'),
   },
   (table) => [index('idx_scheduled_pending').on(table.status, table.scheduledAt)]
+);
+
+/** Durable closure propagation. No payloads, credentials or subscription endpoints. */
+export const questionClosures = sqliteTable(
+  'question_closures',
+  {
+    messageId: text('message_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    deviceVersion: text('device_version').notNull(),
+    state: text('state').notNull().default('pending'),
+    reason: text('reason'),
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    dueAt: integer('due_at').notNull(),
+    leaseToken: text('lease_token'),
+    leaseUntil: integer('lease_until'),
+    finishedAt: integer('finished_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.messageId, table.deviceId] }),
+    index('idx_question_closures_due').on(table.dueAt).where(sql`state IN ('pending', 'retry', 'leased')`),
+    index('idx_question_closures_finished').on(table.finishedAt),
+  ]
 );
 
 export const apiTokens = sqliteTable(

@@ -29,7 +29,8 @@ import { listDeviceEventMessages, listEventMessages, type EventListOptions } fro
 import { InvalidMetadataError } from './event-metadata';
 import { silenceApi } from './silence-api';
 import { TEMPLATE_NAMES, applyTemplate, isTemplateName, readWebhookPayload } from './templates';
-import { PayloadTooLargeError, assertPayloadFits, deliverMessage, notifyQuestionClosed } from './deliver';
+import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
+import { closureStats, reportClosureFailure, runQuestionClosures } from './question-outbox';
 import {
   DEFAULT_GROUP_ID,
   answerQuestion,
@@ -338,6 +339,8 @@ api.post('/api/subscribe', async (c) => {
     platform: body.platform ?? existing?.platform ?? '',
     disabled,
     claim_version: existing?.claim_version ?? 0,
+    notification_version: existing?.notification_version ?? '',
+    notification_identity: existing?.notification_identity ?? '',
     created_at: existing?.created_at ?? now,
     updated_at: now,
     last_seen_at: now,
@@ -701,7 +704,13 @@ api.post('/api/me/messages/:id/answer', async (c) => {
     }
   }
 
-  const recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified);
+  let recorded: boolean;
+  try {
+    recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified, device.id);
+  } catch {
+    reportClosureFailure();
+    return errorResponse(503, 'Question closure unavailable; please retry');
+  }
   await markDeviceMessageRead(c.env.DB, device.id, message.id);
   const question = await getQuestion(c.env.DB, message.id);
   if (!recorded) {
@@ -711,7 +720,7 @@ api.post('/api/me/messages/:id/answer', async (c) => {
   // Anyone long-polling for this answer gets it now.
   c.executionCtx.waitUntil(wakeAnswerWaiters(c.env, message.id));
   // The answering device already closed its notification; update everyone else's.
-  if (question) c.executionCtx.waitUntil(notifyQuestionClosed(c.env, question, device.id).catch(() => 0));
+  c.executionCtx.waitUntil(runQuestionClosures(c.env, {}, message.id).catch(reportClosureFailure));
   return c.json({ success: true, question, unread: await countDeviceUnread(c.env.DB, device.id) });
 });
 
@@ -737,10 +746,13 @@ api.get('/api/questions/:id', requireScope('send'), async (c) => {
 
 api.get('/api/admin/stats', requireScope('read'), async (c) => {
   const since = Date.now() - 24 * 3600_000;
-  const [devices, logs] = await Promise.all([deviceStats(c.env.DB), pushLogStats(c.env.DB, since)]);
+  const [devices, logs, questionClosures] = await Promise.all([
+    deviceStats(c.env.DB), pushLogStats(c.env.DB, since), closureStats(c.env.DB),
+  ]);
   return c.json({
     success: true,
     devices,
+    questionClosures,
     last24h: { sent: logs.sent ?? 0, failed: logs.failed ?? 0, skipped: logs.skipped ?? 0 },
   });
 });

@@ -1,4 +1,5 @@
-import { completeScheduled, failStaleScheduled } from "../workers/store";
+import { answerQuestion, completeScheduled, failStaleScheduled } from "../workers/store";
+import { runQuestionClosures } from "../workers/question-outbox";
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../workers/app";
@@ -1044,6 +1045,24 @@ describe("payload size", () => {
       fetchImpl: receiver.fetchImpl,
     });
     expect(receiver.payloads[0].messageId).toBeUndefined();
+  });
+
+  it("encrypts a passive question-closed payload with bounded typed preview and stable identity", async () => {
+    const receiver = await createReceiver();
+    await subscribe(`${PUSH_HOST}/closure-decrypt`, { keys: receiver.keys });
+    const result = await deliverMessage(env as unknown as Env, messageInput({ title: "Question", choices: ["yes"], allowText: true }), {}, {
+      fetchImpl: receiver.fetchImpl,
+    });
+    const answer = "A".repeat(1000);
+    await answerQuestion(env.DB, result.messageId!, answer, "Phone");
+    await runQuestionClosures(env as unknown as Env, { fetchImpl: receiver.fetchImpl }, result.messageId!);
+    expect(receiver.payloads).toHaveLength(2);
+    expect(receiver.payloads[1]).toMatchObject({ type: "question-closed", title: "Question", messageId: result.messageId, answeredBy: "Phone" });
+    expect(String(receiver.payloads[1].answer).length).toBeLessThanOrEqual(121);
+    expect(String(receiver.payloads[1].answer)).toMatch(/^A+…$/);
+    expect(receiver.payloads[1].choices).toBeUndefined();
+    expect(await env.DB.prepare("SELECT answer FROM messages WHERE id = ?").bind(result.messageId).first("answer")).toBe(answer);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_logs WHERE message_id = ?").bind(result.messageId).first("n")).toBe(1);
   });
 
   it("reserves room for messageId when checking a scheduled payload", async () => {
