@@ -18,6 +18,8 @@ export interface EventListOptions {
   occurrencesOf?: string;
   /** Open questions pinned in the device inbox. */
   open?: boolean;
+  /** Skip the groups/unread facet queries (they come back empty/0). */
+  facets?: boolean;
 }
 
 export interface EventMessage extends MessageRow {
@@ -30,15 +32,38 @@ interface EventListResult extends Omit<MessageListResult, 'messages'> {
 
 // The candidate set is constructed before ranking. In particular, device visibility must
 // precede aggregation or a device could see another device/owner's representative or count.
-async function listEvents(db: D1Database, options: EventListOptions, deviceId?: string): Promise<EventListResult> {
-  const now = Date.now();
-  const limit = pageSize(options.limit);
+function visibleFrom(now: number, deviceId?: string): { from: string; baseBindings: unknown[] } {
   const from = deviceId
     ? `FROM push_logs l JOIN messages m ON m.id = l.message_id
        WHERE l.device_id = ? AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL}
          AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`
     : `FROM messages m WHERE m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
-  const baseBindings: unknown[] = deviceId ? [deviceId, now] : [now];
+  return { from, baseBindings: deviceId ? [deviceId, now] : [now] };
+}
+
+// Facets and unread are the complete visible inbox, not just the current page.
+async function queryFacets(
+  db: D1Database, from: string, baseBindings: unknown[], deviceId?: string
+): Promise<{ groups: string[]; unread: number }> {
+  const { results: groupRows } = await db.prepare(
+    `SELECT DISTINCT m.group_name ${from} ORDER BY m.group_name`
+  ).bind(...baseBindings).all<{ group_name: string }>();
+  const unreadRow = await db.prepare(
+    `SELECT COUNT(*) AS count ${from} AND ${deviceId ? 'l.read_at IS NULL' : 'm.read = 0'}`
+  ).bind(...baseBindings).first<{ count: number }>();
+  return { groups: (groupRows ?? []).map((row) => row.group_name), unread: unreadRow?.count ?? 0 };
+}
+
+/** Groups and unread count of a device's visible inbox, without fetching a page. */
+export function getDeviceInboxSummary(db: D1Database, deviceId: string): Promise<{ groups: string[]; unread: number }> {
+  const { from, baseBindings } = visibleFrom(Date.now(), deviceId);
+  return queryFacets(db, from, baseBindings, deviceId);
+}
+
+async function listEvents(db: D1Database, options: EventListOptions, deviceId?: string): Promise<EventListResult> {
+  const now = Date.now();
+  const limit = pageSize(options.limit);
+  const { from, baseBindings } = visibleFrom(now, deviceId);
   const fields = deviceId
     ? `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
        m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted,
@@ -109,18 +134,13 @@ async function listEvents(db: D1Database, options: EventListOptions, deviceId?: 
   }));
   const page = toPage(messages, limit);
 
-  // Facets and unread are the complete visible inbox, not just the current page.
-  const { results: groupRows } = await db.prepare(
-    `SELECT DISTINCT m.group_name ${from} ORDER BY m.group_name`
-  ).bind(...baseBindings).all<{ group_name: string }>();
-  const unreadRow = await db.prepare(
-    `SELECT COUNT(*) AS count ${from} AND ${deviceId ? 'l.read_at IS NULL' : 'm.read = 0'}`
-  ).bind(...baseBindings).first<{ count: number }>();
+  const facets = options.facets === false
+    ? { groups: [], unread: 0 } : await queryFacets(db, from, baseBindings, deviceId);
   return {
     messages: page.items,
     nextCursor: page.nextCursor,
-    groups: (groupRows ?? []).map((row) => row.group_name),
-    unread: unreadRow?.count ?? 0,
+    groups: facets.groups,
+    unread: facets.unread,
   };
 }
 

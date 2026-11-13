@@ -450,96 +450,12 @@ export function getMessage(db: D1Database, id: string): Promise<MessageRow | nul
   return db.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first<MessageRow>();
 }
 
-export interface MessageListOptions {
-  group?: string;
-  limit?: number;
-  /** Older than this `created_at` (ms). Kept for older clients; `cursor` does not skip timestamp ties. */
-  before?: number;
-  cursor?: Cursor | null;
-  /** Case-insensitive substring of the title, subtitle or body. */
-  q?: string;
-  /** Inclusive lower bound on `created_at` (ms). */
-  since?: number;
-  /** Exclusive upper bound on `created_at` (ms). */
-  until?: number;
-  /** Only questions still waiting for an answer (device inbox). */
-  open?: boolean;
-}
-
 export interface MessageListResult {
   messages: MessageRow[];
   /** Pass back as `cursor` (with the same filters) for the next, older page; null on the last page. */
   nextCursor: string | null;
   groups: string[];
   unread: number;
-}
-
-export async function listMessages(
-  db: D1Database,
-  options: MessageListOptions = {}
-): Promise<MessageListResult> {
-  const now = Date.now();
-  const limit = pageSize(options.limit);
-  const conditions = ['m.is_archive = 1', '(m.expires_at IS NULL OR m.expires_at > ?)'];
-  const bindings: unknown[] = [now];
-  if (options.group) {
-    conditions.push('m.group_name = ?');
-    bindings.push(options.group);
-  }
-  if (options.before) {
-    conditions.push('m.created_at < ?');
-    bindings.push(options.before);
-  }
-  if (options.since !== undefined) {
-    conditions.push('m.created_at >= ?');
-    bindings.push(options.since);
-  }
-  if (options.until !== undefined) {
-    conditions.push('m.created_at < ?');
-    bindings.push(options.until);
-  }
-  const q = options.q?.trim();
-  if (q) {
-    const pattern = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    conditions.push(
-      "(m.title LIKE ? ESCAPE '\\' OR m.subtitle LIKE ? ESCAPE '\\' OR m.body LIKE ? ESCAPE '\\')"
-    );
-    bindings.push(pattern, pattern, pattern);
-  }
-  if (options.cursor) {
-    const after = afterCursor(options.cursor, 'm');
-    conditions.push(after.sql);
-    bindings.push(...after.bindings);
-  }
-  const { results } = await db
-    .prepare(
-      `SELECT m.* FROM messages m WHERE ${conditions.join(' AND ')}
-       ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
-    )
-    .bind(...bindings, limit + 1)
-    .all<MessageRow>();
-  const page = toPage(results ?? [], limit);
-
-  const { results: groupRows } = await db
-    .prepare(
-      'SELECT DISTINCT group_name FROM messages WHERE is_archive = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY group_name'
-    )
-    .bind(now)
-    .all<{ group_name: string }>();
-
-  const unreadRow = await db
-    .prepare(
-      'SELECT COUNT(*) AS count FROM messages WHERE is_archive = 1 AND read = 0 AND (expires_at IS NULL OR expires_at > ?)'
-    )
-    .bind(now)
-    .first<{ count: number }>();
-
-  return {
-    messages: page.items,
-    nextCursor: page.nextCursor,
-    groups: (groupRows ?? []).map((r) => r.group_name),
-    unread: unreadRow?.count ?? 0,
-  };
 }
 
 export async function countUnread(db: D1Database): Promise<number> {
@@ -640,55 +556,6 @@ const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_ty
 const INBOX_FROM = `FROM push_logs l JOIN messages m ON m.id = l.message_id
   WHERE l.device_id = ? AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0
     AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
-
-export async function listDeviceMessages(
-  db: D1Database,
-  deviceId: string,
-  options: MessageListOptions = {}
-): Promise<MessageListResult> {
-  const now = Date.now();
-  const limit = pageSize(options.limit);
-  const conditions: string[] = [];
-  const bindings: unknown[] = [deviceId, now];
-  if (options.group) {
-    conditions.push('m.group_name = ?');
-    bindings.push(options.group);
-  }
-  if (options.open) {
-    conditions.push('m.choices IS NOT NULL AND m.answer IS NULL AND (m.deadline_at IS NULL OR m.deadline_at > ?)');
-    bindings.push(now);
-  }
-  if (options.before) {
-    conditions.push('m.created_at < ?');
-    bindings.push(options.before);
-  }
-  if (options.cursor) {
-    const after = afterCursor(options.cursor, 'm');
-    conditions.push(after.sql);
-    bindings.push(...after.bindings);
-  }
-  const extra = conditions.map((c) => ` AND ${c}`).join('');
-  const { results } = await db
-    .prepare(
-      `SELECT ${MESSAGE_FIELDS}, CASE WHEN l.read_at IS NULL THEN 0 ELSE 1 END AS read
-       ${INBOX_FROM}${extra} ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
-    )
-    .bind(...bindings, limit + 1)
-    .all<MessageRow>();
-  const page = toPage(results ?? [], limit);
-
-  const { results: groupRows } = await db
-    .prepare(`SELECT DISTINCT m.group_name ${INBOX_FROM} ORDER BY m.group_name`)
-    .bind(deviceId, now)
-    .all<{ group_name: string }>();
-
-  return {
-    messages: page.items,
-    nextCursor: page.nextCursor,
-    groups: (groupRows ?? []).map((r) => r.group_name),
-    unread: await countDeviceUnread(db, deviceId),
-  };
-}
 
 export function getDeviceMessage(db: D1Database, deviceId: string, id: string): Promise<MessageRow | null> {
   return db

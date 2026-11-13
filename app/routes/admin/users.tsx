@@ -107,10 +107,14 @@ export default function Users() {
   );
 
   const copy = useCallback(async (label: string, text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(label);
-    setTimeout(() => setCopied(""), 1500);
-  }, []);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(label);
+      setTimeout(() => setCopied(""), 1500);
+    } catch (err) {
+      setError(t.error(err, "common.actionFailed"));
+    }
+  }, [t]);
 
   return (
     <div className="space-y-4">

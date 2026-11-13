@@ -14,7 +14,7 @@ import {
   type Principal,
 } from './auth';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
-import { InvalidMetadataError } from './event-metadata';
+import { InvalidMetadataError, SEVERITIES } from './event-metadata';
 import { listEventMessages, type EventListOptions, type EventMessage } from './event-store';
 import { decodeCursor } from './pagination';
 import {
@@ -42,9 +42,10 @@ import {
 import type { Env, MessageInput, Scope, SendTarget } from './types';
 import { groupFields, parseTime } from './util';
 import { answerPause } from './waiter';
+import { VERSION } from '../app/lib/version';
 
 const levelSchema = z.enum(['active', 'timeSensitive', 'passive', 'critical']);
-const severitySchema = z.enum(['info', 'success', 'warning', 'error', 'critical']);
+const severitySchema = z.enum(SEVERITIES);
 const eventFilters = {
   group: z.string().optional(),
   source: z.string().optional(),
@@ -156,7 +157,7 @@ function questionResult(question: QuestionState) {
 }
 
 function createServer(env: Env, principal: Principal): McpServer {
-  const server = new McpServer({ name: 'biubiubiu', version: '1.0.0' });
+  const server = new McpServer({ name: 'biubiubiu', version: VERSION });
 
   /** An MCP error result when the credential lacks `scope`, else null. */
   const denied = (scope: Scope) =>

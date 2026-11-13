@@ -694,7 +694,7 @@ function DeviceSheet({
   };
 
   const patch = (body: Record<string, unknown>) =>
-    apiJson(`/api/devices/${device.id}`, { method: "PATCH", body: JSON.stringify(body) });
+    apiJson(`/api/devices/${encodeURIComponent(device.id)}`, { method: "PATCH", body: JSON.stringify(body) });
 
   const save = () =>
     run(async () => {
@@ -728,7 +728,7 @@ function DeviceSheet({
   const rotate = () => {
     if (!confirm(t("devices.confirmRotate", { name: label }))) return;
     run(async () => {
-      const data = await apiJson<{ deviceKey: string }>(`/api/devices/${device.id}/rotate-key`, { method: "POST" });
+      const data = await apiJson<{ deviceKey: string }>(`/api/devices/${encodeURIComponent(device.id)}/rotate-key`, { method: "POST" });
       await onChanged();
       return t("devices.newKey", { key: data.deviceKey });
     }, "devices.rotateFailed");
@@ -737,7 +737,7 @@ function DeviceSheet({
   const remove = () => {
     if (!confirm(t("devices.confirmDelete", { name: label }))) return;
     run(async () => {
-      await apiJson(`/api/devices/${device.id}`, { method: "DELETE" });
+      await apiJson(`/api/devices/${encodeURIComponent(device.id)}`, { method: "DELETE" });
       onDeleted();
     }, "common.deleteFailed");
   };
@@ -759,9 +759,13 @@ function DeviceSheet({
   };
 
   const copy = async () => {
-    await navigator.clipboard.writeText(device.deviceKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(device.deviceKey);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      setError(t.error(err, "common.actionFailed"));
+    }
   };
 
   return (

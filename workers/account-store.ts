@@ -80,11 +80,6 @@ export async function assignUnownedDevices(d1: D1Database, userId: string): Prom
   return rows.length;
 }
 
-/** Ends every session of a user (after a password reset). */
-export async function deleteUserSessions(d1: D1Database, userId: string): Promise<void> {
-  await db(d1).delete(sessions).where(eq(sessions.userId, userId));
-}
-
 export async function setSessionKind(d1: D1Database, token: string, kind: 'client' | 'admin'): Promise<void> {
   await db(d1).update(sessions).set({ kind }).where(eq(sessions.token, token));
 }

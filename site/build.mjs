@@ -74,11 +74,11 @@ const merge = (base, over) => {
     return Object.fromEntries(Object.keys(base).map((k) => [k, merge(base[k], over[k])]));
   return over;
 };
-const { default: en } = await import(join(src, 'i18n', 'en.mjs'));
+const { default: en } = await import(pathToFileURL(join(src, 'i18n', 'en.mjs')).href);
 
 for (const locale of locales) {
   const file = join(src, 'i18n', `${locale.code}.mjs`);
-  const t = existsSync(file) ? merge(en, (await import(file)).default) : en;
+  const t = existsSync(file) ? merge(en, (await import(pathToFileURL(file).href)).default) : en;
   const dir = join(dist, locale.path);
   mkdirSync(dir, { recursive: true });
   const shots = renderShots(locale.code, t.shots.demo);

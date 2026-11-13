@@ -24,7 +24,8 @@ export default function MeEncryption() {
     async (event: FormEvent) => {
       event.preventDefault();
       const key = input.trim();
-      if (key.length !== 16 && key.length !== 32) {
+      const bytes = new TextEncoder().encode(key).length;
+      if (bytes !== 16 && bytes !== 32) {
         toast(t("settings.enc.invalid"), { tone: "error" });
         return;
       }

@@ -23,12 +23,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { formatDateTime, formatShortDateTime, formatTimeLeft } from "@/lib/format";
 import { eventDataText } from "@/lib/event-data";
-import { DEADLINE_TEXT, deadlineTone, groupHue, groupInitial, timeLeft } from "@/lib/inbox";
+import { DEADLINE_TEXT, GROUP_COLORS, deadlineTone, groupHue, groupInitial, timeLeft } from "@/lib/inbox";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown";
 import { questionStatus } from "@/lib/questions";
 import type { ApiMessage } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, safeHref } from "@/lib/utils";
 
 /** Location state for the inbox: delete this message there, with Undo. */
 export interface DeleteRequest {
@@ -39,17 +39,6 @@ export interface DeleteRequest {
 /** Matches the server's MAX_TEXT_ANSWER_LENGTH. */
 export const MAX_REPLY_LENGTH = 1000;
 
-/** Avatar colours by groupHue(); the default group stays neutral. Same as the inbox. */
-const GROUP_COLORS = [
-  "bg-violet-600",
-  "bg-cyan-600",
-  "bg-emerald-600",
-  "bg-pink-600",
-  "bg-amber-600",
-  "bg-sky-600",
-  "bg-rose-600",
-  "bg-teal-600",
-];
 
 const PILL_TONE = {
   urgent: "bg-destructive/10 text-destructive",
@@ -148,9 +137,11 @@ export function LinkCard({ url }: { url: string }) {
   } catch {
     // Not an absolute URL: show it as is.
   }
+  const href = safeHref(url);
+  if (!href) return <p className="rounded-2xl border px-4 py-3 text-[13px] break-all text-muted-foreground">{url}</p>;
   return (
     <a
-      href={url}
+      href={href}
       target="_blank"
       rel="noreferrer"
       className="flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted"

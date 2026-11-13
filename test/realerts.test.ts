@@ -228,6 +228,15 @@ describe("re-alerts", () => {
     expect(await realert(id)).toBeNull();
   });
 
+  it("counts a re-alert for an already closed message as skipped, not sent", async () => {
+    await subscribe("phone");
+    const id = await send({ level: "critical", retry: 60 });
+    pushed = [];
+    await env.DB.prepare("UPDATE messages SET closed_at = ? WHERE id = ?").bind(Date.now(), id).run();
+    expect(await cron(61)).toEqual({ sent: 0, skipped: 1 });
+    expect(pushed).toHaveLength(0);
+  });
+
   it("is not acknowledged by a device the message never reached", async () => {
     const phone = await subscribe("phone");
     const other = await subscribe("other");

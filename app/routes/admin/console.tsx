@@ -153,6 +153,11 @@ export default function Console() {
 
   // Disabled devices never receive pushes, so they are not offered as recipients.
   const active = useMemo(() => (devices ?? []).filter((d) => !d.disabled), [devices]);
+  // A reload can drop devices the admin had ticked: only keys of devices still offered count.
+  const effectiveKeys = useMemo(() => {
+    const keys = new Set(active.map((d) => d.deviceKey));
+    return selectedKeys.filter((k) => keys.has(k));
+  }, [selectedKeys, active]);
   // Every device group the admin made, empty ones too (default first, as the endpoint sorts
   // them), with the number of active devices in it.
   const groups = useMemo(() => {
@@ -171,7 +176,7 @@ export default function Console() {
       ? active.length
       : targetMode === "group"
         ? (groups.find(([g]) => g === toGroup)?.[1] ?? 0)
-        : selectedKeys.length;
+        : effectiveKeys.length;
 
   const toggleDevice = (key: string) => {
     setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -185,7 +190,7 @@ export default function Console() {
   const scheduleTime = later && scheduleAt ? new Date(scheduleAt) : null;
   const blocker: MessageKey | null = !title.trim() && !body.trim()
     ? "send.needContent"
-    : targetMode === "devices" && selectedKeys.length === 0
+    : targetMode === "devices" && effectiveKeys.length === 0
       ? "send.target.noneSelected"
       : targetMode === "group" && !toGroup
         ? "send.noDevices"
@@ -213,7 +218,7 @@ export default function Console() {
       if (level !== "active") payload.level = level;
       if (later && scheduleAt) payload.scheduledAt = new Date(scheduleAt).toISOString();
       if (targetMode === "group") payload.toGroup = toGroup;
-      if (targetMode === "devices") payload.deviceKeys = selectedKeys;
+      if (targetMode === "devices") payload.deviceKeys = effectiveKeys;
 
       const data = await apiJson<{
         scheduled?: boolean;
@@ -255,7 +260,7 @@ export default function Console() {
     scheduleAt,
     targetMode,
     toGroup,
-    selectedKeys,
+    effectiveKeys,
     loadDevices,
     t,
   ]);
@@ -314,15 +319,15 @@ export default function Console() {
               ) : (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-sm text-muted-foreground">
-                    <span>{t("send.target.selected", { count: selectedKeys.length, total: active.length })}</span>
+                    <span>{t("send.target.selected", { count: effectiveKeys.length, total: active.length })}</span>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() =>
-                        setSelectedKeys(selectedKeys.length === active.length ? [] : active.map((d) => d.deviceKey))
+                        setSelectedKeys(effectiveKeys.length === active.length ? [] : active.map((d) => d.deviceKey))
                       }
                     >
-                      {selectedKeys.length === active.length ? t("common.clear") : t("send.target.selectAll")}
+                      {effectiveKeys.length === active.length ? t("common.clear") : t("send.target.selectAll")}
                     </Button>
                   </div>
                   <div className="max-h-72 divide-y overflow-y-auto rounded-lg border">
@@ -334,7 +339,7 @@ export default function Console() {
                         <input
                           type="checkbox"
                           className="size-4 accent-primary"
-                          checked={selectedKeys.includes(device.deviceKey)}
+                          checked={effectiveKeys.includes(device.deviceKey)}
                           onChange={() => toggleDevice(device.deviceKey)}
                         />
                         <span className="min-w-0 flex-1">

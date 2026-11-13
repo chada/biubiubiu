@@ -224,7 +224,8 @@ async function handlePush(event) {
   if (data.type === "question-closed") {
     const q = texts.question || TEXTS.en.question;
     const body = data.answer
-      ? (data.answeredBy ? q.answeredOn : q.answered).replace("{answer}", data.answer).replace("{device}", data.answeredBy || "")
+      ? (data.answeredBy ? q.answeredOn : q.answered).replace(/\{(answer|device)\}/g, (_, name) =>
+          name === "answer" ? data.answer : data.answeredBy || "")
       : q.expired;
     await self.registration.showNotification(data.title || texts.defaultTitle || "Notification", {
       body,
@@ -449,7 +450,6 @@ self.addEventListener("pushsubscriptionchange", (event) => {
           body: JSON.stringify({
             ...subscription.toJSON(),
             userId: registrationInfo.userId,
-            group: registrationInfo.group,
             // Proves ownership of the old device row so the server rebinds it to the new endpoint.
             deviceSecret: registrationInfo.deviceSecret,
             name: registrationInfo.name,

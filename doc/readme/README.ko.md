@@ -72,7 +72,7 @@ biubiubiu는 [Bark](https://github.com/Finb/Bark)의 URL 및 JSON API 스타일�
 
 ## 기술 스택
 
-React 19 · React Router 7 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
+React 19 · React Router 8 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
 Workers · Cloudflare D1 · VAPID 기반 Web Push (`@pushforge/builder`)
 
 ## 감사의 말

@@ -44,7 +44,7 @@ export default function Overview() {
   const approve = useCallback(
     async (device: ApiDevice) => {
       try {
-        await apiJson(`/api/devices/${device.id}`, {
+        await apiJson(`/api/devices/${encodeURIComponent(device.id)}`, {
           method: "PATCH",
           body: JSON.stringify({ disabled: false }),
         });

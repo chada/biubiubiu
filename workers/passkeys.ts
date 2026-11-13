@@ -1,6 +1,7 @@
 // Passkey (WebAuthn) checks for high-risk answers.
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Hono } from 'hono';
+import { getUserById } from './account-store';
 import { isAccountsMode } from './accounts';
 import { errorResponse, requireScope, type AppEnv, type Principal } from './auth';
 import type { DeviceRow, Env } from './types';
@@ -325,7 +326,7 @@ function adminOwner(env: Env, principal: Principal): { owner: string } | { statu
 }
 
 function ownerError(result: { status: 400 | 403; error: string; reason?: string }): Response {
-  return new Response(JSON.stringify({ success: false, error: result.error, reason: result.reason }), {
+  return new Response(JSON.stringify({ success: false, error: result.error, code: result.status, reason: result.reason }), {
     status: result.status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
@@ -352,7 +353,9 @@ passkeyAdminApi.get('/api/admin/passkeys', requireScope('admin'), async (c) => {
 passkeyAdminApi.post('/api/admin/passkeys/register/options', requireScope('admin'), async (c) => {
   const result = adminOwner(c.env, c.get('principal'));
   if (!('owner' in result)) return ownerError(result);
-  const userName = result.owner === MASTER_OWNER ? 'biubiubiu admin' : result.owner;
+  // Accounts mode: the owner is a user id; label the passkey with the admin's email instead.
+  const userName = result.owner === MASTER_OWNER ? 'biubiubiu admin'
+    : (await getUserById(c.env.DB, result.owner))?.email ?? result.owner;
   return c.json({ success: true, options: await registrationOptions(c.env, c.req.raw, result.owner, userName) });
 });
 

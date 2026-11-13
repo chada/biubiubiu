@@ -153,12 +153,15 @@ describe("inbox gate", () => {
     const asCarol = await me("/messages", device.deviceSecret, carol);
     expect(asCarol.status).toBe(403);
     expect(await asCarol.json()).toMatchObject({ reason: "claim_required" });
+    expect((await me("/summary", device.deviceSecret)).status).toBe(401);
+    expect((await me("/summary", device.deviceSecret, carol)).status).toBe(403);
     expect((await me("/messages/m1", device.deviceSecret, carol)).status).toBe(403);
     expect((await me("/messages/m1/read", device.deviceSecret, carol, "POST")).status).toBe(403);
 
     const asBob = await me("/messages", device.deviceSecret, bob);
     expect(asBob.status).toBe(200);
     expect(await asBob.json()).toMatchObject({ messages: [expect.objectContaining({ id: "m1" })], unread: 1 });
+    expect(await (await me("/summary", device.deviceSecret, bob)).json()).toMatchObject({ success: true, unread: 1 });
     expect(await (await me("", device.deviceSecret, bob)).json()).toMatchObject({
       device: { account: { signedIn: true, owner: "you", email: "bob@example.com" } },
     });

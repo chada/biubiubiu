@@ -6,7 +6,7 @@ Security problems go through [private reporting](SECURITY.md), not issues.
 
 ## Getting set up
 
-You need Node.js 22 or newer (CI uses 24). No Cloudflare account is needed for local
+You need Node.js 22.22 or newer (CI uses 24). No Cloudflare account is needed for local
 development: Wrangler runs Workers and D1 locally.
 
 ```bash

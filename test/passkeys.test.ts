@@ -311,6 +311,20 @@ describe("accounts mode", () => {
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM webauthn_credentials").first("n")).toBe(0);
   });
 
+  it("labels an admin's passkey with their email, not their user id", async () => {
+    const adminCookie = await bootstrap();
+    const res = await postJson(
+      "/api/admin/passkeys/register/options",
+      {},
+      { "Content-Type": "application/json", Origin: ORIGIN, Cookie: adminCookie },
+      accountsEnv
+    );
+    expect(res.status).toBe(200);
+    expect(await json<{ options: { user: { name: string } } }>(res)).toMatchObject({
+      options: { user: { name: "admin@example.com" } },
+    });
+  });
+
   it("asks members to sign in again before enrolling on an old session", async () => {
     const adminCookie = await bootstrap();
     const bob = await member(adminCookie, "bob@example.com");

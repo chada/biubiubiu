@@ -10,13 +10,12 @@ import { I18nError, useI18n } from "@/lib/i18n";
 import {
   ensureRegistration,
   getExistingSubscription,
-  getStoredGroup,
   getUserId,
   isPushSupported,
   subscribeToPush,
   syncAppBadge,
 } from "@/lib/push";
-import type { ApiMe, ApiMessageList } from "@/lib/types";
+import type { ApiMe } from "@/lib/types";
 import { storageKey } from "@/lib/storage";
 
 export default function ClientLayout() {
@@ -123,8 +122,8 @@ export default function ClientLayout() {
     if (status !== "ready" || requests.blocked) return;
     const request = requests.read(true);
     let active = true;
-    void apiMe<ApiMessageList>("/messages?limit=1").then((list) => {
-      if (active) request.unread(list.unread);
+    void apiMe<{ unread: number }>("/summary").then((summary) => {
+      if (active) request.unread(summary.unread);
     }).catch((err: unknown) => {
       if (active && request.current() && !handleAccessError(err)) dispatch({ type: "failed", error: t.error(err, "common.loadFailed") });
     });
@@ -161,7 +160,7 @@ export default function ClientLayout() {
 
   const subscribe = useCallback(async () => {
     requests.invalidateAccess();
-    await subscribeToPush(getUserId(), getStoredGroup());
+    await subscribeToPush(getUserId());
     initialized.current = true;
     await refreshDevice();
   }, [requests, refreshDevice]);

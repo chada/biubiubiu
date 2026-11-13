@@ -44,7 +44,8 @@ export interface ApiMessage {
   aggregation?: { count: number; first_seen: number; last_seen: number };
 }
 
-export type EventSeverity = "info" | "success" | "warning" | "error" | "critical";
+export const EVENT_SEVERITIES = ["info", "success", "warning", "error", "critical"] as const;
+export type EventSeverity = (typeof EVENT_SEVERITIES)[number];
 
 export type EventSilenceField = "source" | "fingerprint" | "severity";
 
@@ -71,8 +72,8 @@ export interface ApiDevice {
   owner?: { id: string; email: string; name: string } | null;
   platform: string;
   disabled: boolean;
-  /** Disabled because it still waits for approval, not by an admin. */
   approval?: DeviceApproval;
+  /** Admin list only: true while awaiting approval (not when an admin disabled it). `approval` is authoritative. */
   pending: boolean;
   createdAt: number;
   updatedAt: number;
@@ -124,6 +125,7 @@ export interface ApiMe {
   groups: string[];
   mutedGroups: string[];
   approval?: DeviceApproval;
+  /** Legacy "not active" flag (pending or disabled); `approval` is authoritative. */
   pending: boolean;
   platform: string;
   createdAt: number;
@@ -193,6 +195,7 @@ export interface OwnDevice {
   group: string;
   mutedGroups: string[];
   approval?: DeviceApproval;
+  /** Legacy "not active" flag (pending or disabled); `approval` is authoritative. */
   pending: boolean;
   platform: string;
   createdAt: number;

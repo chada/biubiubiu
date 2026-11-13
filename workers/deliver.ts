@@ -84,10 +84,6 @@ function shrinkField(payload: PushPayload, field: 'body' | 'subtitle' | 'title')
 }
 
 /**
- * Builds the push payload and fits it into PAYLOAD_BUDGET_BYTES: drops `copy`, then
- * truncates body, subtitle and title. Throws PayloadTooLargeError when it still does not fit.
- */
-/**
  * Throws PayloadTooLargeError when `input` will not fit at send time. Archived messages
  * get a `messageId` (a UUID) at delivery, so the check reserves room for one.
  */
@@ -102,6 +98,10 @@ function addPasskeyFields(payload: PushPayload, input: MessageInput): void {
   if (input.passkeyText) payload.passkeyText = true;
 }
 
+/**
+ * Builds the push payload and fits it into PAYLOAD_BUDGET_BYTES: drops `copy`, then
+ * truncates body, subtitle and title. Throws PayloadTooLargeError when it still does not fit.
+ */
 export function buildPayload(input: MessageInput, messageId?: string): PushPayload {
   if (input.ciphertext) {
     const payload: PushPayload = { title: '', body: '', ciphertext: input.ciphertext, iv: input.iv ?? '' };
@@ -441,6 +441,8 @@ export async function deliverMessage(
       pushLogStatement(env.DB, {
         message_id: messageId,
         device_id: device.id,
+        device_version: device.notification_version,
+        device_identity: device.notification_identity,
         device_name: device.name,
         title: logTitle,
         status: 'skipped',
@@ -466,7 +468,7 @@ export async function realertMessage(
   input: MessageInput,
   target: SendTarget,
   options: DeliverOptions = {}
-): Promise<DeliveryResult & { silenced?: boolean }> {
+): Promise<DeliveryResult & { silenced?: boolean; closed?: boolean }> {
   const stillOpen = async () => Boolean(await env.DB.prepare(`SELECT 1 FROM realerts r JOIN messages m ON m.id = r.message_id
     WHERE m.id = ? AND m.closed_at IS NULL AND (m.deadline_at IS NULL OR m.deadline_at > ?)
       AND (m.expires_at IS NULL OR m.expires_at > ?)`)
@@ -480,7 +482,7 @@ export async function realertMessage(
     await ackRealert(env.DB, messageId);
     return { messageId, sent: 0, failed: 0, skipped: devices.length, total: devices.length, silenced: true };
   }
-  if (!(await stillOpen())) return { messageId, sent: 0, failed: 0, skipped: devices.length, total: devices.length };
+  if (!(await stillOpen())) return { messageId, sent: 0, failed: 0, skipped: devices.length, total: devices.length, closed: true };
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
   const { privateJWK } = await getVapidKeys(env);

@@ -124,6 +124,15 @@ beforeEach(async () => {
 });
 
 describe("subscription", () => {
+  it("answers 400, not 500, for a body that is not a JSON object", async () => {
+    for (const body of ["{not json", "null"]) {
+      const subscribe = await jsonCall("/api/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      expect(subscribe.status).toBe(400);
+      const patch = await jsonCall("/api/devices/any", { method: "PATCH", headers: authHeaders(), body });
+      expect(patch.status).toBe(400);
+    }
+  });
+
   it("registers a device and returns a stable device key", async () => {
     const first = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1" });
     expect(first.deviceKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -1419,6 +1428,28 @@ describe("device API", () => {
       headers: deviceHeaders(b.deviceSecret),
     });
     expect(detail.body.message.body).toBe("only b");
+  });
+
+  it("serves unread and groups from /api/me/summary and honours facets=0", async () => {
+    const first = await subscribe(`${PUSH_HOST}/first`, { anonymous: true });
+    const pending = await subscribe(`${PUSH_HOST}/pending`, { anonymous: true });
+    await send({ body: "a", group: "alpha" });
+    await send({ body: "b", group: "beta" });
+
+    const summary = await jsonCall<{ success: boolean; unread: number; groups: string[] }>("/api/me/summary", {
+      headers: deviceHeaders(first.deviceSecret),
+    });
+    expect(summary.status).toBe(200);
+    expect(summary.body).toMatchObject({ success: true, unread: 2, groups: ["alpha", "beta"] });
+    expect((await inbox(first.deviceSecret)).unread).toBe(summary.body.unread);
+
+    const bare = await inbox(first.deviceSecret, "?facets=0");
+    expect(bare.messages).toHaveLength(2);
+    expect(bare).toMatchObject({ groups: [], unread: 0 });
+
+    const empty = await jsonCall("/api/me/summary", { headers: deviceHeaders(pending.deviceSecret) });
+    expect(empty.body).toMatchObject({ unread: 0, groups: [] });
+    expect((await call("/api/me/summary", { headers: authHeaders() })).status).toBe(401);
   });
 
   it("shows a pending or disabled device an empty inbox", async () => {
