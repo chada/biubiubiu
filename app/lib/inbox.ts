@@ -59,8 +59,20 @@ export function sectionInbox(messages: ApiMessage[], open: ApiMessage[] = [], no
   return { needsYou, days };
 }
 
-/** Number of group avatar colours; see GROUP_COLORS in the inbox. */
-export const GROUP_HUES = 8;
+/** Avatar colours by groupHue(); the default group stays neutral. */
+export const GROUP_COLORS = [
+  "bg-violet-600",
+  "bg-cyan-600",
+  "bg-emerald-600",
+  "bg-pink-600",
+  "bg-amber-600",
+  "bg-sky-600",
+  "bg-rose-600",
+  "bg-teal-600",
+] as const;
+
+/** Number of group avatar colours. */
+export const GROUP_HUES = GROUP_COLORS.length;
 
 /** A stable colour index for a group name (FNV-1a hash). */
 export function groupHue(name: string): number {

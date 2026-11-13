@@ -289,7 +289,8 @@ removed long ago. The hourly cleanup deletes devices not seen for `DEVICE_INACTI
 | --- | --- |
 | `GET /api/me` · `PATCH /api/me` | This device (`id`, `name`, `deviceKey`, `groups`, `group`, `mutedGroups`, `approval`, `pending`, `claimVersion`, …); a device may change only `name` and `mutedGroups` |
 | `POST /api/me/seen` | Heartbeat (`204`). The service worker calls it at most hourly when a push arrives, so a device that only receives pushes still counts as seen |
-| `GET /api/me/messages` (`?group=&limit=&cursor=&open=`) | Sent or explicitly event-silenced messages for this device (not hidden, unexpired), with per-device `unread` and `nextCursor`. Event filters/grouping are described in [Events](events.md); `open=1` still lists only questions waiting for an answer |
+| `GET /api/me/messages` (`?group=&limit=&cursor=&open=&facets=`) | Sent or explicitly event-silenced messages for this device (not hidden, unexpired), with per-device `unread` and `nextCursor`. Event filters/grouping are described in [Events](events.md); `open=1` still lists only questions waiting for an answer; `facets=0` skips the `groups`/`unread` queries and returns `groups: []`, `unread: 0` |
+| `GET /api/me/summary` | `{ success, unread, groups }` for this device's visible inbox without fetching a page (`0` / `[]` while the device is not active) |
 | `GET /api/me/messages/:id` · `POST /api/me/messages/:id/read` · `POST /api/me/messages/:id/unread` · `POST /api/me/messages/read-all` | Detail and per-device read state |
 | `DELETE /api/me/messages/:id` | Hide the message on this device only; the archive keeps it |
 | `POST /api/me/messages/:id/answer` | Answer a question with `{"choice": "…"}`; the first answer from any device wins, a later one gets `409`, one after the deadline `410` |
@@ -636,7 +637,7 @@ moves a device that another account owns; the response then has
 `"ownedByOther": true`. `GET /api/me` adds
 `"account": {"signedIn", "owner": "you" | "other" | "none", "userId"?, "email"?, "name"?}`;
 `userId` is the signed-in account's stable ID, not the other owner's identity.
-`/api/me/messages*` needs the device's owner signed in: otherwise `401` with
+`/api/me/messages*` and `/api/me/summary` need the device's owner signed in: otherwise `401` with
 `"reason": "sign_in_required"`, or `403` with `"reason": "claim_required"`.
 
 **Personal tokens** can only send. Whatever the target (`deviceKeys`,

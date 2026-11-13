@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { apiJson } from "@/lib/api";
 import { usePagedRequests, useSubmitOnce } from "@/lib/admin-requests";
 import { formatRelative } from "@/lib/format";
-import type { ApiMessage, ApiMessageList, EventSeverity } from "@/lib/types";
+import { EVENT_SEVERITIES as SEVERITIES, type ApiMessage, type ApiMessageList, type EventSeverity } from "@/lib/types";
 import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
 import type { Route } from "./+types/messages";
 
@@ -30,7 +30,6 @@ const RANGES: Record<string, { ms: number; label: MessageKey }> = {
   "30d": { ms: 30 * 24 * 3600_000, label: "activity.filter.last30d" },
 };
 
-const SEVERITIES: EventSeverity[] = ["info", "success", "warning", "error", "critical"];
 
 export default function Messages() {
   const { t, locale } = useI18n();

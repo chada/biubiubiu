@@ -6,10 +6,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { apiJson } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import type { EventSilenceField, EventSilenceRule, EventSeverity } from "@/lib/types";
+import { EVENT_SEVERITIES as SEVERITIES, type EventSilenceField, type EventSilenceRule, type EventSeverity } from "@/lib/types";
 
 const FIELDS: EventSilenceField[] = ["source", "fingerprint", "severity"];
-const SEVERITIES: EventSeverity[] = ["info", "success", "warning", "error", "critical"];
 
 export function SilenceSettings() {
   const { t } = useI18n();

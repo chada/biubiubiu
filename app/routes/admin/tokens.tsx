@@ -84,10 +84,14 @@ export default function Tokens() {
   );
 
   const copy = useCallback(async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }, []);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      setError(t.error(err, "common.actionFailed"));
+    }
+  }, [t]);
 
   return (
     <div className="space-y-4">

@@ -70,7 +70,7 @@ Web Push 的限制见 [Bark 兼容端点](../api.md#bark-compatible-endpoints)�
 
 ## 技术栈
 
-React 19 · React Router 7 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
+React 19 · React Router 8 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
 Workers · Cloudflare D1 · 基于 VAPID 的 Web Push（`@pushforge/builder`）
 
 ## 致谢

@@ -4,7 +4,7 @@ import { useToast } from "@/components/ui/toast";
 import { apiMe } from "@/lib/api";
 import { useClient } from "@/lib/client";
 import { metaTranslator, useI18n } from "@/lib/i18n";
-import type { ApiMe, ApiMessageList } from "@/lib/types";
+import type { ApiMe } from "@/lib/types";
 import type { Route } from "./+types/me-muted";
 
 export function meta({ matches }: Route.MetaArgs) {
@@ -26,7 +26,7 @@ export default function MeMuted() {
     if (status !== "ready" || !device || device.pending || requests.blocked) return;
     const request = requests.read();
     let active = true;
-    apiMe<ApiMessageList>("/messages?limit=1")
+    apiMe<{ groups: string[] }>("/summary")
       .then((data) => { if (active && request.current()) setSeen(data.groups); })
       .catch((err: unknown) => { if (active && request.current()) handleAccessError(err); });
     return () => { active = false; };

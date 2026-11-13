@@ -5,7 +5,6 @@ import { storageKey } from "./storage";
 
 const USER_ID_KEY = () => storageKey("user-id");
 const DEVICE_KEY_KEY = () => storageKey("device-key");
-const GROUP_KEY = () => storageKey("group");
 const PENDING_KEY = () => storageKey("device-pending");
 
 export interface Registration {
@@ -48,10 +47,6 @@ function getStoredPending(): boolean {
   return localStorage.getItem(PENDING_KEY()) === "1";
 }
 
-export function getStoredGroup(): string {
-  return localStorage.getItem(GROUP_KEY()) ?? "default";
-}
-
 export function deviceName(): string {
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
   if (/iPhone/i.test(ua)) return "iPhone";
@@ -64,24 +59,21 @@ export function deviceName(): string {
 
 function rememberRegistration(
   userId: string,
-  group: string,
   deviceKey: string,
   deviceSecret: string,
   pending: boolean
 ): void {
   localStorage.setItem(DEVICE_KEY_KEY(), deviceKey);
-  localStorage.setItem(GROUP_KEY(), group);
   localStorage.setItem(PENDING_KEY(), pending ? "1" : "0");
   if (deviceSecret) setDeviceSecret(deviceSecret);
   // Mirror into IndexedDB so the service worker can re-register after
   // a push subscription change.
-  idbSet("registration", { userId, group, deviceKey, deviceSecret, name: deviceName() }).catch(() => {});
+  idbSet("registration", { userId, deviceKey, deviceSecret, name: deviceName() }).catch(() => {});
 }
 
 async function registerOnServer(
   subscription: PushSubscription,
-  userId: string,
-  group: string
+  userId: string
 ): Promise<Registration> {
   // A browser signed in to the admin dashboard sends its session cookie, and the
   // server approves the device right away.
@@ -92,7 +84,6 @@ async function registerOnServer(
     body: JSON.stringify({
       ...subscription.toJSON(),
       userId,
-      group,
       deviceSecret: getDeviceSecret() || undefined,
       name: deviceName(),
       platform: navigator.platform || "",
@@ -102,7 +93,6 @@ async function registerOnServer(
     deviceKey?: string;
     deviceSecret?: string;
     pending?: boolean;
-    group?: string;
     error?: string;
   };
   if (!res.ok || !data.deviceKey) {
@@ -111,13 +101,12 @@ async function registerOnServer(
   // The server only returns a secret when it issues a new one; keep the old one otherwise.
   const deviceSecret = data.deviceSecret || getDeviceSecret();
   const pending = Boolean(data.pending);
-  rememberRegistration(userId, data.group || group, data.deviceKey, deviceSecret, pending);
+  rememberRegistration(userId, data.deviceKey, deviceSecret, pending);
   return { deviceKey: data.deviceKey, pending };
 }
 
 export async function subscribeToPush(
-  userId: string,
-  group: string
+  userId: string
 ): Promise<{ subscription: PushSubscription } & Registration> {
   const registration = await navigator.serviceWorker.ready;
   const vapidKey = await getVapidKey();
@@ -125,7 +114,7 @@ export async function subscribeToPush(
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidKey),
   });
-  const result = await registerOnServer(subscription, userId, group);
+  const result = await registerOnServer(subscription, userId);
   return { subscription, ...result };
 }
 
@@ -180,7 +169,7 @@ export async function ensureRegistration(userId: string): Promise<Registration |
   if (stored && getDeviceSecret() && !pending && inSync) return { deviceKey: stored, pending };
   if (!inSync && mirrored?.deviceSecret) setDeviceSecret(mirrored.deviceSecret);
   try {
-    return await registerOnServer(existing, userId, getStoredGroup());
+    return await registerOnServer(existing, userId);
   } catch (err) {
     // Offline fallback requires both credentials; otherwise registration must be retried.
     if (stored && getDeviceSecret()) return { deviceKey: stored, pending };

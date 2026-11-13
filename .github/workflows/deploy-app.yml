@@ -11,6 +11,9 @@ on:
       - workers/**
       - migrations/**
       - public/**
+      # Compiled into the build (version, commit) and used to pick the wrangler config.
+      - scripts/build-info.mjs
+      - scripts/wrangler.mjs
       - package.json
       - package-lock.json
       - wrangler.jsonc

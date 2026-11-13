@@ -1,9 +1,8 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
-import type { ApiMessage, EventSeverity } from "@/lib/types";
+import { EVENT_SEVERITIES as SEVERITIES, type ApiMessage } from "@/lib/types";
 
-const SEVERITIES: EventSeverity[] = ["info", "success", "warning", "error", "critical"];
 
 export function EventBadges({ message }: { message: ApiMessage }) {
   const { t } = useI18n();

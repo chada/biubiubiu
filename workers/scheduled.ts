@@ -95,7 +95,8 @@ export async function runDueRealerts(
         continue;
       }
       const result = await realertMessage(env, row.message_id, input, target, options);
-      if (result.silenced) skipped++;
+      // Silenced, already closed/expired, or every send canceled: nothing was pushed.
+      if (result.silenced || result.closed || result.sent + result.failed === 0) skipped++;
       else sent++;
     } catch {
       /* best effort: the next re-alert tries again */

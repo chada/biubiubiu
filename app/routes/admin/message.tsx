@@ -39,10 +39,14 @@ export default function AdminMessage() {
 
   const copyContent = useCallback(async () => {
     if (!message) return;
-    await navigator.clipboard.writeText(copyText(message, decrypted));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }, [message, decrypted]);
+    try {
+      await navigator.clipboard.writeText(copyText(message, decrypted));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      setError(t.error(err, "common.actionFailed"));
+    }
+  }, [message, decrypted, t]);
 
   const handleDelete = useCallback(async () => {
     if (!message) return;

@@ -3,7 +3,7 @@
 	// Your own settings (name, domain, database_id) can live in a gitignored
 	// wrangler.local.jsonc, which build, dev, migrate and deploy use when it exists.
 	"name": "biubiubiu",
-	"compatibility_date": "2025-06-01",
+	"compatibility_date": "2026-09-01",
 	"compatibility_flags": ["nodejs_compat"],
 	"main": "./workers/app.ts",
 	// Serve from your own domain instead of *.workers.dev:

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { deliverMessage, realertMessage } from '../workers/deliver';
 import { runDueRealerts } from '../workers/scheduled';
 import { InvalidMetadataError } from '../workers/event-metadata';
+import { listDeviceEventMessages } from '../workers/event-store';
 import { normalizeMessage } from '../workers/message';
-import { countDeviceUnread, getDeviceMessage, hideDeviceMessage, listDeviceMessages, markDeviceMessageRead, pruneDeliveryLogs } from '../workers/store';
+import { countDeviceUnread, getDeviceMessage, hideDeviceMessage, markDeviceMessageRead, pruneDeliveryLogs } from '../workers/store';
 import type { Env } from '../workers/types';
 import { FIXTURES } from './fixtures';
 
@@ -122,7 +123,7 @@ describe('silenced delivery', () => {
              ('silenced', 'other', 'skipped', 'silence:rule-1', ?),
              ('ordinary', 'phone', 'realert', NULL, ?)`)
       .bind(now - 1000, now - 2000, now - 1000, now - 2000).run();
-    expect((await listDeviceMessages(db, 'phone')).messages.map((m) => m.id)).toEqual(['silenced']);
+    expect((await listDeviceEventMessages(db, 'phone')).messages.map((m) => m.id)).toEqual(['silenced']);
     expect(await countDeviceUnread(db, 'phone')).toBe(1);
     expect((await getDeviceMessage(db, 'phone', 'ordinary'))).toBeNull();
     await markDeviceMessageRead(db, 'phone', 'silenced');
@@ -131,8 +132,8 @@ describe('silenced delivery', () => {
     expect(await pruneDeliveryLogs(db, now + 1)).toBe(2);
     expect((await getDeviceMessage(db, 'phone', 'silenced'))?.id).toBe('silenced');
     expect(await hideDeviceMessage(db, 'phone', 'silenced')).toBe(1);
-    expect((await listDeviceMessages(db, 'phone')).messages).toHaveLength(0);
-    expect((await listDeviceMessages(db, 'other')).messages).toHaveLength(1);
+    expect((await listDeviceEventMessages(db, 'phone')).messages).toHaveLength(0);
+    expect((await listDeviceEventMessages(db, 'other')).messages).toHaveLength(1);
   });
 
   it('does not schedule silenced critical re-alerts, and cancels existing ones when a rule appears', async () => {

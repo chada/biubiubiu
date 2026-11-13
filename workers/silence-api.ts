@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { errorResponse, requireScope, type AppEnv } from './auth';
+import { SEVERITIES } from './event-metadata';
 
 type SilenceField = 'source' | 'fingerprint' | 'severity';
 
@@ -14,7 +15,6 @@ interface SilenceRule {
 const MAX_RULES = 100;
 const MAX_SOURCE_LENGTH = 100;
 const MAX_FINGERPRINT_LENGTH = 200;
-const SEVERITIES = new Set(['info', 'success', 'warning', 'error', 'critical']);
 
 function parseRule(body: unknown): Pick<SilenceRule, 'field' | 'value' | 'source'> | string {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Expected a JSON object.';
@@ -26,7 +26,7 @@ function parseRule(body: unknown): Pick<SilenceRule, 'field' | 'value' | 'source
   if (!trimmedValue || Array.from(trimmedValue).length > maxLength) {
     return `Silence value must be 1-${maxLength} characters.`;
   }
-  if (field === 'severity' && !SEVERITIES.has(trimmedValue)) return 'Invalid severity.';
+  if (field === 'severity' && !(SEVERITIES as readonly string[]).includes(trimmedValue)) return 'Invalid severity.';
   if (source !== undefined && source !== null && typeof source !== 'string') return 'Source must be a string.';
   const trimmedSource = typeof source === 'string' ? source.trim() : null;
   if (trimmedSource !== null && (!trimmedSource || Array.from(trimmedSource).length > MAX_SOURCE_LENGTH)) {

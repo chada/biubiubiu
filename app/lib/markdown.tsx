@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { safeHref } from "@/lib/utils";
 
 const INLINE_PATTERNS: Array<{
   regex: RegExp;
@@ -26,11 +27,16 @@ const INLINE_PATTERNS: Array<{
   },
   {
     regex: /\[([^\]]+)\]\(([^)\s]+)\)/,
-    render: (m, key) => (
-      <a key={key} href={m[2]} target="_blank" rel="noreferrer" className="text-primary underline">
-        {m[1]}
-      </a>
-    ),
+    render: (m, key) => {
+      const href = safeHref(m[2]);
+      // A disallowed scheme (javascript:, data:, ...) stays visible as text, never a link.
+      if (!href) return <span key={key}>{m[1]} ({m[2]})</span>;
+      return (
+        <a key={key} href={href} target="_blank" rel="noreferrer" className="text-primary underline">
+          {m[1]}
+        </a>
+      );
+    },
   },
 ];
 

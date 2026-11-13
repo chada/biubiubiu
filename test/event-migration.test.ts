@@ -1,6 +1,6 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { listDeviceMessages, listMessages } from '../workers/store';
+import { listDeviceEventMessages, listEventMessages } from '../workers/event-store';
 
 describe('event metadata migration', () => {
   it('upgrades populated older databases without changing message or device read state', async () => {
@@ -17,11 +17,11 @@ describe('event metadata migration', () => {
       .bind('old-schedule', scheduledPayload, 30, 10).run();
 
     await applyD1Migrations(db, env.TEST_MIGRATIONS);
-    const list = await listMessages(db);
+    const list = await listEventMessages(db);
     expect(list.messages).toHaveLength(2);
     expect(list.messages[0]).toMatchObject({ id: 'old-question', answer: 'No', source: null, severity: null,
       fingerprint: null, data: null, event_owner: '', silenced: 0 });
-    const device = await listDeviceMessages(db, 'old-device');
+    const device = await listDeviceEventMessages(db, 'old-device');
     expect(device.unread).toBe(1);
     expect(device.messages.find((message) => message.id === 'old-message')?.read).toBe(1);
     const scheduled = await db.prepare('SELECT payload FROM scheduled WHERE id = ?').bind('old-schedule')

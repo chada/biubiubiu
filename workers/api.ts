@@ -25,8 +25,8 @@ import {
 import { accountApi, endUserSession, gateResponse, optionalUser, principalAccount } from './account-api';
 import { getUserById, listUsersWithDeviceCounts } from './account-store';
 import { isAccountsMode } from './accounts';
-import { listDeviceEventMessages, listEventMessages, type EventListOptions } from './event-store';
-import { InvalidMetadataError } from './event-metadata';
+import { getDeviceInboxSummary, listDeviceEventMessages, listEventMessages, type EventListOptions } from './event-store';
+import { InvalidMetadataError, SEVERITIES } from './event-metadata';
 import { silenceApi } from './silence-api';
 import { TEMPLATE_NAMES, applyTemplate, isTemplateName, readWebhookPayload } from './templates';
 import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
@@ -151,7 +151,7 @@ function publicDevice(device: DeviceRow, groups: string[]) {
     platform: device.platform,
     approval: deviceApproval(device.disabled),
     disabled: Boolean(device.disabled),
-    /** Disabled because it still waits for approval, not by an admin. */
+    /** Admin list only: true while awaiting approval. Other APIs use the legacy "not active" meaning; `approval` is authoritative. */
     pending: device.disabled === DEVICE_PENDING,
     createdAt: device.created_at,
     updatedAt: device.updated_at,
@@ -269,9 +269,9 @@ api.post('/api/subscribe', async (c) => {
     name?: string;
     platform?: string;
     deviceSecret?: string;
-  }>();
+  }>().catch(() => null);
   // A client-supplied `group` or `tags` is ignored: only an admin puts devices in groups.
-  if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
+  if (!body || !body.endpoint || !body.keys?.p256dh || !body.keys?.auth) {
     return errorResponse(400, 'Missing endpoint or keys');
   }
 
@@ -368,6 +368,7 @@ api.post('/api/subscribe', async (c) => {
     group: (await groupsOfDevice(c.env.DB, row.id))[0] ?? '',
     userId: row.user_id,
     approval: deviceApproval(saved.disabled),
+    // Legacy "not active" flag (pending or disabled), kept for installed clients; `approval` is authoritative.
     pending: Boolean(saved.disabled),
     ...(isAccountsMode(c.env) ? { owned: Boolean(user) && saved.owner_id === user?.userId, ownedByOther: Boolean(saved.owner_id && saved.owner_id !== user?.userId) } : {}),
     ...(deviceSecret ? { deviceSecret } : {}),
@@ -406,7 +407,7 @@ function eventListOptions(c: Context<AppEnv>): EventListOptions | Response {
   if (error instanceof Response) return error;
   const [limit, before, since, until] = values as (number | undefined)[];
   const severity = c.req.query('severity');
-  if (severity !== undefined && !['info', 'success', 'warning', 'error', 'critical'].includes(severity)) {
+  if (severity !== undefined && !(SEVERITIES as readonly string[]).includes(severity)) {
     return errorResponse(400, 'Invalid severity');
   }
   return {
@@ -445,6 +446,7 @@ const inboxGate: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   return next();
 };
+api.use('/api/me/summary', inboxGate);
 api.use('/api/me/messages', inboxGate);
 api.use('/api/me/messages/*', inboxGate);
 api.route('/', silenceApi);
@@ -547,6 +549,7 @@ function selfDevice(device: DeviceRow, groups: string[]) {
     mutedGroups: parseJsonArray(device.muted_groups),
     claimVersion: device.claim_version,
     approval: deviceApproval(device.disabled),
+    // Legacy "not active" flag (pending or disabled), kept for installed clients; `approval` is authoritative.
     pending: Boolean(device.disabled),
     platform: device.platform,
     createdAt: device.created_at,
@@ -600,8 +603,19 @@ api.get('/api/me/messages', async (c) => {
   const options = eventListOptions(c);
   if (options instanceof Response) return options;
   // Questions still waiting for an answer, however old: the inbox pins them on top.
-  const result = await listDeviceEventMessages(c.env.DB, device.id, { ...options, open: c.req.query('open') === '1' });
+  // facets=0 skips the groups/unread queries for callers that only need the page.
+  const result = await listDeviceEventMessages(c.env.DB, device.id, {
+    ...options, open: c.req.query('open') === '1', facets: c.req.query('facets') !== '0',
+  });
   return c.json({ success: true, ...result });
+});
+
+// Just the groups and unread count, for the layout badge and the muted-groups picker.
+api.get('/api/me/summary', async (c) => {
+  const device = c.get('device');
+  if (device.disabled) return c.json({ success: true, unread: 0, groups: [] });
+  const { unread, groups } = await getDeviceInboxSummary(c.env.DB, device.id);
+  return c.json({ success: true, unread, groups });
 });
 
 api.post('/api/me/messages/read-all', async (c) => {
@@ -872,9 +886,13 @@ api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
     tags?: unknown;
     disabled?: boolean;
     ownerId?: string | null;
-  }>();
+  }>().catch(() => null);
+  if (!body || typeof body !== 'object') return errorResponse(400, 'Invalid JSON body');
   const device = await getDeviceById(c.env.DB, c.req.param('id'));
   if (!device) return errorResponse(404, 'Device not found');
+  if (body.mutedGroups !== undefined && !Array.isArray(body.mutedGroups)) {
+    return errorResponse(400, 'mutedGroups must be an array');
+  }
   if (body.tags !== undefined) return errorResponse(400, 'tags were merged into device groups: use groups');
 
   // `groups` replaces the device's memberships; the older `group` sets exactly one. Existing groups only.

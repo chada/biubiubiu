@@ -111,12 +111,11 @@ supported parameters and Web Push limitations.
 - [Changelog](CHANGELOG.md) — what each release changed ([releases](https://github.com/chada/biubiubiu/releases))
 - [AI agents](doc/agents.md) — MCP setup, the notify skill, Claude Code hooks
 - [Developer events](doc/events.md) — metadata, repeat grouping, silences and MCP search
-- [Dependency audit](doc/dependency-audit.md) — dated findings and runtime-exposure assessment (2026-11-01)
 - [Platform notes](doc/platforms.md) — iOS setup and Web Push limitations
 
 ## Tech stack
 
-React 19 · React Router 7 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
+React 19 · React Router 8 · shadcn/ui · Tailwind CSS 4 · Hono · Cloudflare
 Workers · Cloudflare D1 · Web Push with VAPID (`@pushforge/builder`)
 
 ## Acknowledgements

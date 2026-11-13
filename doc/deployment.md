@@ -3,7 +3,7 @@
 [← Back to README](../README.md)
 
 biubiubiu is a single Cloudflare Worker (API + web app) backed by a D1
-database. You need Node.js 20+ and a Cloudflare account.
+database. You need Node.js 22.22 or newer and a Cloudflare account.
 
 ## Local development
 

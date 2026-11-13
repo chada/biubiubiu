@@ -23,8 +23,16 @@ event=$(jq -r '.hook_event_name // empty' <<<"$input")
 session=$(jq -r '.session_id // "none"' <<<"$input")
 pending="${TMPDIR:-/tmp}/biubiubiu-claude/$session"
 tool=$(jq -r '.tool_name // empty' <<<"$input")
+# shasum ships with macOS, sha1sum with most Linux; with neither, every request of a tool
+# shares one key (still matched by tool name).
+hash() {
+  if command -v shasum >/dev/null; then shasum
+  elif command -v sha1sum >/dev/null; then sha1sum
+  else cat >/dev/null; echo 0000000000000000
+  fi
+}
 # Identifies a request across PermissionRequest and PostToolUse (answers are added later).
-key=$(jq -cS '[.tool_name, (.tool_input | objects | del(.answers))]' <<<"$input" | shasum | cut -c1-16)
+key=$(jq -cS '[.tool_name, (.tool_input | objects | del(.answers))]' <<<"$input" | hash | cut -c1-16)
 
 api() { # method path [json]
   curl -sS --max-time 70 -X "$1" "$BIUBIUBIU_URL$2" \

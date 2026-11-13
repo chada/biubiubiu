@@ -20,7 +20,7 @@ import * as messageCrypto from "../../app/lib/crypto";
 
 vi.mock("../../app/lib/push", () => ({
   ensureRegistration: vi.fn(), getExistingSubscription: vi.fn(),
-  getUserId: () => "browser", getStoredGroup: () => "default", isPushSupported: () => true,
+  getUserId: () => "browser", isPushSupported: () => true,
   subscribeToPush: vi.fn(async () => {}), syncAppBadge: vi.fn(), closeNotification: vi.fn(),
   getPermissionState: () => "granted", isIos: () => false, isAndroid: () => false, isStandalone: () => true,
 }));
@@ -132,6 +132,7 @@ beforeEach(() => {
     if (method === "POST" && path.endsWith("/answer/challenge")) return Promise.resolve(json({ options: { challenge: "test", rpId: "pwa.test" } }));
     if (method === "POST" && path.endsWith("/answer")) return Promise.resolve(json({ question: { answer: "yes", answeredAt: 1, answeredBy: "phone", verified: true }, unread: 0 }));
     if ((method === "POST" && (path.endsWith("/read-all") || path.endsWith("/read") || path.endsWith("/unread"))) || method === "DELETE") return Promise.resolve(json({ unread: path.endsWith("/unread") ? 6 : 0 }));
+    if (path === "/api/me/summary") return Promise.resolve(json({ unread: list.unread, groups: list.groups }));
     if (path.startsWith("/api/me/messages?")) return Promise.resolve(json(path.includes("open=1") ? open : list));
     if (path.startsWith("/api/me/messages/")) return Promise.resolve(json({ message: detail }));
     throw new Error(`Unexpected request ${method} ${path}`);
@@ -156,8 +157,8 @@ describe("new-main inbox and shared unread ordering", () => {
     expect(host.textContent).toContain("B-current"); expect(host.textContent).toContain("B-question");
   });
   it("does not restore an old layout unread after read-all", async () => {
-    await mount(); hold = (p) => p === "/api/me/messages?limit=1";
-    await act(async () => { void client.refreshDevice(); }); const old = take("limit=1");
+    await mount(); hold = (p) => p === "/api/me/summary";
+    await act(async () => { void client.refreshDevice(); }); const old = take("/summary");
     hold = () => false; list = page("initial", 0); await click("Mark all read");
     await reply(old, page("old", 8)); expect(client.unread).toBe(0);
   });
@@ -602,8 +603,8 @@ describe("new-main query modes and gesture regressions", () => {
     await reply(old, { unread: 99 }); expect(client.unread).toBe(7);
   });
   it("invalidates an old unread count when a swipe marks a row read", async () => {
-    list.messages[0].read = 0; await mount(); hold = (p) => p === "/api/me/messages?limit=1";
-    await act(async () => { void client.refreshDevice(); }); const old = take("limit=1");
+    list.messages[0].read = 0; await mount(); hold = (p) => p === "/api/me/summary";
+    await act(async () => { void client.refreshDevice(); }); const old = take("/summary");
     hold = () => false; list = page("initial", 0); await click("Read", await swipe("initial"));
     await reply(old, page("stale-count", 9)); expect(client.unread).toBe(0);
   });
@@ -741,7 +742,7 @@ describe("new-main typed/passkey reply and detail safety", () => {
     await mount(); expect(client.unread).toBe(5); detail = message("unread", { read: 0 });
     hold = (p) => p.endsWith("/read"); await act(async () => router.navigate("/messages/unread"));
     const receipt = take("/read", "POST"); await act(async () => client.refreshDevice());
-    hold = (p) => p.startsWith("/api/me/messages"); await reply(receipt, { unread: 0 });
+    hold = (p) => p.startsWith("/api/me/messages") || p === "/api/me/summary"; await reply(receipt, { unread: 0 });
     expect(client.unread).toBe(0); expect(client.requests.blocked).toBe(false);
   });
 });
@@ -803,7 +804,7 @@ describe("migration authentication recovery and pending verification", () => {
 describe("new-main settings intersections", () => {
   it("protects late group discovery when the account changes on muted settings", async () => {
     device.account = { signedIn: true, owner: "you", email: "alice@example.com", userId: "id-alice" };
-    hold = (p) => p === "/api/me/messages?limit=1"; await mount("/me/muted"); const reads = pending.splice(0);
+    hold = (p) => p === "/api/me/summary"; await mount("/me/muted"); const reads = pending.splice(0);
     device = { ...device, account: { signedIn: true, owner: "you", email: "bob@example.com", userId: "id-bob" } };
     list = { ...list, groups: ["Bob-only"], unread: 7 }; hold = () => false;
     await act(async () => client.refreshDevice());
@@ -883,8 +884,8 @@ it.each(["route", "account"])("isolates an old local decryption after a %s chang
 
 it("refreshes shared unread on a detail-page push without accepting the pre-push count", async () => {
   await mount("/messages/detail"); expect(client.unread).toBe(5);
-  hold = (p) => p === "/api/me/messages?limit=1";
-  await act(async () => { void client.refreshDevice(); }); const oldCount = take("limit=1");
+  hold = (p) => p === "/api/me/summary";
+  await act(async () => { void client.refreshDevice(); }); const oldCount = take("/summary");
   list = page("remote-change", 0); hold = () => false;
   await push(); expect(client.unread).toBe(0);
   await reply(oldCount, page("old-count", 7)); expect(client.unread).toBe(0);
@@ -919,7 +920,7 @@ it("does not let an older same-row mutation undo the latest read state", async (
   await reply(newer, { unread: 6 });
   await click("Read", await swipe("initial")); const latest = take("/read", "POST");
   await reply(latest, { unread: 5 });
-  hold = (p) => p.startsWith("/api/me/messages"); await reply(old, { unread: 6 });
+  hold = (p) => p.startsWith("/api/me/messages") || p === "/api/me/summary"; await reply(old, { unread: 6 });
   expect(button("Unread", await swipe("initial"))).toBeDefined();
 });
 
@@ -928,7 +929,7 @@ it("does not let an older read-all response overwrite a newer row unread result"
   await mount(); hold = (p, method) => method === "POST" && (p.endsWith("/read-all") || p.endsWith("/unread"));
   await click("Mark all read"); const bulk = take("/read-all", "POST");
   await click("Unread", await swipe("first")); const newer = take("/unread", "POST");
-  await reply(newer, { unread: 1 }); hold = (p) => p.startsWith("/api/me/messages"); await reply(bulk, { unread: 0 });
+  await reply(newer, { unread: 1 }); hold = (p) => p.startsWith("/api/me/messages") || p === "/api/me/summary"; await reply(bulk, { unread: 0 });
   expect(button("Read", await swipe("first"))).toBeDefined();
 });
 

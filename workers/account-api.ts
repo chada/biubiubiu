@@ -623,6 +623,7 @@ function ownDevice(device: DeviceRow, groups: string[]) {
     ...groupFields(groups),
     mutedGroups: parseJsonArray(device.muted_groups),
     approval: deviceApproval(device.disabled),
+    // Legacy "not active" flag (pending or disabled), kept for installed clients; `approval` is authoritative.
     pending: Boolean(device.disabled),
     platform: device.platform,
     createdAt: device.created_at,

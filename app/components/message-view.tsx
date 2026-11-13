@@ -10,6 +10,7 @@ import { type MessageKey, useI18n } from "@/lib/i18n";
 import { Markdown } from "@/lib/markdown";
 import { isQuestion, questionStatus, type QuestionStatus } from "@/lib/questions";
 import type { ApiMessage } from "@/lib/types";
+import { safeHref } from "@/lib/utils";
 
 export interface Decrypted {
   title?: string;
@@ -178,11 +179,14 @@ export function MessageView({
           ) : (
             <p className="text-base whitespace-pre-wrap break-words md:text-sm">{body}</p>
           ))}
-        {url && (
-          <a href={url} target="_blank" rel="noreferrer" className="block text-sm break-all text-primary underline">
-            {url}
-          </a>
-        )}
+        {url &&
+          (safeHref(url) ? (
+            <a href={safeHref(url)!} target="_blank" rel="noreferrer" className="block text-sm break-all text-primary underline">
+              {url}
+            </a>
+          ) : (
+            <p className="block text-sm break-all text-muted-foreground">{url}</p>
+          ))}
         <AnswerNote message={message} />
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{message.group_name}</Badge>

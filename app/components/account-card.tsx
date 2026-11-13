@@ -212,10 +212,14 @@ function SendTokens({ report }: { report: Report }) {
   const curl = `curl -X POST ${origin}/api/send -H "Authorization: Bearer ${created ?? "<TOKEN>"}" -H "Content-Type: application/json" -d '{"title":"Hi","body":"Hello"}'`;
 
   const copy = useCallback(async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }, []);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      report(t.error(err, "common.actionFailed"), true);
+    }
+  }, [report, t]);
 
   const active = tokens.filter((token) => !token.revokedAt);
 

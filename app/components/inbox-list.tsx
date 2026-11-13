@@ -8,7 +8,7 @@ import { choicesOf, needsPasskey } from "@/components/message-view";
 import { SwipeRow } from "@/components/swipe-row";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatListTime, formatTimeLeft } from "@/lib/format";
-import { DEADLINE_TEXT, dayKey, deadlineTone, groupHue, groupInitial, timeLeft, type DayKey, type InboxSections } from "@/lib/inbox";
+import { DEADLINE_TEXT, GROUP_COLORS, dayKey, deadlineTone, groupHue, groupInitial, timeLeft, type DayKey, type InboxSections } from "@/lib/inbox";
 import { stripMarkdown } from "@/lib/markdown-text";
 import { useI18n, type Locale, type MessageKey } from "@/lib/i18n";
 import { questionStatus } from "@/lib/questions";
@@ -172,17 +172,6 @@ const DAY_LABELS: Record<DayKey, MessageKey> = {
   earlier: "inbox.earlier",
 };
 
-/** Avatar colours by groupHue(); the default group stays neutral. */
-const GROUP_COLORS = [
-  "bg-violet-600",
-  "bg-cyan-600",
-  "bg-emerald-600",
-  "bg-pink-600",
-  "bg-amber-600",
-  "bg-sky-600",
-  "bg-rose-600",
-  "bg-teal-600",
-];
 
 function GroupAvatar({ message }: { message: ApiMessage }) {
   const [broken, setBroken] = useState(false);

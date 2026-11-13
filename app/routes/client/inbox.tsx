@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { BellIcon, ShareIcon, TerminalIcon } from "lucide-react";
+import { TerminalIcon } from "lucide-react";
 import { AccountPrompt } from "@/components/account-prompt";
 import { BiuLoader, BrandGlyph } from "@/components/brand";
 import { ErrorScreen, Onboarding, PendingScreen } from "@/components/client-screens";
@@ -10,11 +10,11 @@ import { notificationTag } from "@/components/message-view";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { apiMe } from "@/lib/api";
-import { FULL_HEIGHT, useClient } from "@/lib/client";
+import { useClient } from "@/lib/client";
 import { sectionInbox } from "@/lib/inbox";
 import { metaTranslator, useI18n } from "@/lib/i18n";
 import { scheduleDelete, undoDelete, usePendingDeletes } from "@/lib/deferred-deletes";
-import { closeNotification, getPermissionState, isIos, isPushSupported, isStandalone } from "@/lib/push";
+import { closeNotification } from "@/lib/push";
 import type { ApiMessage, ApiMessageList } from "@/lib/types";
 import { PULL_THRESHOLD, usePullToRefresh } from "@/lib/use-pull-refresh";
 import { useCopy, useSendTest } from "@/lib/feedback";
@@ -85,6 +85,7 @@ function MessageList() {
         openParams.delete("grouped");
         openParams.delete("occurrencesOf");
         openParams.set("open", "1");
+        openParams.set("facets", "0");
         // Open questions may be older than the first page; fetch them with it.
         const [data, open] = await Promise.all([
           apiMe<ApiMessageList>(`/messages?${params}`),
@@ -163,7 +164,7 @@ function MessageList() {
     const visible = (list: ApiMessage[]) => list.filter((m) => !pendingDeletes.has(m.id));
     return sectionInbox(visible(messages), visible(openQuestions));
   }, [messages, openQuestions, pendingDeletes]);
-  // Re-render on the minute so countdowns stay current and expired questions leave "Needs you".
+  // Re-render every 30 seconds so countdowns stay current and expired questions leave "Needs you".
   useTick(sections.needsYou.some((m) => m.deadline_at) ? 30_000 : null);
 
   const markAllRead = useCallback(async () => {
