@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/chada/biubiubiu/compare/v0.1.1...v0.2.0) (2026-11-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* ownership-changing device claims require expected account, device and claim-version preconditions. Apply migrations 0017 and 0018 with the corresponding Worker/client release. Administratively disabled devices cannot be removed through the owner API; password reset success and automatic sign-in results are separate. Historical unversioned notification receipts are not backfilled into closure delivery tasks.
+
+### Bug Fixes
+
+* state consistency hardening across three batches ([#39](https://github.com/chada/biubiubiu/issues/39)) ([b84a5a7](https://github.com/chada/biubiubiu/commit/b84a5a7bf8f0e08fe6a73fd846258923ebbc66e1))
+
 ## [0.1.1](https://github.com/chada/biubiubiu/compare/v0.1.0...v0.1.1) (2026-11-03)
 
 
