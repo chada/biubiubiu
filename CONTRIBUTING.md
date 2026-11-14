@@ -68,7 +68,8 @@ Versions are cut by [release-please](https://github.com/googleapis/release-pleas
 the commits merged since the last release; a maintainer merges it when a release is ready, which
 tags `vX.Y.Z` and publishes the GitHub release. That's why titles matter:
 
-- `feat:` adds a Features entry and bumps the minor version; `fix:` and `perf:` bump the patch.
+- `feat:` adds a Features entry; `fix:` and `perf:` add a fix entry. Until 1.0, all three bump
+  the patch version.
 - `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change (a minor bump until 1.0).
 - `docs:`, `chore:`, `test:`, `refactor:`, `ci:` and changes only under `site/` or `.github/`
   stay out of the changelog.

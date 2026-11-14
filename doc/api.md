@@ -229,7 +229,7 @@ Every endpoint below needs an API token (or the admin session) with the listed s
 # Send to every device
 curl -X POST https://push.example.com/api/send \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
-  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
+  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"https://example.com/releases/v2.3.1"}'
 
 # Device group / device targeting, badge, id-replace, TTL, schedule, encryption
 -d '{"body":"job done","toGroup":"vip","badge":1,"id":"deploy-status","ttl":3600}'
