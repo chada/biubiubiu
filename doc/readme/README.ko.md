@@ -16,11 +16,13 @@
 - **유연한 타겟 지정** — 전체 기기 브로드캐스트, 그룹 필터링, 지정한 기기(단일/복수)로 정밀하게 전송합니다.
 - **내장 메시지 센터** — 모든 푸시를 서버에 보관하며 Markdown 렌더링, 그룹 필터, 읽지 않음 배지, TTL 자동 만료를 지원합니다.
 - **알림 덮어쓰기 갱신** — 동일한 `id`를 재사용하여 기존 알림을 그 자리에서 업데이트합니다 (빌드 진행률 및 상태 변화 표시에 적합).
+- **개발자 이벤트** — 출처, 심각도, 구조화된 컨텍스트를 덧붙이고, 반복되는 이벤트는 발생 기록을 잃지 않고 묶으며, 시끄러운 이벤트는 받은편지함에 남긴 채 알림만 끌 수 있습니다([개발자 이벤트](../events.md)(영문) 참고).
 - **Webhook 템플릿** — `?template=github`만 붙이면 GitHub, Grafana, Alertmanager의 Webhook을 서버로 바로 받을 수 있습니다. Slack이나 Discord로 보낼 수 있는 도구도 그대로 연결되고, 임의의 JSON은 `{{플레이스홀더}}`로 매핑할 수 있습니다. ntfy를 지원하는 도구에서도 바로 발행할 수 있습니다.
+- **확인할 때까지 다시 알림** — critical 알림에 `retry`를 붙이면 누군가 열어 볼 때까지 몇 분 간격으로 다시 푸시합니다([다시 알림](../api.md#re-alerts) 참고).
 - **예약 푸시 전송** — `scheduledAt`으로 메시지를 큐에 등록하면 매분 실행되는 cron 스케줄러가 전달합니다.
 - **종단 간 암호화** — AES-CBC 페이로드를 기기에서 로컬 복호화하며, 서버는 오직 암호문만 저장합니다.
-- **MCP 네이티브 지원** — AI 에이전트가 `POST /mcp` 엔드포인트를 통해 알림 전송 및 상태 조회를 직접 수행할 수 있습니다.
-- **사람에게 질문** — 에이전트가 `ask_human`으로 응답 버튼(또는 직접 입력하는 답장 칸)이 달린 질문을 보내고, 답하는 즉시 결과를 받습니다. 터미널로 돌아가지 않고 잠금 화면에서 승인할 수 있습니다. 위험한 선택지는 패스키를 요구하도록 해 Face ID나 Touch ID로 확인해야만 인정되게 할 수 있습니다([API 레퍼런스](../api.md#questions) 참고).
+- **AI 에이전트를 위한 설계** — `POST /mcp`로 Model Context Protocol을 네이티브 지원하고, [에이전트 스킬](../../skills/biubiubiu-notify/SKILL.md)과 Claude Code 훅을 제공합니다. 에이전트가 작업을 마치거나 사용자가 필요할 때 알려 주며, Claude Code의 확인 요청을 휴대폰에서 허용, 거부하거나 답할 수 있습니다([AI 에이전트](../agents.md) 참고).
+- **사람에게 질문** — 에이전트가 `ask_human`으로 응답 버튼(또는 직접 입력하는 답장 칸)이 달린 질문을 보내고, 답하는 즉시 결과를 받으므로 터미널로 돌아갈 필요가 없습니다. 지원되는 환경에서는 알림 버튼으로, 그 외에는(iOS 포함) 앱에서 메시지를 열어 답할 수 있습니다. 위험한 선택지는 패스키를 요구하도록 해 Face ID나 Touch ID로 확인해야만 인정되게 할 수 있습니다([API 레퍼런스](../api.md#questions) 참고).
 - **선택형 사용자 계정** — 가족이나 팀과 서버 하나를 함께 사용: 초대제, 이메일 + 비밀번호 로그인, 각자의 기기와 받은편지함, 개인 전송 토큰 (Workers 유료 플랜 필요, [배포](../deployment.md#user-accounts-workers-paid) 참고).
 - **안정적인 전송 보장** — 실패 시 자동 재시도, 만료된 구독 자동 정리, 구독 자가 치유 및 기기별 상세 전송 로그 제공.
 
@@ -32,14 +34,16 @@
 
 ## 빠른 시작
 
+Node.js 22.22 이상이 필요합니다.
+
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # 마스터 키와 VAPID 키 입력
+npm run setup                    # 마스터 키와 VAPID 키를 .dev.vars에 기록
 npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
-앱을 열어 알림을 켠 뒤 '설정'에서 기기 키를 복사하세요. 관리 대시보드는 `/admin`에 있습니다.
+앱을 열어 알림을 켠 뒤 '설정'(또는 비어 있는 받은편지함)에서 이 기기의 키를 복사하세요. 관리 대시보드는 `/admin`에 있습니다.
 배포 준비가 되었다면 [배포 문서](../deployment.md)(영문)를 참고하세요.
 
 ## 알림 보내기
@@ -51,11 +55,21 @@ curl "https://push.example.com/<deviceKey>/빌드%20완료/모든%20테스트%20
 # JSON으로 모든 기기에 전송 (send 범위의 API 토큰)
 curl -X POST https://push.example.com/api/send \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
-  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
+  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"https://example.com/releases/v2.3.1"}'
 ```
 
 `push.example.com`을 자신의 도메인으로 바꾸세요. 모든 엔드포인트와 파라미터는
 [API 레퍼런스](../api.md)(영문)에서 확인할 수 있습니다.
+
+## AI 에이전트
+
+코딩 에이전트에 알림 스킬을 추가하면 작업이 끝나거나 실패하거나 사용자가 필요할 때 알려 줍니다.
+
+```bash
+npx skills add chada/biubiubiu --skill biubiubiu-notify
+```
+
+`/mcp`의 MCP 서버와 함께 쓰면 `send_notification`, `ask_human` 도구와 더불어 예약 전송, 메시지와 기기 목록 조회 및 검색 도구를 사용할 수 있습니다. 자격 증명, MCP 설정, Claude Code 훅은 [AI 에이전트](../agents.md)(영문)를 참고하세요.
 
 ## Bark API 호환
 
@@ -67,7 +81,10 @@ biubiubiu는 [Bark](https://github.com/Finb/Bark)의 URL 및 JSON API 스타일�
 ## 문서 (영문)
 
 - [API 레퍼런스](../api.md) — 인증, 엔드포인트, MCP, 암호화
-- [배포](../deployment.md) — 로컬 개발, 시크릿, D1, 사용자 지정 도메인
+- [배포](../deployment.md) — 로컬 개발, 시크릿, D1, 사용자 지정 도메인, 업데이트
+- [변경 내역](../../CHANGELOG.md) — 릴리스별 변경 사항([릴리스](https://github.com/chada/biubiubiu/releases))
+- [AI 에이전트](../agents.md) — MCP 설정, 알림 스킬, Claude Code 훅
+- [개발자 이벤트](../events.md) — 메타데이터, 반복 그룹화, 음소거 규칙, MCP 검색
 - [플랫폼 참고 사항](../platforms.md) — iOS 설정과 Web Push 제한
 
 ## 기술 스택

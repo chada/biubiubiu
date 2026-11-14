@@ -29,6 +29,8 @@ notifications.
   server with `?template=github`, accept anything that can post to Slack or Discord, or map
   any JSON with `{{placeholders}}`. Tools with built-in ntfy support can publish here too.
 - **Scheduled delivery** — queue messages with `scheduledAt` and let the per-minute cron deliver them.
+- **Re-alerts** — add `retry` to a critical notification and it is pushed again every few
+  minutes until someone opens it (see [Re-alerts](doc/api.md#re-alerts)).
 - **End-to-end encryption** — AES-CBC payloads decrypted locally on-device;
   the server only ever sees ciphertext.
 - **Built for AI agents** — native Model Context Protocol support via `POST /mcp`, an
@@ -58,6 +60,8 @@ See [Deployment](doc/deployment.md) for custom domains and manual setup.
 
 ## Quick start
 
+You need Node.js 22.22 or newer.
+
 ```bash
 npm install
 npm run setup                    # writes .dev.vars with a master key and VAPID keys
@@ -78,7 +82,7 @@ curl "https://push.example.com/<deviceKey>/Build%20finished/All%20tests%20passed
 # JSON, to every device (an API token with the send scope)
 curl -X POST https://push.example.com/api/send \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
-  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
+  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"https://example.com/releases/v2.3.1"}'
 ```
 
 Replace `push.example.com` with your own domain. Every endpoint and parameter is
@@ -94,7 +98,8 @@ npx skills add chada/biubiubiu --skill biubiubiu-notify
 ```
 
 Pair it with the MCP server at `/mcp` for the `send_notification` and `ask_human`
-tools. [AI agents](doc/agents.md) covers credentials, MCP setup and Claude Code hooks.
+tools, plus tools to schedule notifications and to list and search messages and
+devices. [AI agents](doc/agents.md) covers credentials, MCP setup and Claude Code hooks.
 
 ## Bark API compatibility
 

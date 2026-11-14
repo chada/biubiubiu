@@ -18,9 +18,10 @@
 - **就地覆盖更新** —— 指定相同 `id` 即可原地更新已有通知（非常适合展示构建进度与状态流转）。
 - **开发者事件** —— 附加来源、业务严重程度与结构化上下文；聚合重复事件但保留每次记录，可用静默规则停止推送而保留收件箱记录。详见[事件说明](../events.md)（英文）。
 - **Webhook 模板** —— 加上 `?template=github` 即可让 GitHub、Grafana、Alertmanager 的 Webhook 直接推送到你的服务器；凡是能发到 Slack 或 Discord 的工具也能直接接入，任意 JSON 还可以用 `{{占位符}}` 自行映射。内置 ntfy 支持的工具同样可以直接发布到这里。
+- **确认前反复提醒** —— 给 critical 通知加上 `retry`，它会每隔几分钟再推送一次，直到有人打开（见[重复提醒](../api.md#re-alerts)）。
 - **定时预约推送** —— 传入 `scheduledAt` 参数预排消息，由每分钟运行的 Cloudflare Cron 自动投递。
 - **端到端隐私加密** —— AES-CBC 载荷在终端本地解密，服务端全程仅存储密文。
-- **原生 MCP 支持** —— 提供 `POST /mcp` 端点，AI Agent（智能体）可直接调用发送与查询通知。
+- **为 AI 智能体而生** —— 通过 `POST /mcp` 原生支持 Model Context Protocol，另有 [Agent Skill](../../skills/biubiubiu-notify/SKILL.md) 和 Claude Code 钩子：智能体完成任务或需要你时会通知你，你还能在手机上允许、拒绝或回答 Claude Code 的提示（见 [AI 智能体](../agents.md)）。
 - **向你提问** —— 智能体调用 `ask_human` 推送带回答按钮（或文字回复框）的问题，你一作答它就立刻拿到结果，无需回到终端。支持通知按钮的平台可直接选择，iOS 则点击通知进入应用回答。高风险选项可要求通行密钥，经 Face ID 或 Touch ID 确认后才算数；未回答或超时不代表批准（见 [API 文档](../api.md#questions)）。
 - **可选的多用户账号** —— 与家人或团队共用一台服务器：邀请制、邮箱 + 密码登录、每人只看到自己的设备与收件箱，并可创建个人发送令牌（需 Workers 付费计划，见[部署](../deployment.md#user-accounts-workers-paid)）。
 - **可靠投递保障** —— 支持失败自动重试、失效订阅自动清理、订阅自愈机制以及详尽的设备投递日志。
@@ -33,14 +34,16 @@
 
 ## 快速开始
 
+需要 Node.js 22.22 或更高版本。
+
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # 填入主密钥和 VAPID 密钥
+npm run setup                    # 生成 .dev.vars，写入主密钥和 VAPID 密钥
 npm run db:migrate:local
 npm run dev                      # http://localhost:5173
 ```
 
-打开应用并启用通知，然后在「设置」中复制设备密钥。管理后台位于 `/admin`。准备上线？请参阅[部署文档](../deployment.md)（英文）。
+打开应用并启用通知，然后在「设置」（或空的收件箱）中复制本设备的密钥。管理后台位于 `/admin`。准备上线？请参阅[部署文档](../deployment.md)（英文）。
 
 ## 发送通知
 
@@ -51,10 +54,20 @@ curl "https://push.example.com/<deviceKey>/构建完成/所有测试通过"
 # JSON，发送给所有设备（需要带 send 权限的 API 令牌）
 curl -X POST https://push.example.com/api/send \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
-  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"/activity"}'
+  -d '{"title":"Deploy","body":"v2.3.1 is live","url":"https://example.com/releases/v2.3.1"}'
 ```
 
 请把 `push.example.com` 换成你自己的域名。所有端点和参数详见 [API 文档](../api.md)（英文）。
+
+## AI 智能体
+
+给编程智能体装上通知技能，它在完成、失败或需要你时就会通知你：
+
+```bash
+npx skills add chada/biubiubiu --skill biubiubiu-notify
+```
+
+再配合 `/mcp` 上的 MCP 服务器，即可使用 `send_notification` 和 `ask_human` 工具，以及定时发送、列出和搜索消息与设备的工具。凭据、MCP 配置和 Claude Code 钩子见 [AI 智能体](../agents.md)（英文）。
 
 ## 兼容 Bark API
 
@@ -65,7 +78,10 @@ Web Push 的限制见 [Bark 兼容端点](../api.md#bark-compatible-endpoints)�
 ## 文档（英文）
 
 - [API 文档](../api.md) —— 认证、端点、MCP、加密
-- [部署](../deployment.md) —— 本地开发、密钥、D1、自定义域名
+- [部署](../deployment.md) —— 本地开发、密钥、D1、自定义域名、更新
+- [更新日志](../../CHANGELOG.md) —— 每个版本的变更（[发布页](https://github.com/chada/biubiubiu/releases)）
+- [AI 智能体](../agents.md) —— MCP 配置、通知技能、Claude Code 钩子
+- [开发者事件](../events.md) —— 元数据、重复聚合、静默规则与 MCP 搜索
 - [平台说明](../platforms.md) —— iOS 设置与 Web Push 限制
 
 ## 技术栈
