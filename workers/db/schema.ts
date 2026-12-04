@@ -280,6 +280,7 @@ export const pushLogs = sqliteTable(
     index('idx_push_logs_device').on(table.deviceId, sql`${table.createdAt} DESC`),
     index('idx_push_logs_status').on(table.status, sql`${table.createdAt} DESC`),
     index('idx_push_logs_receipt').on(table.messageId, table.status, table.deviceId),
+    index('idx_push_logs_inbox').on(table.deviceId, table.status, table.readAt, table.messageId).where(sql`hidden = 0 AND status IN ('sent', 'skipped')`),
   ]
 );
 

@@ -21,41 +21,18 @@ export function InboxActions({ unread, onMarkAllRead, disabled }: { unread: numb
   return (
     <div className="-mr-2 flex items-center">
       {unread > 0 && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-11 text-primary"
-          aria-label={t("messages.markAllRead")}
-          title={t("messages.markAllRead")}
-          onClick={onMarkAllRead}
-          disabled={disabled}
-        >
+        <Button variant="ghost" size="icon" className="size-11 text-primary" aria-label={t("messages.markAllRead")} title={t("messages.markAllRead")} onClick={onMarkAllRead} disabled={disabled}>
           <CheckCheckIcon className="size-5" />
         </Button>
       )}
-      <Link
-        to="/me"
-        aria-label={t("nav.me")}
-        title={t("nav.me")}
-        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-11 text-primary")}
-      >
+      <Link to="/me" aria-label={t("nav.me")} title={t("nav.me")} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-11 text-primary")}>
         <SettingsIcon className="size-5" />
       </Link>
     </div>
   );
 }
 
-export function InboxTitle({
-  unread,
-  needCount,
-  actions,
-  ref,
-}: {
-  unread: number;
-  needCount: number;
-  actions: ReactNode;
-  ref?: Ref<HTMLDivElement>;
-}) {
+export function InboxTitle({ unread, needCount, actions, ref }: { unread: number; needCount: number; actions: ReactNode; ref?: Ref<HTMLDivElement> }) {
   const { t } = useI18n();
   return (
     <div ref={ref} className="flex items-start justify-between gap-2">
@@ -63,12 +40,7 @@ export function InboxTitle({
         <h1 className="text-[2rem] leading-tight font-bold tracking-tight">{t("nav.inbox")}</h1>
         <p className="text-sm text-muted-foreground">
           {unread > 0 ? t("messages.unread", { count: unread }) : t("messages.allRead")}
-          {needCount > 0 && (
-            <>
-              {" · "}
-              <span className="font-semibold text-primary">{t("inbox.needCount", { count: needCount })}</span>
-            </>
-          )}
+          {needCount > 0 && <>{" · "}<span className="font-semibold text-primary">{t("inbox.needCount", { count: needCount })}</span></>}
         </p>
       </div>
       {actions}
@@ -77,15 +49,7 @@ export function InboxTitle({
 }
 
 /** "All" plus one chip per group; only worth showing with more than one group. */
-export function GroupChips({
-  groups,
-  filter,
-  onFilter,
-}: {
-  groups: string[];
-  filter: string;
-  onFilter?: (group: string) => void;
-}) {
+export function GroupChips({ groups, filter, onFilter }: { groups: string[]; filter: string; onFilter?: (group: string) => void }) {
   const { t } = useI18n();
   if (groups.length < 2) return null;
   return (
@@ -95,10 +59,7 @@ export function GroupChips({
           key={g || "all"}
           type="button"
           aria-pressed={filter === g}
-          className={cn(
-            "h-9 shrink-0 rounded-full px-4 text-sm font-medium transition-colors",
-            filter === g ? "bg-foreground text-background" : "bg-muted text-foreground hover:bg-muted/70"
-          )}
+          className={cn("h-9 shrink-0 rounded-full px-4 text-sm font-medium transition-colors", filter === g ? "bg-foreground text-background" : "bg-muted text-foreground hover:bg-muted/70")}
           onClick={() => onFilter?.(g)}
         >
           {g || t("messages.all")}
@@ -109,14 +70,7 @@ export function GroupChips({
 }
 
 /** "Needs you" first, then the rest by day. `swiped` is the one row whose actions are showing. */
-export function InboxList({
-  sections,
-  swiped = null,
-  onSwipe,
-  onRead,
-  onDelete,
-  onOccurrence,
-}: {
+export function InboxList({ sections, swiped = null, onSwipe, onRead, onDelete, onOccurrence }: {
   sections: InboxSections;
   swiped?: string | null;
   onSwipe?: (id: string | null) => void;
@@ -125,90 +79,59 @@ export function InboxList({
   onOccurrence?: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const rowProps = (message: ApiMessage) => ({
-    message,
-    locale,
-    open: swiped === message.id,
-    onOpenChange: (open: boolean) => onSwipe?.(open ? message.id : null),
-    onRead: (m: ApiMessage, read: boolean) => onRead?.(m, read),
-    onDelete: (m: ApiMessage) => onDelete?.(m),
-    onOccurrence,
-  });
+  const renderList = (list: ApiMessage[], fixedDay?: DayKey) => (
+    <ul>
+      {list.map((message) => (
+        <li key={message.id}>
+          <MessageRow
+            message={message}
+            locale={locale}
+            day={fixedDay ?? dayKey(message.created_at)}
+            open={swiped === message.id}
+            onOpenChange={(open) => onSwipe?.(open ? message.id : null)}
+            onRead={(m, read) => onRead?.(m, read)}
+            onDelete={(m) => onDelete?.(m)}
+            onOccurrence={onOccurrence}
+          />
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="-mx-4">
       {sections.needsYou.length > 0 && (
         <section>
           <h2 className="px-4 pt-4 pb-1 text-[13px] font-semibold text-primary">{t("inbox.needsYou")}</h2>
-          <ul>
-            {sections.needsYou.map((message) => (
-              <li key={message.id}>
-                <MessageRow {...rowProps(message)} day={dayKey(message.created_at)} />
-              </li>
-            ))}
-          </ul>
+          {renderList(sections.needsYou)}
         </section>
       )}
       {sections.days.map(({ key, messages: list }) => (
         <section key={key}>
           <h2 className="px-4 pt-4 pb-1 text-[13px] font-semibold text-muted-foreground">{t(DAY_LABELS[key])}</h2>
-          <ul>
-            {list.map((message) => (
-              <li key={message.id}>
-                <MessageRow {...rowProps(message)} day={key} />
-              </li>
-            ))}
-          </ul>
+          {renderList(list, key)}
         </section>
       ))}
     </div>
   );
 }
 
-const DAY_LABELS: Record<DayKey, MessageKey> = {
-  today: "inbox.today",
-  yesterday: "inbox.yesterday",
-  week: "inbox.week",
-  earlier: "inbox.earlier",
-};
-
+const DAY_LABELS: Record<DayKey, MessageKey> = { today: "inbox.today", yesterday: "inbox.yesterday", week: "inbox.week", earlier: "inbox.earlier" };
 
 function GroupAvatar({ message }: { message: ApiMessage }) {
   const [broken, setBroken] = useState(false);
   if (message.icon && !broken) {
-    return (
-      <img
-        src={message.icon}
-        alt=""
-        className="size-10 shrink-0 rounded-xl bg-muted object-cover"
-        onError={() => setBroken(true)}
-      />
-    );
+    return <img src={message.icon} alt="" className="size-10 shrink-0 rounded-xl bg-muted object-cover" onError={() => setBroken(true)} />;
   }
   const group = message.group_name || "default";
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-10 shrink-0 place-items-center rounded-xl text-[15px] font-semibold text-white",
-        group === "default" ? "bg-zinc-500" : GROUP_COLORS[groupHue(group)]
-      )}
-    >
+    <span aria-hidden className={cn("grid size-10 shrink-0 place-items-center rounded-xl text-[15px] font-semibold text-white", group === "default" ? "bg-zinc-500" : GROUP_COLORS[groupHue(group)])}>
       {groupInitial(group)}
     </span>
   );
 }
 
-export function MessageRow({
-  message,
-  day,
-  locale,
-  open,
-  onOpenChange,
-  onRead,
-  onDelete,
-  onOccurrence,
-}: {
+export function MessageRow({ message, day, locale, open, onOpenChange, onRead, onDelete, onOccurrence }: {
   message: ApiMessage;
   day: DayKey;
   locale: Locale;
@@ -222,9 +145,7 @@ export function MessageRow({
   const encrypted = Boolean(message.encrypted);
   // Without a title the body becomes the headline.
   const body = message.body_type === "markdown" ? stripMarkdown(message.body) : message.body;
-  const headline = encrypted
-    ? message.title || t("messages.encryptedTitle")
-    : message.title || body || t("common.untitled");
+  const headline = encrypted ? message.title || t("messages.encryptedTitle") : message.title || body || t("common.untitled");
   const preview = encrypted ? t("messages.encryptedPreview") : message.title ? body : "";
   const question = questionStatus(message);
   const left = question === "open" && message.deadline_at ? timeLeft(message.deadline_at) : null;
@@ -240,25 +161,11 @@ export function MessageRow({
       open={open}
       onOpenChange={onOpenChange}
       actions={[
-        {
-          label: unread ? t("inbox.markRead") : t("inbox.markUnread"),
-          icon: unread ? <MailOpenIcon className="size-5" /> : <MailIcon className="size-5" />,
-          className: "bg-zinc-500",
-          onClick: () => onRead(message, unread),
-        },
-        {
-          label: t("common.delete"),
-          icon: <Trash2Icon className="size-5" />,
-          className: "bg-destructive",
-          onClick: () => onDelete(message),
-        },
+        { label: unread ? t("inbox.markRead") : t("inbox.markUnread"), icon: unread ? <MailOpenIcon className="size-5" /> : <MailIcon className="size-5" />, className: "bg-zinc-500", onClick: () => onRead(message, unread) },
+        { label: t("common.delete"), icon: <Trash2Icon className="size-5" />, className: "bg-destructive", onClick: () => onDelete(message) },
       ]}
     >
-      <Link
-        to={`/messages/${message.id}`}
-        draggable={false}
-        className="flex gap-3 px-4 pt-3 select-none active:bg-muted/60 [-webkit-touch-callout:none]"
-      >
+      <Link to={`/messages/${message.id}`} draggable={false} className="flex gap-3 px-4 pt-3 select-none active:bg-muted/60 [-webkit-touch-callout:none]">
         <GroupAvatar message={message} />
         <div className="min-w-0 flex-1 border-b pb-3">
           <div className="flex items-baseline justify-between gap-2">
@@ -268,31 +175,17 @@ export function MessageRow({
             </p>
             <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
               {left ? (
-                <span className={cn("font-semibold", DEADLINE_TEXT[deadlineTone(left)])}>
-                  {formatTimeLeft(left, locale)}
-                </span>
+                <span className={cn("font-semibold", DEADLINE_TEXT[deadlineTone(left)])}>{formatTimeLeft(left, locale)}</span>
               ) : (
-                <time dateTime={new Date(message.created_at).toISOString()}>
-                  {formatListTime(message.created_at, locale, day)}
-                </time>
+                <time dateTime={new Date(message.created_at).toISOString()}>{formatListTime(message.created_at, locale, day)}</time>
               )}
-              {unread && (
-                <>
-                  <span className="size-2.5 rounded-full bg-primary" aria-hidden />
-                  <span className="sr-only">{t("inbox.markUnread")}</span>
-                </>
-              )}
+              {unread && <><span className="size-2.5 rounded-full bg-primary" aria-hidden /><span className="sr-only">{t("inbox.markUnread")}</span></>}
             </span>
           </div>
           {preview && <p className="mt-0.5 line-clamp-2 text-sm break-words text-muted-foreground">{preview}</p>}
           {(question || level || group || (!encrypted && (message.source || message.severity || message.silenced))) && (
             <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {passkey && (
-                <span className={TAG_QUESTION}>
-                  <KeyRoundIcon className="size-3" aria-hidden />
-                  {t("inbox.passkey")}
-                </span>
-              )}
+              {passkey && <span className={TAG_QUESTION}><KeyRoundIcon className="size-3" aria-hidden />{t("inbox.passkey")}</span>}
               {question === "open" && answerHint && <span className={cn(TAG_QUESTION, "max-w-full truncate")}>{answerHint}</span>}
               {question === "answered" && (
                 <span className={cn(TAG, "max-w-full truncate bg-green-500/15 text-green-700 dark:text-green-400")}>
@@ -301,14 +194,7 @@ export function MessageRow({
               )}
               {question === "expired" && <span className={cn(TAG, "bg-muted")}>{t("inbox.expired")}</span>}
               {level && (
-                <span
-                  className={cn(
-                    TAG,
-                    level === "critical"
-                      ? "bg-destructive/10 text-destructive"
-                      : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                  )}
-                >
+                <span className={cn(TAG, level === "critical" ? "bg-destructive/10 text-destructive" : "bg-amber-500/15 text-amber-700 dark:text-amber-400")}>
                   {t(level === "critical" ? "send.level.critical" : "send.level.timeSensitive")}
                 </span>
               )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AdminHeader, AlertBanner, EmptyCard, RefreshButton } from "@/components/admin-shared";
 import { BiuLoader } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,19 +96,9 @@ export default function Tokens() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("admin.nav.tokens")}</h1>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {t("common.refresh")}
-        </Button>
-      </div>
+      <AdminHeader title={t("admin.nav.tokens")} actions={<RefreshButton onClick={load} disabled={loading} label={t("common.refresh")} />} />
       <p className="text-sm text-muted-foreground">{t("tokens.description")}</p>
-
-      {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <AlertBanner error={error} />
 
       {created && (
         <Card className="border-green-500/50">
@@ -169,9 +160,7 @@ export default function Tokens() {
       {loading ? (
         <BiuLoader label={t("common.loading")} />
       ) : tokens.length === 0 ? (
-        <Card>
-          <CardContent className="pt-6 text-center text-sm text-muted-foreground">{t("tokens.empty")}</CardContent>
-        </Card>
+        <EmptyCard>{t("tokens.empty")}</EmptyCard>
       ) : (
         <div className="space-y-2">
           {tokens.map((token) => (

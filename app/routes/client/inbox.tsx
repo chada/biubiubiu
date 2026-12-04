@@ -62,99 +62,56 @@ function MessageList() {
   const { toast } = useToast();
   const { t } = useI18n();
 
-  const load = useCallback(
-    async (cursor?: string) => {
-      const generation = ++latest.current;
-      if (requests.blocked) {
-        setLoading(false);
-        return;
-      }
-      const request = requests.read(true);
-      const current = () => generation === latest.current && request.current();
-      setLoading(true);
-      setError("");
-      if (!cursor) setNextCursor(null);
-      try {
-        const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
-        if (filter) params.set("group", filter);
-        if (grouped && !occurrencesOf) params.set("grouped", "true");
-        if (occurrencesOf) params.set("occurrencesOf", occurrencesOf);
-        if (cursor) params.set("cursor", cursor);
-        const openParams = new URLSearchParams(params);
-        openParams.delete("cursor");
-        openParams.delete("grouped");
-        openParams.delete("occurrencesOf");
-        openParams.set("open", "1");
-        openParams.set("facets", "0");
-        // Open questions may be older than the first page; fetch them with it.
-        const [data, open] = await Promise.all([
-          apiMe<ApiMessageList>(`/messages?${params}`),
-          cursor || occurrencesOf ? null : apiMe<ApiMessageList>(`/messages?${openParams}`),
-        ]);
-        if (!current()) return;
-        setMessages((prev) => (cursor ? [...prev, ...data.messages] : data.messages));
-        if (open) setOpenQuestions(open.messages);
-        else if (!cursor) setOpenQuestions([]);
-        setGroups(data.groups);
-        request.unread(data.unread);
-        setNextCursor(data.nextCursor);
-        setLoaded(true);
-      } catch (err) {
-        if (!current() || handleAccessError(err)) return;
-        setError(t.error(err, "common.loadFailed"));
-      } finally {
-        if (current()) setLoading(false);
-      }
-    },
-    [filter, grouped, occurrencesOf, requests, handleAccessError, t]
-  );
+  const load = useCallback(async (cursor?: string) => {
+    const generation = ++latest.current;
+    if (requests.blocked) { setLoading(false); return; }
+    const request = requests.read(true);
+    const current = () => generation === latest.current && request.current();
+    setLoading(true); setError("");
+    if (!cursor) setNextCursor(null);
+    try {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+      if (filter) params.set("group", filter);
+      if (grouped && !occurrencesOf) params.set("grouped", "true");
+      if (occurrencesOf) params.set("occurrencesOf", occurrencesOf);
+      if (cursor) params.set("cursor", cursor);
+      const openParams = new URLSearchParams(params);
+      openParams.delete("cursor"); openParams.delete("grouped"); openParams.delete("occurrencesOf");
+      openParams.set("open", "1"); openParams.set("facets", "0");
+      const [data, open] = await Promise.all([
+        apiMe<ApiMessageList>(`/messages?${params}`),
+        cursor || occurrencesOf ? null : apiMe<ApiMessageList>(`/messages?${openParams}`),
+      ]);
+      if (!current()) return;
+      setMessages((prev) => (cursor ? [...prev, ...data.messages] : data.messages));
+      if (open) setOpenQuestions(open.messages);
+      else if (!cursor) setOpenQuestions([]);
+      setGroups(data.groups); request.unread(data.unread); setNextCursor(data.nextCursor); setLoaded(true);
+    } catch (err) {
+      if (current() && !handleAccessError(err)) setError(t.error(err, "common.loadFailed"));
+    } finally { if (current()) setLoading(false); }
+  }, [filter, grouped, occurrencesOf, requests, handleAccessError, t]);
+
+  useEffect(() => { void load(); return () => { latest.current++; }; }, [load, revision]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  const resetQuery = () => { latest.current++; setSwiped(null); setMessages([]); setOpenQuestions([]); setLoaded(false); setNextCursor(null); };
 
   useEffect(() => {
-    void load();
-    return () => { latest.current++; };
-  }, [load, revision]);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-
-  const resetQuery = () => {
-    latest.current++;
-    setSwiped(null);
-    setMessages([]);
-    setOpenQuestions([]);
-    setLoaded(false);
-    setNextCursor(null);
-  };
-
-  // Reload when the app returns to the foreground, or when a push arrives while it is open.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    const onPush = (event: MessageEvent) => {
-      if (event.data?.type === "pushed") requests.invalidateReads();
-    };
+    const onVisible = () => { if (document.visibilityState === "visible") load(); };
+    const onPush = (event: MessageEvent) => { if (event.data?.type === "pushed") requests.invalidateReads(); };
     document.addEventListener("visibilitychange", onVisible);
     navigator.serviceWorker?.addEventListener("message", onPush);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      navigator.serviceWorker?.removeEventListener("message", onPush);
-    };
+    return () => { document.removeEventListener("visibilitychange", onVisible); navigator.serviceWorker?.removeEventListener("message", onPush); };
   }, [load, requests]);
 
   const { pull, refreshing } = usePullToRefresh(() => load());
 
-  // The large title gives way to a compact bar as soon as it reaches the top edge,
-  // so it never sits half-hidden under the status bar's blur.
   useEffect(() => {
     const el = titleRef.current;
     if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setScrolled(entry.intersectionRatio < 1), {
-      rootMargin: `-${topEdge() - 1}px 0px 0px 0px`,
-      threshold: 1,
-    });
+    const observer = new IntersectionObserver(([entry]) => setScrolled(entry.intersectionRatio < 1),
+      { rootMargin: `-${topEdge() - 1}px 0px 0px 0px`, threshold: 1 });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -164,7 +121,6 @@ function MessageList() {
     const visible = (list: ApiMessage[]) => list.filter((m) => !pendingDeletes.has(m.id));
     return sectionInbox(visible(messages), visible(openQuestions));
   }, [messages, openQuestions, pendingDeletes]);
-  // Re-render every 30 seconds so countdowns stay current and expired questions leave "Needs you".
   useTick(sections.needsYou.some((m) => m.deadline_at) ? 30_000 : null);
 
   const markAllRead = useCallback(async () => {
@@ -182,98 +138,57 @@ function MessageList() {
         setOpenQuestions((prev) => prev.map((m) => ({ ...m, read: 1 })));
       });
     } catch (err) {
+      await write.commit(() => { if (!handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" }); });
+    } finally { write.finish(count); }
+  }, [requests, handleAccessError, toast, t]);
+
+  const setRead = useCallback(async (message: ApiMessage, read: boolean) => {
+    if (!requests.verified) return;
+    const write = requests.beginWrite();
+    if (!write) return;
+    const version = ++mutation.current;
+    rowMutations.current.set(message.id, version);
+    let count: number | undefined;
+    try {
+      const data = await apiMe<{ unread: number }>(`/messages/${encodeURIComponent(message.id)}/${read ? "read" : "unread"}`, { method: "POST" });
+      const update = (list: ApiMessage[]) => list.map((m) => (m.id === message.id ? { ...m, read: read ? 1 : 0 } : m));
       await write.commit(() => {
-        if (!handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" });
+        count = data.unread;
+        if (!mounted.current || rowMutations.current.get(message.id) !== version) return;
+        setMessages(update); setOpenQuestions(update);
       });
+    } catch (err) {
+      await write.commit(() => { if (!handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" }); });
     } finally {
+      if (rowMutations.current.get(message.id) === version) rowMutations.current.delete(message.id);
       write.finish(count);
     }
   }, [requests, handleAccessError, toast, t]);
 
-  const setRead = useCallback(
-    async (message: ApiMessage, read: boolean) => {
-      if (!requests.verified) return;
-      const write = requests.beginWrite();
-      if (!write) return;
-      const version = ++mutation.current;
-      rowMutations.current.set(message.id, version);
-      let count: number | undefined;
-      try {
-        const data = await apiMe<{ unread: number }>(
-          `/messages/${encodeURIComponent(message.id)}/${read ? "read" : "unread"}`,
-          { method: "POST" }
-        );
-        const update = (list: ApiMessage[]) => list.map((m) => (m.id === message.id ? { ...m, read: read ? 1 : 0 } : m));
-        await write.commit(() => {
-          count = data.unread;
-          if (!mounted.current || rowMutations.current.get(message.id) !== version) return;
-          setMessages(update);
-          setOpenQuestions(update);
-        });
-      } catch (err) {
-        await write.commit(() => {
-          if (!handleAccessError(err)) toast(t.error(err, "common.actionFailed"), { tone: "error" });
-        });
-      } finally {
-        if (rowMutations.current.get(message.id) === version) rowMutations.current.delete(message.id);
-        write.finish(count);
-      }
-    },
-    [requests, handleAccessError, toast, t]
-  );
-
-  const remove = useCallback(
-    (message: ApiMessage) => {
-      if (!requests.verified) return;
-      const intent = requests.captureAccess();
-      const scope = requests.scopeKey;
-      // The row hides now; the server hears about it once Undo has expired.
-      scheduleDelete(
-        message.id,
-        async () => {
-          const operation: {
-            write?: NonNullable<ReturnType<typeof requests.beginWrite>>;
-            deletion?: Promise<{ unread: number }>;
-          } = {};
-          await intent.commit(() => {
-            const write = requests.beginWrite();
-            if (write) {
-              operation.write = write;
-              operation.deletion = apiMe(`/messages/${encodeURIComponent(message.id)}`, { method: "DELETE" });
-            }
-          });
-          if (!operation.deletion || !operation.write) return false;
-          const active = operation.write;
-          let count: number | undefined;
-          let deleted = false;
-          try {
-            const data = await operation.deletion;
-            await active.commit(() => {
-              count = data.unread;
-              deleted = true;
-              closeNotification(notificationTag(message));
-            });
-          } catch (err) {
-            await active.commit(() => {
-              if (!handleAccessError(err)) toast(t("common.deleteFailed"), { tone: "error" });
-            });
-          } finally {
-            active.finish(count);
-          }
-          return deleted;
-        },
-        UNDO_MS,
-        scope
-      );
-      toast(t("inbox.deleted"), {
-        duration: UNDO_MS,
-        action: { label: t("common.undo"), onClick: () => undoDelete(message.id, scope) },
+  const remove = useCallback((message: ApiMessage) => {
+    if (!requests.verified) return;
+    const intent = requests.captureAccess();
+    const scope = requests.scopeKey;
+    scheduleDelete(message.id, async () => {
+      const operation: { write?: NonNullable<ReturnType<typeof requests.beginWrite>>; deletion?: Promise<{ unread: number }> } = {};
+      await intent.commit(() => {
+        const write = requests.beginWrite();
+        if (write) { operation.write = write; operation.deletion = apiMe(`/messages/${encodeURIComponent(message.id)}`, { method: "DELETE" }); }
       });
-    },
-    [requests, handleAccessError, toast, t]
-  );
+      if (!operation.deletion || !operation.write) return false;
+      const active = operation.write;
+      let count: number | undefined, deleted = false;
+      try {
+        const data = await operation.deletion;
+        await active.commit(() => { count = data.unread; deleted = true; closeNotification(notificationTag(message)); });
+      } catch (err) {
+        await active.commit(() => { if (!handleAccessError(err)) toast(t("common.deleteFailed"), { tone: "error" }); });
+      } finally { active.finish(count); }
+      return deleted;
+    }, UNDO_MS, scope);
+    toast(t("inbox.deleted"), { duration: UNDO_MS, action: { label: t("common.undo"), onClick: () => undoDelete(message.id, scope) } });
+  }, [requests, handleAccessError, toast, t]);
 
-  // Delete from the message screen lands here, so it gets the same Undo.
   const location = useLocation();
   const navigate = useNavigate();
   const handledDelete = useRef<string | null>(null);
@@ -293,15 +208,9 @@ function MessageList() {
   return (
     <div className="pb-4">
       <PullIndicator pull={pull} refreshing={refreshing} />
-
       <InboxTitle ref={titleRef} unread={unread} needCount={needCount} actions={actions} />
-
-      {/* Sticky: the group chips, plus a compact title bar once the large title is gone. */}
       <div
-        className={cn(
-          "sticky top-0 z-20 -mx-4 px-4 transition-colors",
-          scrolled && "border-b bg-background/85 backdrop-blur-lg supports-[backdrop-filter]:bg-background/70"
-        )}
+        className={cn("sticky top-0 z-20 -mx-4 px-4 transition-colors", scrolled && "border-b bg-background/85 backdrop-blur-lg supports-[backdrop-filter]:bg-background/70")}
         style={scrolled ? { paddingTop: "var(--top-edge)" } : undefined}
       >
         {scrolled && (
@@ -310,58 +219,31 @@ function MessageList() {
             <div className="absolute right-0">{actions}</div>
           </div>
         )}
-        <GroupChips groups={groups} filter={filter} onFilter={(group) => {
-          if (group === filter && !occurrencesOf) return;
-          resetQuery(); setOccurrencesOf(""); setFilter(group);
-        }} />
+        <GroupChips groups={groups} filter={filter} onFilter={(group) => { if (group !== filter || occurrencesOf) { resetQuery(); setOccurrencesOf(""); setFilter(group); } }} />
         <div className="flex flex-wrap items-center gap-2 pb-3">
           {occurrencesOf && (
-            <Button variant="ghost" size="sm" className="text-primary" onClick={() => { resetQuery(); setOccurrencesOf(""); }}>
-              {t("common.back")}
-            </Button>
+            <Button variant="ghost" size="sm" className="text-primary" onClick={() => { resetQuery(); setOccurrencesOf(""); }}>{t("common.back")}</Button>
           )}
           {occurrencesOf && <span className="text-xs text-muted-foreground">{t("event.occurrences")}</span>}
-          <Button
-            variant={grouped ? "default" : "outline"}
-            size="sm"
-            aria-pressed={grouped}
-            onClick={() => { resetQuery(); setOccurrencesOf(""); setGrouped((value) => !value); }}
-          >
-            {t("event.groupRepeats")}
-          </Button>
+          <Button variant={grouped ? "default" : "outline"} size="sm" aria-pressed={grouped}
+            onClick={() => { resetQuery(); setOccurrencesOf(""); setGrouped((v) => !v); }}>{t("event.groupRepeats")}</Button>
         </div>
       </div>
 
       {error && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
           <span>{error}</span>
-          <Button variant="ghost" className="h-9 text-destructive" onClick={() => load()}>
-            {t("common.retry")}
-          </Button>
+          <Button variant="ghost" className="h-9 text-destructive" onClick={() => load()}>{t("common.retry")}</Button>
         </div>
       )}
 
-      {!loaded && loading ? (
-        <SkeletonRows />
-      ) : empty ? (
-        filter || occurrencesOf ? (
-          <p className="py-16 text-center text-sm text-muted-foreground">{occurrencesOf ? t("messages.noMatch") : t("inbox.noneInGroup")}</p>
-        ) : (
-          device && <EmptyInbox deviceKey={device.deviceKey} />
-        )
+      {!loaded && loading ? <SkeletonRows /> : empty ? (
+        filter || occurrencesOf
+          ? <p className="py-16 text-center text-sm text-muted-foreground">{occurrencesOf ? t("messages.noMatch") : t("inbox.noneInGroup")}</p>
+          : device && <EmptyInbox deviceKey={device.deviceKey} />
       ) : (
-        <InboxList
-          sections={sections}
-          swiped={swiped}
-          onSwipe={setSwiped}
-          onRead={setRead}
-          onDelete={remove}
-          onOccurrence={grouped && !occurrencesOf ? (id) => {
-            resetQuery();
-            setOccurrencesOf(id);
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          } : undefined}
-        />
+        <InboxList sections={sections} swiped={swiped} onSwipe={setSwiped} onRead={setRead} onDelete={remove}
+          onOccurrence={grouped && !occurrencesOf ? (id) => { resetQuery(); setOccurrencesOf(id); window.scrollTo({ top: 0, behavior: "smooth" }); } : undefined} />
       )}
 
       {nextCursor && (

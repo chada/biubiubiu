@@ -122,22 +122,11 @@ function custom(payload: Json): Params {
 
 // ---------------------------------------------------------------- GitHub
 
-/** PR and issue actions worth a buzz; the rest (labeled, assigned, edited…) arrive `passive`. */
 const LOUD_ITEM_ACTIONS = new Set(['opened', 'closed', 'reopened', 'ready_for_review', 'review_requested']);
 const ITEM_VERBS: Record<string, string> = { synchronize: 'updated' };
-
-/** `refs/heads/main` → `branch main`, `refs/tags/v1` → `tag v1`. */
-function refName(ref: string): string {
-  const match = /^refs\/(heads|tags)\/(.+)$/.exec(ref);
-  if (!match) return ref;
-  return `${match[1] === 'tags' ? 'tag' : 'branch'} ${match[2]}`;
-}
-
-/** A run or job's outcome: failures are time-sensitive, other finishes normal, progress quiet. */
-function outcomeLevel(status: string, conclusion: string): string {
-  if (conclusion === 'failure' || conclusion === 'timed_out') return 'timeSensitive';
-  return status === 'completed' ? 'active' : 'passive';
-}
+const refName = (ref: string) => { const m = /^refs\/(heads|tags)\/(.+)$/.exec(ref); return m ? `${m[1] === 'tags' ? 'tag' : 'branch'} ${m[2]}` : ref; };
+const outcomeLevel = (status: string, conclusion: string) =>
+  conclusion === 'failure' || conclusion === 'timed_out' ? 'timeSensitive' : status === 'completed' ? 'active' : 'passive';
 
 function github(payload: Json, headers: Headers): Params {
   const event = headers.get('X-GitHub-Event') ?? '';
@@ -150,113 +139,72 @@ function github(payload: Json, headers: Headers): Params {
   switch (event) {
     case 'ping':
       return { ...base, body: `Webhook connected. ${str(payload.zen)}`.trim() };
-
     case 'push': {
       const ref = refName(str(payload.ref));
       const pusher = str(obj(payload.pusher).name) || sender;
       if (payload.deleted === true) return { ...base, body: `${pusher} deleted ${ref}`, level: 'passive' };
       const commits = Array.isArray(payload.commits) ? payload.commits.map(obj) : [];
-      if (commits.length === 0) return { ...base, body: `${pusher} pushed ${ref}`, url: str(payload.compare) || base.url };
+      if (!commits.length) return { ...base, body: `${pusher} pushed ${ref}`, url: str(payload.compare) || base.url };
       const lines = commits.slice(0, MAX_LINES).map((c) => `- ${firstLine(str(c.message))}`);
       if (commits.length > MAX_LINES) lines.push(`…and ${commits.length - MAX_LINES} more`);
-      const count = commits.length === 1 ? '1 commit' : `${commits.length} commits`;
       return {
         ...base,
-        subtitle: `${pusher} pushed ${count} to ${str(payload.ref).replace(/^refs\/heads\//, '')}`,
-        body: lines.join('\n'),
-        url: str(payload.compare) || base.url,
+        subtitle: `${pusher} pushed ${commits.length === 1 ? '1 commit' : `${commits.length} commits`} to ${str(payload.ref).replace(/^refs\/heads\//, '')}`,
+        body: lines.join('\n'), url: str(payload.compare) || base.url,
       };
     }
-
     case 'create':
     case 'delete':
-      return {
-        ...base,
-        body: `${sender} ${event}d ${str(payload.ref_type)} ${str(payload.ref)}`,
-        level: event === 'delete' ? 'passive' : 'active',
-      };
-
+      return { ...base, body: `${sender} ${event}d ${str(payload.ref_type)} ${str(payload.ref)}`, level: event === 'delete' ? 'passive' : 'active' };
     case 'pull_request':
     case 'issues': {
       const item = obj(event === 'pull_request' ? payload.pull_request : payload.issue);
       const kind = event === 'pull_request' ? 'PR' : 'Issue';
-      const verb =
-        action === 'closed' && item.merged === true ? 'merged' : (ITEM_VERBS[action] ?? action.replace(/_/g, ' '));
+      const verb = action === 'closed' && item.merged === true ? 'merged' : (ITEM_VERBS[action] ?? action.replace(/_/g, ' '));
       return {
-        ...base,
-        subtitle: `${kind} #${str(item.number)} ${verb}${sender ? ` by ${sender}` : ''}`,
-        body: str(item.title),
-        url: str(item.html_url) || base.url,
-        // Every change to one PR or issue replaces the same notification.
-        id: `gh-${repoName}-${str(item.number)}`,
-        level: LOUD_ITEM_ACTIONS.has(action) ? 'active' : 'passive',
+        ...base, subtitle: `${kind} #${str(item.number)} ${verb}${sender ? ` by ${sender}` : ''}`,
+        body: str(item.title), url: str(item.html_url) || base.url,
+        id: `gh-${repoName}-${str(item.number)}`, level: LOUD_ITEM_ACTIONS.has(action) ? 'active' : 'passive',
       };
     }
-
     case 'issue_comment': {
-      const issue = obj(payload.issue);
-      const comment = obj(payload.comment);
-      const verb = action === 'created' ? 'commented on' : `${action} a comment on`;
+      const issue = obj(payload.issue), comment = obj(payload.comment);
       return {
-        ...base,
-        subtitle: `${sender} ${verb} #${str(issue.number)}: ${str(issue.title)}`,
-        body: str(comment.body),
-        markdown: true,
-        url: str(comment.html_url) || base.url,
+        ...base, subtitle: `${sender} ${action === 'created' ? 'commented on' : `${action} a comment on`} #${str(issue.number)}: ${str(issue.title)}`,
+        body: str(comment.body), markdown: true, url: str(comment.html_url) || base.url,
         level: action === 'created' ? 'active' : 'passive',
       };
     }
-
     case 'release': {
       const release = obj(payload.release);
       const kind = release.prerelease === true ? 'Pre-release' : 'Release';
       return {
-        ...base,
-        // A published pre-release also sends `prereleased`, a full release `released`.
-        subtitle: `${kind} ${action === 'prereleased' || action === 'released' ? 'published' : action}`,
-        body: str(release.name) || str(release.tag_name),
-        url: str(release.html_url) || base.url,
-        // One release sends created, published and released: they replace one notification.
-        id: `gh-release-${str(release.id)}`,
-        level: action === 'published' ? 'active' : 'passive',
+        ...base, subtitle: `${kind} ${action === 'prereleased' || action === 'released' ? 'published' : action}`,
+        body: str(release.name) || str(release.tag_name), url: str(release.html_url) || base.url,
+        id: `gh-release-${str(release.id)}`, level: action === 'published' ? 'active' : 'passive',
       };
     }
-
     case 'workflow_run': {
       const run = obj(payload.workflow_run);
       const name = str(run.name) || str(obj(payload.workflow).name) || 'Workflow';
-      const outcome = str(run.conclusion) || str(run.status);
       return {
-        ...base,
-        subtitle: `${name} ${outcome.replace(/_/g, ' ')}`,
-        body: `${str(run.display_title)}\non ${str(run.head_branch)}`,
-        url: str(run.html_url) || base.url,
-        // Queued, in progress and completed replace one notification.
-        id: `gh-run-${str(run.id)}`,
-        level: outcomeLevel(str(run.status), str(run.conclusion)),
+        ...base, subtitle: `${name} ${(str(run.conclusion) || str(run.status)).replace(/_/g, ' ')}`,
+        body: `${str(run.display_title)}\non ${str(run.head_branch)}`, url: str(run.html_url) || base.url,
+        id: `gh-run-${str(run.id)}`, level: outcomeLevel(str(run.status), str(run.conclusion)),
       };
     }
-
     case 'workflow_job': {
       const job = obj(payload.workflow_job);
       const name = [str(job.workflow_name), str(job.name)].filter(Boolean).join(' / ') || 'Job';
-      const outcome = str(job.conclusion) || str(job.status);
-      const status = str(job.status);
       return {
-        ...base,
-        subtitle: `${name} ${outcome.replace(/_/g, ' ')}`,
-        body: `on ${str(job.head_branch)}`,
-        url: str(job.html_url) || base.url,
+        ...base, subtitle: `${name} ${(str(job.conclusion) || str(job.status)).replace(/_/g, ' ')}`,
+        body: `on ${str(job.head_branch)}`, url: str(job.html_url) || base.url,
         id: `gh-job-${str(job.id)}`,
-        // A job is one of many in a run: only its failure is worth a buzz.
-        level: outcomeLevel(status, str(job.conclusion)) === 'timeSensitive' ? 'timeSensitive' : 'passive',
+        level: outcomeLevel(str(job.status), str(job.conclusion)) === 'timeSensitive' ? 'timeSensitive' : 'passive',
       };
     }
-
     case 'star':
-      if (action === 'deleted') return { ...base, body: `${sender} unstarred ${repoName}`, level: 'passive' };
-      return { ...base, body: `${sender} starred ${repoName}` };
-
+      return { ...base, body: `${sender} ${action === 'deleted' ? 'unstarred' : 'starred'} ${repoName}`, ...(action === 'deleted' ? { level: 'passive' } : {}) };
     default: {
       const what = [event.replace(/_/g, ' ') || 'event', action.replace(/_/g, ' ')].filter(Boolean).join(' ');
       return { ...base, body: sender ? `${what} by ${sender}` : what };
@@ -280,28 +228,12 @@ function isRed(color: unknown): boolean {
 
 /** The shortcodes alerting tools use most (Slack `:name:`, ntfy tags); any other is left as is. */
 export const EMOJI: Record<string, string> = {
-  rocket: '🚀',
-  white_check_mark: '✅',
-  heavy_check_mark: '✔️',
-  x: '❌',
-  warning: '⚠️',
-  rotating_light: '🚨',
-  fire: '🔥',
-  red_circle: '🔴',
-  large_green_circle: '🟢',
-  large_yellow_circle: '🟡',
-  tada: '🎉',
-  bell: '🔔',
-  skull: '💀',
-  '+1': '👍',
-  '-1': '👎',
-  no_entry: '⛔',
-  loudspeaker: '📢',
-  partying_face: '🥳',
-  floppy_disk: '💾',
+  rocket: '🚀', white_check_mark: '✅', heavy_check_mark: '✔️', x: '❌', warning: '⚠️',
+  rotating_light: '🚨', fire: '🔥', red_circle: '🔴', large_green_circle: '🟢',
+  large_yellow_circle: '🟡', tada: '🎉', bell: '🔔', skull: '💀', '+1': '👍',
+  '-1': '👎', no_entry: '⛔', loudspeaker: '📢', partying_face: '🥳', floppy_disk: '💾',
 };
 
-/** Slack mrkdwn → Markdown: links, mentions, *bold*, ~strike~, common emoji and HTML entities. */
 export function slackMarkdown(text: string): string {
   return text
     .replace(/:([a-z0-9_+-]+):/g, (code, name: string) => EMOJI[name] ?? code)
@@ -312,12 +244,9 @@ export function slackMarkdown(text: string): string {
     .replace(/<[@#!][^|>]*\|([^>]+)>/g, '$1')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/gm, '$1**$2**')
     .replace(/(^|[\s(])~([^~\n]+)~(?=[\s).,!?:;]|$)/gm, '$1~~$2~~')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-/** Text from a Block Kit text object or rich_text element tree. */
 function blockText(value: unknown): string {
   if (typeof value === 'string') return value;
   const node = obj(value);
@@ -328,13 +257,8 @@ function blockText(value: unknown): string {
   return arr(node.elements).map(blockText).join('');
 }
 
-interface Rendered {
-  header: string;
-  lines: string[];
-  image?: string;
-}
+interface Rendered { header: string; lines: string[]; image?: string; }
 
-/** Block Kit blocks as Markdown lines; the first header block is kept apart as a title. */
 function renderBlocks(blocks: Json[], out: Rendered): void {
   for (const block of blocks) {
     switch (block.type) {
@@ -362,14 +286,10 @@ function renderBlocks(blocks: Json[], out: Rendered): void {
 
 function slack(payload: Json): Params {
   const out: Rendered = { header: '', lines: [] };
-  const blocks = arr(payload.blocks);
-  renderBlocks(blocks, out);
-  // With blocks, `text` is only the notification fallback.
-  if (out.lines.length === 0 && str(payload.text)) out.lines.push(str(payload.text));
+  renderBlocks(arr(payload.blocks), out);
+  if (!out.lines.length && str(payload.text)) out.lines.push(str(payload.text));
 
-  let title = out.header;
-  let url: string | undefined;
-  let red = false;
+  let title = out.header, url: string | undefined, red = false;
   for (const attachment of arr(payload.attachments)) {
     red ||= isRed(attachment.color);
     url ??= str(attachment.title_link) || undefined;
@@ -379,36 +299,22 @@ function slack(payload: Json): Params {
     if (attachmentTitle && !title) title = attachmentTitle;
     else if (attachmentTitle) out.lines.push(`**${attachmentTitle}**`);
     if (str(attachment.text)) out.lines.push(str(attachment.text));
-    for (const field of arr(attachment.fields)) {
-      out.lines.push(`**${str(field.title)}**: ${str(field.value)}`);
-    }
+    for (const field of arr(attachment.fields)) out.lines.push(`**${str(field.title)}**: ${str(field.value)}`);
     renderBlocks(arr(attachment.blocks), out);
-    // Alertmanager's default fallback is just "<title> | <link>": nothing the title doesn't say.
     const fallback = str(attachment.fallback);
-    if (out.lines.length === 0 && fallback && !(attachmentTitle && fallback.startsWith(attachmentTitle))) {
-      out.lines.push(fallback);
-    }
+    if (!out.lines.length && fallback && !(attachmentTitle && fallback.startsWith(attachmentTitle))) out.lines.push(fallback);
   }
-
   return {
     title: oneLine(slackMarkdown(title || str(payload.username))),
-    body: slackMarkdown(out.lines.filter(Boolean).join('\n\n')),
-    markdown: true,
-    group: 'slack',
-    url,
-    image: out.image,
-    icon: str(payload.icon_url) || undefined,
-    level: red ? 'timeSensitive' : undefined,
+    body: slackMarkdown(out.lines.filter(Boolean).join('\n\n')), markdown: true, group: 'slack',
+    url, image: out.image, icon: str(payload.icon_url) || undefined, level: red ? 'timeSensitive' : undefined,
   };
 }
 
 function discord(payload: Json): Params {
-  // `<https://…>` only stops Discord's link preview.
   const lines = [str(payload.content).replace(/<(https?:\/\/[^>\s]+)>/g, '$1')];
   const embeds = arr(payload.embeds);
-  let title = '';
-  let url: string | undefined;
-  let image: string | undefined;
+  let title = '', url: string | undefined, image: string | undefined;
   for (const embed of embeds) {
     const embedTitle = str(embed.title) || str(obj(embed.author).name);
     if (embedTitle && !title) title = embedTitle;
@@ -419,50 +325,29 @@ function discord(payload: Json): Params {
     for (const field of arr(embed.fields)) lines.push(`**${str(field.name)}**: ${str(field.value)}`);
   }
   return {
-    title: oneLine(title || str(payload.username)),
-    body: lines.filter(Boolean).join('\n\n'),
-    markdown: true,
-    group: 'discord',
-    url,
-    image,
-    icon: str(payload.avatar_url) || undefined,
+    title: oneLine(title || str(payload.username)), body: lines.filter(Boolean).join('\n\n'),
+    markdown: true, group: 'discord', url, image, icon: str(payload.avatar_url) || undefined,
     level: embeds.some((e) => isRed(e.color)) ? 'timeSensitive' : undefined,
   };
 }
 
-// ---------------------------------------------------------------- Alertmanager and Grafana
-
-/**
- * Alertmanager's webhook body, which Grafana's extends with `title` and `message`.
- * Firing is time-sensitive; resolved replaces the firing notification (same `id`).
- */
 function alertGroup(payload: Json, source: 'grafana' | 'alertmanager'): Params {
   const status = str(payload.status) || 'firing';
   const alerts = Array.isArray(payload.alerts) ? payload.alerts.map(obj) : [];
-  const commonLabels = obj(payload.commonLabels);
-  const groupLabels = obj(payload.groupLabels);
-  const name = str(groupLabels.alertname) || str(commonLabels.alertname) || 'Alert';
+  const name = str(obj(payload.groupLabels).alertname) || str(obj(payload.commonLabels).alertname) || 'Alert';
   const count = alerts.filter((a) => (str(a.status) || status) === status).length;
-
   const lines = alerts.slice(0, MAX_LINES).map((alert) => {
-    const annotations = obj(alert.annotations);
-    const labels = obj(alert.labels);
-    const text = str(annotations.summary) || str(annotations.description) || str(labels.alertname) || name;
-    const mark = str(alert.status) === 'resolved' ? '✓' : '•';
-    return `${mark} ${firstLine(text)}`;
+    const ann = obj(alert.annotations);
+    const text = str(ann.summary) || str(ann.description) || str(obj(alert.labels).alertname) || name;
+    return `${str(alert.status) === 'resolved' ? '✓' : '•'} ${firstLine(text)}`;
   });
   if (alerts.length > MAX_LINES) lines.push(`…and ${alerts.length - MAX_LINES} more`);
-
   const first = obj(alerts[0]);
-  const url =
-    str(first.panelURL) || str(first.dashboardURL) || str(first.generatorURL) || str(payload.externalURL) || undefined;
   const groupKey = str(payload.groupKey);
-
   return {
     title: (source === 'grafana' && oneLine(str(payload.title))) || `[${status.toUpperCase()}${count ? `:${count}` : ''}] ${name}`,
-    body: lines.join('\n') || (source === 'grafana' && str(payload.message)) || status,
-    group: 'alerts',
-    url,
+    body: lines.join('\n') || (source === 'grafana' && str(payload.message)) || status, group: 'alerts',
+    url: str(first.panelURL) || str(first.dashboardURL) || str(first.generatorURL) || str(payload.externalURL) || undefined,
     level: status === 'resolved' ? 'active' : 'timeSensitive',
     id: groupKey ? `${source}-${shortHash(groupKey)}` : undefined,
   };

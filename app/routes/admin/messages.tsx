@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { AdminHeader, AlertBanner, EmptyCard, FilterSelect, RefreshButton, TIME_RANGES } from "@/components/admin-shared";
 import { BiuLoader } from "@/components/brand";
 import { EventBadges, RepeatCount } from "@/components/event-metadata";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
 import { usePagedRequests, useSubmitOnce } from "@/lib/admin-requests";
 import { formatRelative } from "@/lib/format";
 import { EVENT_SEVERITIES as SEVERITIES, type ApiMessage, type ApiMessageList, type EventSeverity } from "@/lib/types";
-import { metaTranslator, useI18n, type MessageKey } from "@/lib/i18n";
+import { metaTranslator, useI18n } from "@/lib/i18n";
 import type { Route } from "./+types/messages";
 
 export function meta({ matches }: Route.MetaArgs) {
@@ -24,12 +24,6 @@ const SEARCH_DELAY_MS = 300;
 /** Select value for "any time"; never a range key. */
 const ANY = "__any";
 
-const RANGES: Record<string, { ms: number; label: MessageKey }> = {
-  "24h": { ms: 24 * 3600_000, label: "activity.filter.last24h" },
-  "7d": { ms: 7 * 24 * 3600_000, label: "activity.filter.last7d" },
-  "30d": { ms: 30 * 24 * 3600_000, label: "activity.filter.last30d" },
-};
-
 
 export default function Messages() {
   const { t, locale } = useI18n();
@@ -41,7 +35,7 @@ export default function Messages() {
   const silenced = params.get("silenced") ?? "";
   const grouped = params.get("grouped") === "true";
   const occurrencesOf = params.get("occurrencesOf") ?? "";
-  const range = params.get("range") && RANGES[params.get("range")!] ? params.get("range")! : ANY;
+  const range = params.get("range") && TIME_RANGES[params.get("range")!] ? params.get("range")! : ANY;
   const filtered = Boolean(group || q || source || severity || silenced || occurrencesOf) || range !== ANY;
 
   const [messages, setMessages] = useState<ApiMessage[]>([]);
@@ -58,7 +52,7 @@ export default function Messages() {
       const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
       if (group) query.set("group", group);
       if (q) query.set("q", q);
-      if (range !== ANY) query.set("since", String(Date.now() - RANGES[range]!.ms));
+      if (range !== ANY) query.set("since", String(Date.now() - TIME_RANGES[range]!.ms));
       if (source) query.set("source", source);
       if (severity) query.set("severity", severity);
       if (silenced) query.set("silenced", silenced);
@@ -142,24 +136,16 @@ export default function Messages() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">
-          {t("admin.nav.messages")}
-          {unread > 0 && (
-            <Badge className="ml-2" variant="destructive">
-              {t("messages.unread", { count: unread })}
-            </Badge>
-          )}
-        </h1>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            {t("common.refresh")}
-          </Button>
-          <Button variant="outline" size="sm" onClick={markAllRead} disabled={unread === 0}>
-            {t("messages.markAllRead")}
-          </Button>
-        </div>
-      </div>
+      <AdminHeader
+        title={t("admin.nav.messages")}
+        extra={unread > 0 && <Badge className="ml-2" variant="destructive">{t("messages.unread", { count: unread })}</Badge>}
+        actions={
+          <div className="flex items-center gap-2">
+            <RefreshButton onClick={load} disabled={loading} label={t("common.refresh")} />
+            <Button variant="outline" size="sm" onClick={markAllRead} disabled={unread === 0}>{t("messages.markAllRead")}</Button>
+          </div>
+        }
+      />
 
       {occurrencesOf && (
         <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -179,21 +165,14 @@ export default function Messages() {
           aria-label={t("messages.search")}
           className="sm:flex-1"
         />
-        <Select value={range} onValueChange={(value) => value && setParam("range", value === ANY ? "" : value)}>
-          <SelectTrigger className="w-full sm:w-44" aria-label={t("activity.filter.time")}>
-            <SelectValue>
-              {(value: string) => (RANGES[value] ? t(RANGES[value].label) : t("activity.filter.anyTime"))}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>{t("activity.filter.anyTime")}</SelectItem>
-            {Object.entries(RANGES).map(([value, r]) => (
-              <SelectItem key={value} value={value}>
-                {t(r.label)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FilterSelect
+          value={range}
+          onChange={(value) => value && setParam("range", value === ANY ? "" : value)}
+          label={t("activity.filter.time")}
+          triggerClassName="w-full sm:w-44"
+          display={(value) => (TIME_RANGES[value] ? t(TIME_RANGES[value].label) : t("activity.filter.anyTime"))}
+          options={[{ value: ANY, label: t("activity.filter.anyTime") }, ...Object.entries(TIME_RANGES).map(([value, r]) => ({ value, label: t(r.label) }))]}
+        />
       </div>
 
       <div className="grid gap-2 sm:grid-cols-3">
@@ -204,35 +183,26 @@ export default function Messages() {
           placeholder={t("event.sourceFilter")}
           aria-label={t("event.sourceFilter")}
         />
-        <Select value={severity || ANY} onValueChange={(value) => setParam("severity", value === ANY ? "" : value ?? "")}>
-          <SelectTrigger className="w-full" aria-label={t("event.severityFilter")}>
-            <SelectValue>
-              {(value: string) => SEVERITIES.includes(value as EventSeverity)
-                ? t(`event.severity.${value as EventSeverity}`)
-                : t("event.allSeverities")}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>{t("event.allSeverities")}</SelectItem>
-            {SEVERITIES.map((value) => (
-              <SelectItem key={value} value={value}>{t(`event.severity.${value}`)}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={silenced || ANY} onValueChange={(value) => setParam("silenced", value === ANY ? "" : value ?? "")}>
-          <SelectTrigger className="w-full" aria-label={t("event.silencedFilter")}>
-            <SelectValue>
-              {(value: string) => value === "true"
-                ? t("event.silencedOnly")
-                : value === "false" ? t("event.notSilenced") : t("event.allSilences")}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>{t("event.allSilences")}</SelectItem>
-            <SelectItem value="true">{t("event.silencedOnly")}</SelectItem>
-            <SelectItem value="false">{t("event.notSilenced")}</SelectItem>
-          </SelectContent>
-        </Select>
+        <FilterSelect
+          value={severity || ANY}
+          onChange={(value) => setParam("severity", value === ANY ? "" : value ?? "")}
+          label={t("event.severityFilter")}
+          triggerClassName="w-full"
+          display={(value) => SEVERITIES.includes(value as EventSeverity) ? t(`event.severity.${value as EventSeverity}`) : t("event.allSeverities")}
+          options={[{ value: ANY, label: t("event.allSeverities") }, ...SEVERITIES.map((value) => ({ value, label: t(`event.severity.${value}`) }))]}
+        />
+        <FilterSelect
+          value={silenced || ANY}
+          onChange={(value) => setParam("silenced", value === ANY ? "" : value ?? "")}
+          label={t("event.silencedFilter")}
+          triggerClassName="w-full"
+          display={(value) => value === "true" ? t("event.silencedOnly") : value === "false" ? t("event.notSilenced") : t("event.allSilences")}
+          options={[
+            { value: ANY, label: t("event.allSilences") },
+            { value: "true", label: t("event.silencedOnly") },
+            { value: "false", label: t("event.notSilenced") },
+          ]}
+        />
       </div>
 
       <Button
@@ -263,20 +233,12 @@ export default function Messages() {
         )}
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <AlertBanner error={error} />
 
       {loading && messages.length === 0 ? (
         <BiuLoader label={t("common.loading")} />
       ) : messages.length === 0 ? (
-        <Card>
-          <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            {filtered ? t("messages.noMatch") : t("messages.empty")}
-          </CardContent>
-        </Card>
+        <EmptyCard>{filtered ? t("messages.noMatch") : t("messages.empty")}</EmptyCard>
       ) : (
         <div className={`space-y-2 transition-opacity ${loading ? "opacity-60" : ""}`}>
           {messages.map((msg) => (

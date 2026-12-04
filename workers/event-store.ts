@@ -42,22 +42,31 @@ function visibleFrom(now: number, deviceId?: string): { from: string; baseBindin
 }
 
 // Facets and unread are the complete visible inbox, not just the current page.
-async function queryFacets(
-  db: D1Database, from: string, baseBindings: unknown[], deviceId?: string
-): Promise<{ groups: string[]; unread: number }> {
-  const { results: groupRows } = await db.prepare(
-    `SELECT DISTINCT m.group_name ${from} ORDER BY m.group_name`
-  ).bind(...baseBindings).all<{ group_name: string }>();
-  const unreadRow = await db.prepare(
-    `SELECT COUNT(*) AS count ${from} AND ${deviceId ? 'l.read_at IS NULL' : 'm.read = 0'}`
-  ).bind(...baseBindings).first<{ count: number }>();
-  return { groups: (groupRows ?? []).map((row) => row.group_name), unread: unreadRow?.count ?? 0 };
+function facetStatements(db: D1Database, from: string, baseBindings: unknown[], deviceId?: string): D1PreparedStatement[] {
+  return [
+    db.prepare(`SELECT DISTINCT m.group_name ${from} ORDER BY m.group_name`).bind(...baseBindings),
+    db.prepare(`SELECT COUNT(*) AS count ${from} AND ${deviceId ? 'l.read_at IS NULL' : 'm.read = 0'}`).bind(...baseBindings),
+  ];
+}
+
+function readFacets(
+  groupRes: D1Result<{ group_name: string }>,
+  unreadRes: D1Result<{ count: number }>
+): { groups: string[]; unread: number } {
+  return {
+    groups: (groupRes.results ?? []).map((row) => row.group_name),
+    unread: unreadRes.results?.[0]?.count ?? 0,
+  };
 }
 
 /** Groups and unread count of a device's visible inbox, without fetching a page. */
-export function getDeviceInboxSummary(db: D1Database, deviceId: string): Promise<{ groups: string[]; unread: number }> {
+export async function getDeviceInboxSummary(db: D1Database, deviceId: string): Promise<{ groups: string[]; unread: number }> {
   const { from, baseBindings } = visibleFrom(Date.now(), deviceId);
-  return queryFacets(db, from, baseBindings, deviceId);
+  const [groupRes, unreadRes] = await db.batch(facetStatements(db, from, baseBindings, deviceId));
+  return readFacets(
+    groupRes as D1Result<{ group_name: string }>,
+    unreadRes as D1Result<{ count: number }>
+  );
 }
 
 async function listEvents(db: D1Database, options: EventListOptions, deviceId?: string): Promise<EventListResult> {
@@ -91,6 +100,10 @@ async function listEvents(db: D1Database, options: EventListOptions, deviceId?: 
   if (options.silenced !== undefined) add('m.silenced = ?', options.silenced ? 1 : 0);
   const q = options.q?.trim();
   if (q) {
+    if (Array.from(q).length >= 3) {
+      filters.push(`m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)`);
+      filterBindings.push(`"${q.replace(/"/g, '""')}"`);
+    }
     const pattern = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
     filters.push(`(m.title LIKE ? ESCAPE '\\' OR m.subtitle LIKE ? ESCAPE '\\' OR
       m.body LIKE ? ESCAPE '\\' OR m.source LIKE ? ESCAPE '\\' OR
@@ -121,12 +134,26 @@ async function listEvents(db: D1Database, options: EventListOptions, deviceId?: 
   const table = ranked ? 'ranked' : 'candidates';
   const extra = ranked ? 'WHERE rn = 1' : '';
   const after = options.cursor ? afterCursor(options.cursor, 'p') : null;
-  const { results } = await db.prepare(
+  const mainStmt = db.prepare(
     `WITH filtered AS (${filtered})${occurrenceSql}${ranked}
      SELECT p.* FROM ${table} p ${extra} ${after ? `${extra ? 'AND' : 'WHERE'} ${after.sql}` : ''}
      ORDER BY p.created_at DESC, p.id DESC LIMIT ?`
-  ).bind(...baseBindings, ...filterBindings, ...(anchor ? [anchor] : []), ...(after?.bindings ?? []), limit + 1)
-    .all<EventMessage & { rn?: number; count?: number; first_seen?: number; last_seen?: number }>();
+  ).bind(...baseBindings, ...filterBindings, ...(anchor ? [anchor] : []), ...(after?.bindings ?? []), limit + 1);
+
+  type RawEventRow = EventMessage & { rn?: number; count?: number; first_seen?: number; last_seen?: number };
+  let results: RawEventRow[] | undefined;
+  let facets: { groups: string[]; unread: number };
+  if (options.facets === false) {
+    results = (await mainStmt.all<RawEventRow>()).results;
+    facets = { groups: [], unread: 0 };
+  } else {
+    const [mainRes, groupRes, unreadRes] = await db.batch([mainStmt, ...facetStatements(db, from, baseBindings, deviceId)]);
+    results = (mainRes as D1Result<RawEventRow>).results;
+    facets = readFacets(
+      groupRes as D1Result<{ group_name: string }>,
+      unreadRes as D1Result<{ count: number }>
+    );
+  }
   const messages = (results ?? []).map(({ rn, count, first_seen, last_seen, ...message }) => ({
     ...message,
     ...(ranked && message.fingerprint && !message.encrypted && message.choices === null && !message.allow_text
@@ -134,8 +161,6 @@ async function listEvents(db: D1Database, options: EventListOptions, deviceId?: 
   }));
   const page = toPage(messages, limit);
 
-  const facets = options.facets === false
-    ? { groups: [], unread: 0 } : await queryFacets(db, from, baseBindings, deviceId);
   return {
     messages: page.items,
     nextCursor: page.nextCursor,
