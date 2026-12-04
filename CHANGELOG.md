@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/chada/biubiubiu/compare/v0.2.0...v0.2.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* repo-wide cleanup of defects, dead code and stale config ([#45](https://github.com/chada/biubiubiu/issues/45)) ([b1ade86](https://github.com/chada/biubiubiu/commit/b1ade86130ef0898d0b66a4b7df80f1b36e03590))
+
+
+### Performance
+
+* slim codebase and optimize D1 queries, FTS5 search, and hot-path caches ([#52](https://github.com/chada/biubiubiu/issues/52)) ([ea39f69](https://github.com/chada/biubiubiu/commit/ea39f6952a51faed3ec3ed5a911d5e15e163dba6))
+
 ## [0.2.0](https://github.com/chada/biubiubiu/compare/v0.1.1...v0.2.0) (2026-11-13)
 
 
