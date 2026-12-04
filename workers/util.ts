@@ -32,8 +32,10 @@ export function randomDeviceKey(): string {
   return b64url(crypto.getRandomValues(new Uint8Array(16)));
 }
 
+const TEXT_ENCODER = new TextEncoder();
+
 export async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  const digest = await crypto.subtle.digest('SHA-256', TEXT_ENCODER.encode(input));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -134,7 +136,7 @@ export function truncate(value: string, max = 500): string {
 }
 
 export function utf8Length(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
+  return TEXT_ENCODER.encode(value).byteLength;
 }
 
 /** Runs `fn` over `items` with at most `limit` calls in flight; results keep input order. */

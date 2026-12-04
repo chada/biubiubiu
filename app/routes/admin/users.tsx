@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AdminHeader, AlertBanner, RefreshButton } from "@/components/admin-shared";
 import { BiuLoader } from "@/components/brand";
 import { useAdminAuth } from "@/components/auth-gate";
 import { Badge } from "@/components/ui/badge";
@@ -118,19 +119,9 @@ export default function Users() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("admin.nav.users")}</h1>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {t("common.refresh")}
-        </Button>
-      </div>
+      <AdminHeader title={t("admin.nav.users")} actions={<RefreshButton onClick={load} disabled={loading} label={t("common.refresh")} />} />
       <p className="text-sm text-muted-foreground">{t("users.description")}</p>
-
-      {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <AlertBanner error={error} />
 
       {created && (
         <Card className="border-green-500/50">

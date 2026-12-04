@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import { AdminHeader, AlertBanner, EmptyCard, FilterSelect, RefreshButton } from "@/components/admin-shared";
 import { BiuLoader } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiJson } from "@/lib/api";
 import { usePagedRequests, useSubmitOnce } from "@/lib/admin-requests";
 import { formatDateTime } from "@/lib/format";
@@ -103,41 +103,23 @@ export default function Scheduled() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("admin.nav.scheduled")}</h1>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {t("common.refresh")}
-        </Button>
-      </div>
+      <AdminHeader title={t("admin.nav.scheduled")} actions={<RefreshButton onClick={load} disabled={loading} label={t("common.refresh")} />} />
       <p className="text-sm text-muted-foreground">{t("admin.scheduled.description")}</p>
 
-      <Select value={status} onValueChange={setStatus}>
-        <SelectTrigger className="w-full sm:w-48" aria-label={t("admin.scheduled.filter.status")}>
-          <SelectValue>{(value: string) => statusLabel(value)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {[...Object.keys(STATUS), ALL].map((value) => (
-            <SelectItem key={value} value={value}>
-              {statusLabel(value)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <FilterSelect
+        value={status}
+        onChange={setStatus}
+        label={t("admin.scheduled.filter.status")}
+        triggerClassName="w-full sm:w-48"
+        display={(value) => statusLabel(value)}
+        options={[...Object.keys(STATUS), ALL].map((value) => ({ value, label: statusLabel(value) }))}
+      />
+      <AlertBanner error={error} />
 
       {loading && rows.length === 0 ? (
         <BiuLoader label={t("common.loading")} />
       ) : rows.length === 0 ? (
-        <Card>
-          <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            {status === ALL ? t("admin.scheduled.empty") : t("admin.scheduled.noMatch")}
-          </CardContent>
-        </Card>
+        <EmptyCard>{status === ALL ? t("admin.scheduled.empty") : t("admin.scheduled.noMatch")}</EmptyCard>
       ) : (
         <div className={`space-y-2 transition-opacity ${loading ? "opacity-60" : ""}`}>
           {rows.map((row) => {

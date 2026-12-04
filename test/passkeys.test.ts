@@ -1,102 +1,53 @@
-import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "../workers/app";
 import { createSessionValue } from "../workers/auth";
 import type { Env } from "../workers/types";
 import { accountsEnv, bootstrap, member, resetAccounts, userId } from "./account-helpers";
-import { FIXTURES, MASTER_KEY } from "./fixtures";
+import { MASTER_KEY } from "./fixtures";
 import { softPasskey, type SoftPasskey } from "./webauthn-helpers";
+import { ORIGIN, PUSH_HOST, authHeaders, callWorker, stubPushFetch, subscribeTestDevice } from "./worker-helpers";
 
-const ORIGIN = "https://pwa.test";
-const realFetch = globalThis.fetch;
-const admin = { Authorization: `Bearer ${MASTER_KEY}`, "Content-Type": "application/json" };
-
-async function call(path: string, init: RequestInit = {}, testEnv: Env = env as unknown as Env): Promise<Response> {
-  const ctx = createExecutionContext();
-  const res = await worker.fetch(
-    new Request(`${ORIGIN}${path}`, init) as unknown as Parameters<typeof worker.fetch>[0],
-    testEnv,
-    ctx
-  );
-  await waitOnExecutionContext(ctx);
-  return res;
-}
-
-async function json<T = Record<string, unknown>>(res: Response): Promise<T> {
-  return (await res.json()) as T;
-}
-
-function postJson(path: string, body: unknown, headers: Record<string, string> = admin, testEnv?: Env) {
-  return call(path, { method: "POST", headers, body: JSON.stringify(body) }, testEnv);
-}
-
-/** Subscribes an approved device; returns its secret and device key. */
-async function subscribe(name: string, headers: Record<string, string> = admin, testEnv?: Env) {
-  const res = await postJson(
-    "/api/subscribe",
-    { endpoint: `https://push.example.com/${name}`, name, keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth } },
-    headers,
-    testEnv
-  );
-  expect(res.status).toBe(200);
-  return json<{ deviceSecret: string; deviceKey: string }>(res);
-}
-
+const admin = authHeaders();
+const call = (path: string, init: RequestInit = {}, envOverrides: Partial<Env> = {}) => callWorker(path, init, envOverrides, true);
+const json = <T = Record<string, unknown>>(res: Response) => res.json() as Promise<T>;
+const postJson = (path: string, body: unknown, headers: Record<string, string> = admin, envOverrides: Partial<Env> = {}) =>
+  call(path, { method: "POST", headers, body: JSON.stringify(body) }, envOverrides);
+const subscribe = (name: string, headers: Record<string, string> = admin, envOverrides: Partial<Env> = {}) =>
+  subscribeTestDevice(`${PUSH_HOST}/${name}`, { name, headers }, envOverrides) as Promise<{ deviceSecret: string; deviceKey: string }>;
 const device = (secret: string, extra: Record<string, string> = {}) => ({
-  Authorization: `Device ${secret}`,
-  "Content-Type": "application/json",
-  Origin: ORIGIN,
-  ...extra,
+  Authorization: `Device ${secret}`, "Content-Type": "application/json", Origin: ORIGIN, ...extra,
 });
 
-/** Enrolls a software passkey through the admin API (master key: always "fresh"). */
 async function enrollAdmin(headers: Record<string, string> = admin): Promise<SoftPasskey> {
   const key = await softPasskey(ORIGIN);
-  const options = await json<{ options: { challenge: string; rp: { id: string } } }>(
-    await postJson("/api/admin/passkeys/register/options", {}, headers)
+  const { options } = await json<{ options: { challenge: string; rp: { id: string } } }>(
+    await postJson("/api/admin/passkeys/register/options", {}, headers),
   );
-  const res = await postJson("/api/admin/passkeys/register", { response: await key.register(options.options), name: "Test key" }, headers);
-  expect(res.status).toBe(200);
+  expect((await postJson("/api/admin/passkeys/register", { response: await key.register(options), name: "Test key" }, headers)).status).toBe(200);
   return key;
 }
 
-async function ask(body: Record<string, unknown>, testEnv?: Env) {
-  return postJson("/api/send", { title: "Drop 3 tables?", body: "prod-db", ...body }, admin, testEnv);
-}
-
-async function askId(body: Record<string, unknown>, testEnv?: Env): Promise<string> {
-  const res = await ask(body, testEnv);
+const ask = (body: Record<string, unknown>, envOverrides: Partial<Env> = {}) =>
+  postJson("/api/send", { title: "Drop 3 tables?", body: "prod-db", ...body }, admin, envOverrides);
+const askId = async (body: Record<string, unknown>, envOverrides: Partial<Env> = {}) => {
+  const res = await ask(body, envOverrides);
   expect(res.status).toBe(200);
   return (await json<{ messageId: string }>(res)).messageId;
-}
+};
+const answer = (id: string, secret: string, body: Record<string, unknown>, envOverrides?: Partial<Env>, extra?: Record<string, string>) =>
+  call(`/api/me/messages/${id}/answer`, { method: "POST", headers: device(secret, extra), body: JSON.stringify(body) }, envOverrides);
+const challenge = (id: string, secret: string, body: Record<string, unknown>, envOverrides?: Partial<Env>, extra?: Record<string, string>) =>
+  call(`/api/me/messages/${id}/answer/challenge`, { method: "POST", headers: device(secret, extra), body: JSON.stringify(body) }, envOverrides);
 
-function answer(id: string, secret: string, body: Record<string, unknown>, testEnv?: Env, extra?: Record<string, string>) {
-  return call(`/api/me/messages/${id}/answer`, { method: "POST", headers: device(secret, extra), body: JSON.stringify(body) }, testEnv);
-}
-
-async function challenge(id: string, secret: string, body: Record<string, unknown>, testEnv?: Env, extra?: Record<string, string>) {
-  return call(
-    `/api/me/messages/${id}/answer/challenge`,
-    { method: "POST", headers: device(secret, extra), body: JSON.stringify(body) },
-    testEnv
-  );
-}
-
-/** Challenge, sign, answer: the full passkey-confirmed answer. */
-async function confirmedAnswer(id: string, secret: string, key: SoftPasskey, body: Record<string, unknown>, testEnv?: Env, extra?: Record<string, string>) {
-  const res = await challenge(id, secret, body, testEnv, extra);
+async function confirmedAnswer(id: string, secret: string, key: SoftPasskey, body: Record<string, unknown>, envOverrides?: Partial<Env>, extra?: Record<string, string>) {
+  const res = await challenge(id, secret, body, envOverrides, extra);
   expect(res.status).toBe(200);
   const { options } = await json<{ options: { challenge: string; rpId: string } }>(res);
-  return answer(id, secret, { ...body, assertion: await key.sign(options) }, testEnv, extra);
+  return answer(id, secret, { ...body, assertion: await key.sign(options) }, envOverrides, extra);
 }
 
-beforeAll(() => {
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.startsWith("https://push.example.com")) return new Response(null, { status: 201 });
-    return realFetch(input as RequestInfo, init);
-  });
-});
+beforeAll(() => stubPushFetch());
+afterAll(() => vi.unstubAllGlobals());
 
 afterAll(() => {
   vi.unstubAllGlobals();

@@ -15,41 +15,21 @@ export interface BarkPathInfo {
 }
 
 const DEVICE_KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
-// First path segments that belong to the app or API, never to a device key.
 const RESERVED = new Set([
-  'api',
-  'admin',
-  'me',
-  'mcp',
-  'messages',
-  'send',
-  'devices',
-  'settings',
-  'activity',
-  'alerts',
-  'push',
-  'assets',
-  'favicon.ico',
-  'manifest.json',
-  'sw.js',
+  'api', 'admin', 'me', 'mcp', 'messages', 'send', 'devices', 'settings',
+  'activity', 'alerts', 'push', 'assets', 'favicon.ico', 'manifest.json', 'sw.js',
 ]);
 
-/** Parses Bark-style push paths: /:key/:body, /:key/:title/:body, /:key/:title/:subtitle/:body, /push */
 export function parseBarkPath(pathname: string): BarkPathInfo | null {
   let segments: string[];
-  try {
-    segments = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s));
-  } catch {
-    return null;
-  }
-  if (segments.length === 0) return null;
+  try { segments = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); }
+  catch { return null; }
+  if (!segments.length) return null;
   const first = segments[0];
   if (first === 'push' && segments.length === 1) return { kind: 'push' };
-  if (RESERVED.has(first) || first.includes('.')) return null;
-  if (segments.length > 4 || !DEVICE_KEY_PATTERN.test(first)) return null;
+  if (RESERVED.has(first) || first.includes('.') || segments.length > 4 || !DEVICE_KEY_PATTERN.test(first)) return null;
   return {
-    kind: 'device',
-    deviceKey: first,
+    kind: 'device', deviceKey: first,
     pathTitle: segments.length >= 3 ? segments[1] : undefined,
     pathSubtitle: segments.length === 4 ? segments[2] : undefined,
     pathBody: segments.length >= 2 ? segments[segments.length - 1] : undefined,
@@ -114,103 +94,68 @@ function barkMessage(params: RawParams, path: BarkPathInfo): MessageInput {
   return isEmptyMessage(input) ? { ...input, body: 'Empty Message' } : input;
 }
 
-export function barkEnvelope(
-  code: number,
-  message: string,
-  data?: unknown,
-  status = 200
-): Response {
-  return new Response(
-    JSON.stringify({ code, message, timestamp: Date.now(), ...(data ? { data } : {}) }),
-    { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
-  );
-}
+export const barkEnvelope = (code: number, message: string, data?: unknown, status = 200) =>
+  new Response(JSON.stringify({ code, message, timestamp: Date.now(), ...(data ? { data } : {}) }), {
+    status, headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  });
 
 const RATE_LIMITED = () => barkEnvelope(429, 'rate limit exceeded', undefined, 429);
 
-/** 404 for an unknown (or disabled) device key; repeated misses from one IP become 429. */
 async function deviceNotFound(env: Env, request: Request): Promise<Response> {
-  if (await recordAuthFailure(env, request)) return RATE_LIMITED();
-  return barkEnvelope(404, 'device not found', undefined, 404);
+  return (await recordAuthFailure(env, request)) ? RATE_LIMITED() : barkEnvelope(404, 'device not found', undefined, 404);
 }
 
-/** Handles Bark-compatible GET/POST /:key/... and POST /push. Returns null when the path is not a push request. */
+async function deliverToDevice(request: Request, env: Env, deviceKey: string, buildInput: () => MessageInput, requirePasskey: unknown): Promise<Response> {
+  const device = await getDeviceByKey(env.DB, deviceKey);
+  if (!device || device.disabled) return deviceNotFound(env, request);
+  const rateKey = `device:${deviceKey}`;
+  if (await overSendLimit(env, rateKey)) return RATE_LIMITED();
+  const input = buildInput();
+  if (input.retry) input.rateKey = rateKey;
+  const passkeyError = passkeyRequirementError(requirePasskey, input);
+  if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
+  return barkEnvelope(200, 'success', await deliverMessage(env, input, { deviceKeys: [deviceKey] }, { resolvedDevices: [device] }));
+}
+
 export async function handleBarkRequest(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname === '/' && request.method === 'POST' && isJson(request)) {
-    // ntfy's JSON publish: {"topic": "<deviceKey>", "message": …}
     const publish = await ntfyJsonParams(request);
-    if (!publish) return barkEnvelope(400, 'missing topic (a device key)', undefined, 400);
-    return sendToDevice(request, env, publish.topic, publish.params);
+    return publish ? sendToDevice(request, env, publish.topic, publish.params) : barkEnvelope(400, 'missing topic (a device key)', undefined, 400);
   }
   const path = parseBarkPath(url.pathname);
   if (!path) return null;
-  if (request.method !== 'GET' && request.method !== 'POST') {
-    return barkEnvelope(405, 'method not allowed', undefined, 405);
-  }
+  if (request.method !== 'GET' && request.method !== 'POST') return barkEnvelope(405, 'method not allowed', undefined, 405);
 
   const template = url.searchParams.get('template');
   if (template !== null) return handleTemplatedRequest(request, env, url, path, template);
   if (path.kind === 'device' && request.method === 'POST' && (await isNtfyPublish(request, url))) {
-    if (path.pathTitle !== undefined || path.pathBody !== undefined) {
-      return barkEnvelope(400, 'a plain-text body goes to /:deviceKey alone', undefined, 400);
-    }
+    if (path.pathTitle !== undefined || path.pathBody !== undefined) return barkEnvelope(400, 'a plain-text body goes to /:deviceKey alone', undefined, 400);
     return sendToDevice(request, env, path.deviceKey!, await ntfyTextParams(request, url));
   }
 
   const params = await collectParams(request, url);
-
   if (path.kind === 'push') {
-    const deviceKeys =
-      params.device_keys && params.device_keys.length > 0 ? params.device_keys : undefined;
-    const singleKey = params.device_key && params.device_key !== '' ? params.device_key : undefined;
-
-    let rateKey: string;
-    let target: SendTarget;
+    const deviceKeys = params.device_keys?.length ? params.device_keys : undefined;
+    const singleKey = params.device_key || undefined;
     if (deviceKeys) {
-      // Bark routes take a Bearer credential only; the admin session cookie is for /api/*.
       const credential = getCredential(request);
       const principal = credential ? await authenticateBearer(credential, env) : null;
       if (!principal) {
         if (credential && (await recordAuthFailure(env, request))) return RATE_LIMITED();
         return barkEnvelope(401, 'device_keys requires an API token with the send scope', undefined, 401);
       }
-      if (!hasScope(principal, 'send')) {
-        return barkEnvelope(403, 'device_keys requires an API token with the send scope', undefined, 403);
-      }
-      rateKey = principal.rateKey;
-      target = scopedTarget({ deviceKeys }, principal);
-    } else if (singleKey) {
-      const device = await getDeviceByKey(env.DB, singleKey);
-      if (!device || device.disabled) return deviceNotFound(env, request);
-      rateKey = `device:${singleKey}`;
-      target = { deviceKeys: [singleKey] };
-    } else {
-      return barkEnvelope(400, 'missing device_key or device_keys', undefined, 400);
+      if (!hasScope(principal, 'send')) return barkEnvelope(403, 'device_keys requires an API token with the send scope', undefined, 403);
+      if (await overSendLimit(env, principal.rateKey)) return RATE_LIMITED();
+      const input = barkMessage(params, path);
+      if (input.retry) input.rateKey = principal.rateKey;
+      const passkeyError = passkeyRequirementError(params.requirePasskey, input);
+      if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
+      return barkEnvelope(200, 'success', await deliverMessage(env, input, scopedTarget({ deviceKeys }, principal)));
     }
-
-    if (await overSendLimit(env, rateKey)) return RATE_LIMITED();
-
-    const input = barkMessage(params, path);
-    if (input.retry) input.rateKey = rateKey;
-    const passkeyError = passkeyRequirementError(params.requirePasskey, input);
-    if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
-    const result = await deliverMessage(env, input, target);
-    return barkEnvelope(200, 'success', result);
+    return singleKey ? deliverToDevice(request, env, singleKey, () => barkMessage(params, path), params.requirePasskey) : barkEnvelope(400, 'missing device_key or device_keys', undefined, 400);
   }
-
-  const deviceKey = path.deviceKey!;
-  const device = await getDeviceByKey(env.DB, deviceKey);
-  if (!device || device.disabled) return deviceNotFound(env, request);
-
-  if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
-
-  const input = barkMessage(params, path);
-  if (input.retry) input.rateKey = `device:${deviceKey}`;
-  const passkeyError = passkeyRequirementError(params.requirePasskey, input);
-  if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
-  const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });
-  return barkEnvelope(200, 'success', result);
+  return deliverToDevice(request, env, path.deviceKey!, () => barkMessage(params, path), params.requirePasskey);
 }
 
 /**
@@ -249,15 +194,9 @@ function isJson(request: Request): boolean {
 
 /** Sends message params to one device whose key is the credential (templates and ntfy-style publishing). */
 async function sendToDevice(request: Request, env: Env, deviceKey: string, params: Record<string, unknown>): Promise<Response> {
-  const device = await getDeviceByKey(env.DB, deviceKey);
-  if (!device || device.disabled) return deviceNotFound(env, request);
-  if (await overSendLimit(env, `device:${deviceKey}`)) return RATE_LIMITED();
-
-  const input = normalizeMessage(params);
-  if (isEmptyMessage(input)) input.body = 'Empty Message';
-  if (input.retry) input.rateKey = `device:${deviceKey}`;
-  const passkeyError = passkeyRequirementError(params.requirePasskey, input);
-  if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
-  const result = await deliverMessage(env, input, { deviceKeys: [deviceKey] });
-  return barkEnvelope(200, 'success', result);
+  return deliverToDevice(request, env, deviceKey, () => {
+    const input = normalizeMessage(params);
+    if (isEmptyMessage(input)) input.body = 'Empty Message';
+    return input;
+  }, params.requirePasskey);
 }

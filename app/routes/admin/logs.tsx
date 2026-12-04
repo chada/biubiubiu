@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { AdminHeader, AlertBanner, EmptyCard, FilterSelect, RefreshButton, TIME_RANGES } from "@/components/admin-shared";
 import { BiuLoader } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,13 +33,6 @@ const STATUS_LABEL: Record<string, MessageKey> = {
 
 /** Select value for "no filter"; never a status, device id or range. */
 const ALL = "__all";
-
-const RANGES: Record<string, { ms: number; label: MessageKey }> = {
-  "24h": { ms: 24 * 3600_000, label: "activity.filter.last24h" },
-  "7d": { ms: 7 * 24 * 3600_000, label: "activity.filter.last7d" },
-  "30d": { ms: 30 * 24 * 3600_000, label: "activity.filter.last30d" },
-};
-
 const PAGE_SIZES = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -52,7 +46,7 @@ export default function Logs() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") && STATUS_LABEL[params.get("status")!] ? params.get("status")! : ALL;
   const device = params.get("device") || ALL;
-  const range = params.get("range") && RANGES[params.get("range")!] ? params.get("range")! : ALL;
+  const range = params.get("range") && TIME_RANGES[params.get("range")!] ? params.get("range")! : ALL;
   const sizeParam = Number(params.get("size"));
   const size = PAGE_SIZES.includes(sizeParam) ? sizeParam : DEFAULT_PAGE_SIZE;
   const filtered = status !== ALL || device !== ALL || range !== ALL;
@@ -77,7 +71,7 @@ export default function Logs() {
     const query = new URLSearchParams({ limit: String(size) });
     if (status !== ALL) query.set("status", status);
     if (device !== ALL) query.set("device", device);
-    if (range !== ALL) query.set("since", String(Date.now() - RANGES[range]!.ms));
+    if (range !== ALL) query.set("since", String(Date.now() - TIME_RANGES[range]!.ms));
     if (cursor) query.set("cursor", cursor);
     try {
       const data = await apiJson<LogsPage>(`/api/logs?${query}`);
@@ -133,58 +127,34 @@ export default function Logs() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{t("admin.nav.logs")}</h1>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {t("common.refresh")}
-        </Button>
-      </div>
+      <AdminHeader title={t("admin.nav.logs")} actions={<RefreshButton onClick={load} disabled={loading} label={t("common.refresh")} />} />
       <p className="text-sm text-muted-foreground">{t("activity.description")}</p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={status} onValueChange={(value) => setFilter("status", value)}>
-          <SelectTrigger className="w-full sm:w-40" aria-label={t("activity.filter.status")}>
-            <SelectValue>
-              {(value: string) => (value === ALL ? t("activity.filter.allStatuses") : statusLabel(value))}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>{t("activity.filter.allStatuses")}</SelectItem>
-            {Object.keys(STATUS_LABEL).map((s) => (
-              <SelectItem key={s} value={s}>
-                {statusLabel(s)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={device} onValueChange={(value) => setFilter("device", value)}>
-          <SelectTrigger className="w-full sm:w-56" aria-label={t("activity.filter.device")}>
-            <SelectValue>{(value: string) => deviceLabel(value)}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>{t("activity.filter.allDevices")}</SelectItem>
-            {devices.map((d) => (
-              <SelectItem key={d.id} value={d.id}>
-                {deviceLabel(d.id)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={range} onValueChange={(value) => setFilter("range", value)}>
-          <SelectTrigger className="w-full sm:w-44" aria-label={t("activity.filter.time")}>
-            <SelectValue>
-              {(value: string) => (RANGES[value] ? t(RANGES[value].label) : t("activity.filter.anyTime"))}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>{t("activity.filter.anyTime")}</SelectItem>
-            {Object.entries(RANGES).map(([value, r]) => (
-              <SelectItem key={value} value={value}>
-                {t(r.label)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FilterSelect
+          value={status}
+          onChange={(value) => setFilter("status", value)}
+          label={t("activity.filter.status")}
+          triggerClassName="w-full sm:w-40"
+          display={(value) => (value === ALL ? t("activity.filter.allStatuses") : statusLabel(value))}
+          options={[{ value: ALL, label: t("activity.filter.allStatuses") }, ...Object.keys(STATUS_LABEL).map((s) => ({ value: s, label: statusLabel(s) }))]}
+        />
+        <FilterSelect
+          value={device}
+          onChange={(value) => setFilter("device", value)}
+          label={t("activity.filter.device")}
+          triggerClassName="w-full sm:w-56"
+          display={(value) => deviceLabel(value)}
+          options={[{ value: ALL, label: t("activity.filter.allDevices") }, ...devices.map((d) => ({ value: d.id, label: deviceLabel(d.id) }))]}
+        />
+        <FilterSelect
+          value={range}
+          onChange={(value) => setFilter("range", value)}
+          label={t("activity.filter.time")}
+          triggerClassName="w-full sm:w-44"
+          display={(value) => (TIME_RANGES[value] ? t(TIME_RANGES[value].label) : t("activity.filter.anyTime"))}
+          options={[{ value: ALL, label: t("activity.filter.anyTime") }, ...Object.entries(TIME_RANGES).map(([value, r]) => ({ value, label: t(r.label) }))]}
+        />
         {filtered && (
           <Button variant="ghost" size="sm" onClick={clearFilters}>
             {t("activity.filter.clear")}
@@ -192,20 +162,12 @@ export default function Logs() {
         )}
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <AlertBanner error={error} />
 
       {!page && loading ? (
         <BiuLoader label={t("common.loading")} />
       ) : logs.length === 0 ? (
-        <Card>
-          <CardContent className="pt-6 text-center text-sm text-muted-foreground">
-            {filtered ? t("activity.noMatch") : t("activity.empty")}
-          </CardContent>
-        </Card>
+        <EmptyCard>{filtered ? t("activity.noMatch") : t("activity.empty")}</EmptyCard>
       ) : (
         <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
           {/* Wide screens: a table to scan; phones: the same rows as compact cards. */}

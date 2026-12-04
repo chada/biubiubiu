@@ -156,15 +156,16 @@ export async function runQuestionClosures(
 export async function closureStats(db: D1Database, now = Date.now()) {
   const states = Object.fromEntries(CLOSURE_STATES.map(s => [s, 0]));
   const reasons = Object.fromEntries(CLOSURE_REASONS.map(s => [s, 0]));
-  const groups = await db.prepare('SELECT state, reason, COUNT(*) AS n FROM question_closures GROUP BY state, reason')
-    .all<{ state: string; reason: string | null; n: number }>();
-  for (const row of groups.results) {
+  const [groups, pendingRes] = await db.batch([
+    db.prepare('SELECT state, reason, COUNT(*) AS n FROM question_closures GROUP BY state, reason'),
+    db.prepare(`SELECT COUNT(*) AS due, MIN(created_at) AS oldest
+      FROM question_closures WHERE state IN ('pending', 'retry', 'leased') AND due_at <= ?`).bind(now),
+  ]);
+  for (const row of (groups as D1Result<{ state: string; reason: string | null; n: number }>).results) {
     if (CLOSURE_STATES.includes(row.state as State)) states[row.state] += row.n;
     if (row.reason && CLOSURE_REASONS.includes(row.reason as Reason)) reasons[row.reason] += row.n;
   }
-  const pending = await db.prepare(`SELECT COUNT(*) AS due, MIN(created_at) AS oldest
-    FROM question_closures WHERE state IN ('pending', 'retry', 'leased') AND due_at <= ?`)
-    .bind(now).first<{ due: number; oldest: number | null }>();
+  const pending = (pendingRes as D1Result<{ due: number; oldest: number | null }>).results[0];
   return { states, reasons, due: pending?.due ?? 0,
     oldestDueAgeSeconds: pending?.oldest == null ? null : Math.max(0, Math.floor((now - pending.oldest) / 1000)),
     maxAttempts: CLOSURE_MAX_ATTEMPTS, maxAgeSeconds: CLOSURE_MAX_AGE_MS / 1000,

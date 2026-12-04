@@ -74,6 +74,7 @@ const SETTINGS_KEY = 'vapid_private_jwk';
 
 /** Generated keys never change once stored, so each isolate reads D1 at most once. */
 let storedKeys: VapidKeys | null = null;
+let envKeysCache: { key: string; value: VapidKeys } | null = null;
 
 function keysFromJwk(jwk: VapidPrivateJwk): VapidKeys {
   const x = b64urlDecode(jwk.x);
@@ -93,9 +94,15 @@ function keysFromJwk(jwk: VapidPrivateJwk): VapidKeys {
 export async function getVapidKeys(
   env: Pick<Env, 'DB' | 'VAPID_PUBLIC_KEY' | 'VAPID_PRIVATE_KEY'>
 ): Promise<VapidKeys> {
-  if ((env.VAPID_PRIVATE_KEY ?? '').trim() || (env.VAPID_PUBLIC_KEY ?? '').trim()) {
-    const privateJWK = parseVapidPrivateKey(env.VAPID_PRIVATE_KEY, env.VAPID_PUBLIC_KEY);
-    return { publicKey: keysFromJwk(privateJWK).publicKey, privateJWK };
+  const priv = (env.VAPID_PRIVATE_KEY ?? '').trim();
+  const pub = (env.VAPID_PUBLIC_KEY ?? '').trim();
+  if (priv || pub) {
+    const cacheKey = `${priv}\0${pub}`;
+    if (envKeysCache?.key === cacheKey) return envKeysCache.value;
+    const privateJWK = parseVapidPrivateKey(priv, pub);
+    const value = { publicKey: keysFromJwk(privateJWK).publicKey, privateJWK };
+    envKeysCache = { key: cacheKey, value };
+    return value;
   }
   if (storedKeys) return storedKeys;
 
