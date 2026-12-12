@@ -7,6 +7,8 @@ import { ThemeSwitcher } from "@/components/theme-switcher";
 import { useToast } from "@/components/ui/toast";
 import { apiMe, signOutClient } from "@/lib/api";
 import { useClient } from "@/lib/client";
+import { lastPushEvent } from "@/lib/push-diagnostics";
+import { formatDateTime } from "@/lib/format";
 import { getEncryptionKey } from "@/lib/crypto";
 import { useCopy, useSendTest } from "@/lib/feedback";
 import { metaTranslator, useI18n } from "@/lib/i18n";
@@ -27,6 +29,8 @@ export default function Me() {
   const { toast } = useToast();
   const { t } = useI18n();
   const account = device?.account;
+  const [event, setEvent] = useState<ReturnType<typeof lastPushEvent>>(null);
+  useEffect(() => setEvent(lastPushEvent()), [device]);
 
   useEffect(() => {
     getEncryptionKey().then((key) => setEncryption(Boolean(key)));
@@ -93,6 +97,12 @@ export default function Me() {
           <LanguageSwitcher className={ROW_SELECT} />
         </SettingsRow>
       </SettingsGroup>
+
+      {event && (
+        <SettingsGroup header={t("me.pushEvent")} footer={formatDateTime(event.at)}>
+          <SettingsRow label={t(`me.pushEvent.${event.code}`)} />
+        </SettingsGroup>
+      )}
 
       {device && <DeveloperGroup device={device} />}
 

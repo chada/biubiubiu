@@ -39,7 +39,7 @@ export function getUserId(): string {
   return id;
 }
 
-function getDeviceKey(): string {
+export function getDeviceKey(): string {
   return localStorage.getItem(DEVICE_KEY_KEY()) ?? "";
 }
 
@@ -108,14 +108,20 @@ async function registerOnServer(
 export async function subscribeToPush(
   userId: string
 ): Promise<{ subscription: PushSubscription } & Registration> {
+  const subscription = await createBrowserSubscription();
+  const result = await registerOnServer(subscription, userId);
+  return { subscription, ...result };
+}
+
+export async function createBrowserSubscription(canSubscribe?: () => boolean): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready;
   const vapidKey = await getVapidKey();
-  const subscription = await registration.pushManager.subscribe({
+  // Permission or device identity may have changed during the key fetch.
+  if (canSubscribe && !canSubscribe()) throw new DOMException("Recovery canceled", "AbortError");
+  return registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidKey),
   });
-  const result = await registerOnServer(subscription, userId);
-  return { subscription, ...result };
 }
 
 export async function getExistingSubscription(): Promise<PushSubscription | null> {

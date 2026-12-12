@@ -20,7 +20,7 @@ Prefer [POST with a bearer token](api.md#authentication). Device keys and text e
 
 ## What is stored?
 
-- **Browser:** Device credentials, preferences and registration data live in browser storage. A random `bb.install` cookie helps reconnect a reinstalled app to its device record. D1 stores a hash of this cookie.
+- **Browser:** Device credentials, preferences and registration data live in browser storage. The latest push diagnostic stores only a status code and timestamp locally, overwritten by the next event. A random `bb.install` cookie helps reconnect a reinstalled app to its device record. D1 stores a hash of this cookie.
 - **Instance:** D1 stores device keys, subscription endpoints and keys, device names, groups, activity timestamps, API token hashes and any queued payloads. Unless supplied as a Worker secret, the automatically generated VAPID signing key also lives in D1. Keep database exports private. Delivery logs can include device names, message titles, timestamps, read status and push service errors.
 - **Optional accounts:** D1 also stores names, email addresses, password hashes, invitations and sessions. Session records can include IP addresses and user agents. If email delivery is enabled, Cloudflare Email Service handles invites and password resets. Passkey enrollment stores public keys and credential metadata in D1.
 
