@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.2](https://github.com/chada/biubiubiu/compare/v0.2.1...v0.2.2) (2026-12-12)
+
+
+### Features
+
+* **site:** add a Cloudflare-only web installer and guarded upgrades ([#61](https://github.com/chada/biubiubiu/issues/61)) ([0a3b04d](https://github.com/chada/biubiubiu/commit/0a3b04db86dc6bb76871ddc115294d19f925546c))
+
+
+### Bug Fixes
+
+* address dependency alerts and prepare for public contributions ([#57](https://github.com/chada/biubiubiu/issues/57)) ([875352a](https://github.com/chada/biubiubiu/commit/875352a576a06db8948739f35f3adf8dae2942ea))
+* reconcile rotated Web Push subscriptions on app resume ([#60](https://github.com/chada/biubiubiu/issues/60)) ([aaa9f04](https://github.com/chada/biubiubiu/commit/aaa9f04b2fbd8218780356a2cd5af910654a8931))
+
 ## [0.2.1](https://github.com/chada/biubiubiu/compare/v0.2.0...v0.2.1) (2026-12-04)
 
 
