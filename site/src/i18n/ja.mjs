@@ -113,7 +113,7 @@ export default {
     },
   },
   deploy: {
-    wizard: 'Git 不要のウェブ導入（英語）',
+    wizard: 'Git 不要のウェブ導入',
     eyebrow: 'はじめる',
     title: '3 ステップで自分のプッシュサーバーを。',
     steps: [

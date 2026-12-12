@@ -2,6 +2,8 @@
 
 [Open the installer](https://biubiubiu.app/deploy/) on a trusted device. Availability depends on site OAuth registration. If unavailable, see [manual deployment](deployment.md#manually). The installer uses the site build and needs only Cloudflare. It supports the standard master-key configuration on a public workers.dev URL.
 
+Choose English, 简体中文, 日本語, 한국어 or Español in the header. Changing language keeps your current step and inputs. Before authorization you can return to a completed step to change the destination. After authorization, use **Start over** to choose a different account.
+
 ## Install
 
 1. Sign in to Cloudflare. Under Workers & Pages, set up a workers.dev subdomain if needed. Copy the [Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) for the destination account.
@@ -11,7 +13,7 @@
 
 ## Update and recovery
 
-Each website publication bundles the generic app at that commit. Check the displayed version and short commit against the changes you want. There is no automatic update of user instances. Back up D1, record the UTC time, current Worker version and schedules, then choose **Update** and enter the existing Worker name. Run one deployment at a time. Reauthorize every time. The installer checks its marker, secret binding, D1 ID and name, and migration history. It reuses D1 (including generated VAPID keys), inherits MASTER_KEY, applies pending migrations, replaces the app and schedules, and enables workers.dev. Customized configurations and Git installations should use [manual deployment](deployment.md). An update can replace direct edits to the code and settings.
+Each website publication bundles the generic app at that commit. Check the displayed version and short commit against the changes you want. There is no automatic update of user instances. Back up D1, record the UTC time, current Worker version and schedules, then choose **Update an installation** and enter the existing Worker name. Confirm the backup after authorization. Run one deployment at a time. Reauthorize every time. The installer checks its marker, secret binding, D1 ID and name, and migration history. It reuses D1 (including generated VAPID keys), inherits MASTER_KEY, applies pending migrations, replaces the app and schedules, and enables workers.dev. Customized configurations and Git installations should use [manual deployment](deployment.md). An update can replace direct edits to the code and settings.
 
 A failed request may have changed resources. There is no cross-service transaction or automatic deletion.
 

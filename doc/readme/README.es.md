@@ -33,7 +33,7 @@ Envía notificaciones desde scripts, cron, CI/CD o agentes de IA con una sola pe
 
 ## Despliegue web
 
-Abre el [instalador web](https://biubiubiu.app/deploy/) con tu cuenta de Cloudflare. No necesitas una cuenta de Git ni Node.js en tu equipo. Guarda la `MASTER_KEY` generada antes de confirmar.
+Abre el [instalador web](https://biubiubiu.app/deploy/?lang=es) con tu cuenta de Cloudflare. No necesitas una cuenta de Git ni Node.js en tu equipo. Guarda la `MASTER_KEY` generada antes de confirmar.
 
 [Instalación y recuperación](../web-installer.md) · [Despliegue manual](../deployment.md#manually) · [Contribuir](../../CONTRIBUTING.md)
 

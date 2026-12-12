@@ -33,7 +33,7 @@
 
 ## 웹 배포
 
-Cloudflare 계정으로 [웹 설치 도구](https://biubiubiu.app/deploy/)를 여세요. Git 계정이나 로컬 Node.js가 필요하지 않습니다. 배포를 확인하기 전에 생성된 `MASTER_KEY`를 저장하세요.
+Cloudflare 계정으로 [웹 설치 도구](https://biubiubiu.app/deploy/?lang=ko)를 여세요. Git 계정이나 로컬 Node.js가 필요하지 않습니다. 배포를 확인하기 전에 생성된 `MASTER_KEY`를 저장하세요.
 
 [설치 및 복구](../web-installer.md) · [수동 배포](../deployment.md#manually) · [기여하기](../../CONTRIBUTING.md)
 

@@ -33,7 +33,7 @@
 
 ## ウェブからデプロイ
 
-Cloudflare アカウントで[ウェブ導入ガイド](https://biubiubiu.app/deploy/)を開きます。Git アカウントやローカルの Node.js は不要です。デプロイを確定する前に、生成された `MASTER_KEY` を保存してください。
+Cloudflare アカウントで[ウェブ導入ガイド](https://biubiubiu.app/deploy/?lang=ja)を開きます。Git アカウントやローカルの Node.js は不要です。デプロイを確定する前に、生成された `MASTER_KEY` を保存してください。
 
 [導入と復旧](../web-installer.md) · [手動デプロイ](../deployment.md#manually) · [開発に参加](../../CONTRIBUTING.md)
 

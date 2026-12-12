@@ -113,7 +113,7 @@ export default {
     },
   },
   deploy: {
-    wizard: 'Instalador web sin Git (en inglés)',
+    wizard: 'Instalador web sin Git',
     eyebrow: 'Empieza',
     title: 'Tu propio servidor push en tres pasos.',
     steps: [

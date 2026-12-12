@@ -113,7 +113,7 @@ export default {
     },
   },
   deploy: {
-    wizard: 'Git 없는 웹 설치 (영어)',
+    wizard: 'Git 없는 웹 설치',
     eyebrow: '시작하기',
     title: '세 단계로 나만의 푸시 서버를.',
     steps: [

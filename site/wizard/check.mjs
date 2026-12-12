@@ -52,11 +52,7 @@ test('missing configuration fails closed and callback cannot load analytics or b
 });
 
 test('bad state is consumed, URL cleaned and no deployment requested', async t => {
-  const dom = new JSDOM(readFileSync('site/dist/wizard-shell.txt'), { url: origin + '/deploy/callback?state=wrong&code=private-code' });
-  for (const k of ['location', 'history', 'document', 'sessionStorage']) {
-    globalThis[k] = dom.window[k];
-    t.after(() => { delete globalThis[k]; });
-  }
+  wizardPage(t, '/deploy/callback?state=wrong&code=private-code');
   sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ state: 'right', expires: Date.now() + 60000, version: bundle.version }));
   const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({ version: bundle.version }));
   await import('./wizard.js');
@@ -163,24 +159,25 @@ test('install, collision, upgrade, migration guard and partial publish failure',
 });
 
 test('valid callback requires saving a fresh key and clears it even on failure', async t => {
-  const dom = new JSDOM(readFileSync('site/dist/wizard-shell.txt'), { url: origin + '/deploy/callback?state=valid&code=private-code' });
-  for (const k of ['location', 'history', 'document', 'sessionStorage']) {
-    globalThis[k] = dom.window[k];
-    t.after(() => { delete globalThis[k]; });
-  }
+  const get = wizardPage(t, '/deploy/callback?state=valid&code=private-code');
   const { account, name, version, verifier, upgrade } = input;
   sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier, upgrade,
     state: 'valid', expires: Date.now() + 60000 }));
   const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
     ? Response.json({ version }) : Response.json({ stage: 'worker' }, { status: 502 }));
   await import('./wizard.js?confirm');
-  const get = id => document.getElementById(id);
   assert.equal(get('confirm').hidden, false);
   assert.equal(get('install').disabled, true);
   assert.equal(sessionStorage.length, 0);
   assert.equal(calls.mock.callCount(), 1);
   const key = get('key').value;
   assert.match(key, /^[a-f0-9]{64}$/);
+  get('language').value = 'es';
+  get('language').onchange();
+  assert.equal(get('key').value, key);
+  assert.equal(sessionStorage.length, 0);
+  get('language').value = 'en';
+  get('language').onchange();
   get('saved').click();
   assert.equal(get('install').disabled, false);
   await get('install').onclick();
@@ -191,4 +188,104 @@ test('valid callback requires saving a fresh key and clears it even on failure',
   assert.equal(calls.mock.calls[1].arguments[0], '/deploy/install');
   assert.equal(calls.mock.calls[1].arguments[1].referrer, origin + '/deploy/');
   assert.equal(JSON.parse(calls.mock.calls[1].arguments[1].body).key, key);
+});
+
+function wizardPage(t, path) {
+  const dom = new JSDOM(readFileSync('site/dist/wizard-shell.txt'), { url: origin + path });
+  for (const k of ['location', 'history', 'document', 'sessionStorage']) {
+    globalThis[k] = dom.window[k];
+    t.after(() => { delete globalThis[k]; });
+  }
+  t.after(() => dom.window.close());
+  return id => document.getElementById(id);
+}
+
+test('all five languages preserve wizard state and validation before PKCE consent', async t => {
+  const get = wizardPage(t, '/deploy/?lang=zh');
+  const config = JSON.parse(env.WIZARD_OAUTH);
+  const calls = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ...config, version: bundle.version, privateClient: true }));
+  const assign = t.mock.fn();
+  globalThis.location = { origin, pathname: '/deploy/', search: '?lang=zh', assign };
+  await import('./wizard.js?steps');
+  assert.match(get('private').textContent, /Eraire/);
+  assert.equal(get('private').hidden, false);
+  assert.equal(get('name').readOnly, true);
+  get('upgrade').click();
+  get('next').click();
+  assert.equal(get('name').readOnly, false);
+  get('account').value = 'invalid';
+  get('next').click();
+  assert.equal(get('review').hidden, true);
+  const { messages } = await import('./wizard-i18n.js');
+  for (const lang of ['zh', 'en', 'ja', 'ko', 'es']) {
+    get('language').value = lang;
+    get('language').onchange();
+    assert.deepEqual(Object.keys(messages[lang]).sort(), Object.keys(messages.en).sort());
+    assert.equal(document.documentElement.lang, lang);
+    assert.equal(get('status').textContent, messages[lang].invalidAccount);
+    assert.equal(get('account').value, 'invalid');
+    assert.equal(get('steps').querySelectorAll('button').length, 4);
+    assert.equal(get('details').hidden, false);
+  }
+  get('account').value = input.account;
+  get('next').click();
+  assert.equal(get('status').textContent, messages.es.invalidName);
+  get('name').value = input.name;
+  get('next').click();
+  get('back').click();
+  get('account').value = 'D'.repeat(32);
+  get('next').click();
+  assert.equal(get('target').textContent, 'd'.repeat(32));
+  assert.equal(get('review').hidden, false);
+  assert.equal(sessionStorage.length, 0);
+  assert.equal(assign.mock.callCount(), 0);
+  await get('authorize').onclick();
+  const url = new URL(assign.mock.calls[0].arguments[0]);
+  const pending = JSON.parse(sessionStorage.getItem('biubiubiu:oauth'));
+  assert.equal(pending.lang, 'es');
+  assert.equal(pending.upgrade, true);
+  assert.equal(pending.account, get('target').textContent);
+  assert.equal(url.searchParams.get('scope'), config.scopes.join(' '));
+  assert.equal(url.searchParams.get('state'), pending.state);
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.href.includes(pending.verifier), false);
+  assert.equal(calls.mock.callCount(), 1);
+});
+
+test('upgrade requires backup confirmation, never sends a key and rejects unrelated result URLs', async t => {
+  const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    lang: 'ja', upgrade: true, state: 'ok', expires: Date.now() + 60000 }));
+  const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : Response.json({ address: 'https://example.org' }));
+  await import('./wizard.js?update');
+  assert.equal(document.documentElement.lang, 'ja');
+  assert.equal(get('secret').hidden, true);
+  assert.equal(get('key').value, '');
+  assert.equal(get('install').disabled, true);
+  await get('install').onclick();
+  assert.equal(calls.mock.callCount(), 1);
+  get('saved').click();
+  get('language').value = 'ko';
+  get('language').onchange();
+  assert.equal(get('saved').checked, true);
+  assert.equal(location.search, '?lang=ko');
+  await Promise.all([get('install').onclick(), get('install').onclick()]);
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(Object.hasOwn(JSON.parse(calls.mock.calls[1].arguments[1].body), 'key'), false);
+  assert.equal(get('open').hidden, true);
+  assert.equal(get('restart').hidden, false);
+});
+
+test('unconfigured installer offers localized recovery without an authorization action', async t => {
+  const get = wizardPage(t, '/deploy/?lang=zh');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ stage: 'config' }, { status: 503 }));
+  await import('./wizard.js?unavailable');
+  assert.match(get('status').textContent, /手动部署/);
+  assert.equal(get('actions').hidden, true);
+  assert.equal(get('mode').hidden, true);
+  assert.equal(get('manual').hidden, false);
+  assert.equal(get('open').hidden, true);
 });

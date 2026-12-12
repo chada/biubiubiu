@@ -1,42 +1,158 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>biubiubiu · Cloudflare</title>
-<link rel="stylesheet" href="/wizard.css">
-<script type="module" src="/wizard.js"></script>
-<main>
-  <nav><a href="/">↖ biubiubiu</a><a id="language" href="/deploy/?lang=zh">简体中文</a></nav>
-  <p class="label">CLOUDFLARE · <span id="version">biubiubiu</span></p>
-  <h1 id="heading">Web installer</h1>
-  <p id="intro"></p>
-  <section id="setup" hidden>
-    <label for="mode" id="action"></label>
-    <select id="mode"><option value="new"></option><option value="upgrade"></option></select>
-    <label for="account">Account ID</label>
-    <input id="account" autocomplete="off" spellcheck="false" maxlength="32" placeholder="0123456789abcdef0123456789abcdef">
-    <a id="dashboard" href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer"></a>
-    <label for="name">Worker</label>
-    <input id="name" autocomplete="off" spellcheck="false" maxlength="16">
-    <p id="resources"></p>
-    <button id="authorize"></button>
-  </section>
-  <section id="confirm" hidden>
-    <p id="target"></p>
-    <div id="secret">
-      <label for="key">MASTER_KEY</label>
-      <input id="key" type="password" readonly autocomplete="off">
-      <button id="copy"></button>
-      <label><input id="saved" type="checkbox"> <span id="save"></span></label>
-    </div>
-    <button id="install"></button>
-  </section>
-  <p role="status" id="status" aria-live="polite"></p>
-  <a id="open" hidden rel="noreferrer"></a>
-  <p><a id="revoke" href="https://dash.cloudflare.com/?to=/profile/access-management/authorization" target="_blank" rel="noreferrer"></a></p>
-  <footer><a id="restart" href="/deploy/"></a>
-    <a id="manual" href="https://github.com/chada/biubiubiu/blob/main/doc/deployment.md#manually" rel="noreferrer">Manual deployment</a>
-  </footer>
-  <noscript>请启用 JavaScript · Enable JavaScript</noscript>
-</main>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>biubiubiu · Cloudflare</title>
+    <link rel="icon" href="/favicon.svg" />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/wizard.css" />
+    <script type="module" src="/wizard.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <a class="brand" id="home" href="/"><img class="glyph" src="/glyph.svg" alt="" />biubiubiu</a
+        ><span id="crumb" data-text="wizard"></span>
+        <div class="actions">
+          <label id="locale"
+            ><span id="globe"></span
+            ><select id="language" aria-label="Language">
+              <option value="zh">简体中文</option>
+              <option value="en">English</option>
+              <option value="ja">日本語</option>
+              <option value="ko">한국어</option>
+              <option value="es">Español</option>
+            </select></label
+          >
+          <button id="theme" aria-label="Theme"></button
+          ><a
+            class="btn btn-ghost"
+            href="https://github.com/chada/biubiubiu/blob/main/doc/deployment.md"
+            rel="noreferrer"
+            target="_blank"
+            id="guide"
+            data-text="guide"
+          ></a>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="stage">
+        <aside id="art" aria-hidden="true">
+          <div class="figlabel"></div>
+          <div class="figure"></div>
+          <div class="caption"></div>
+        </aside>
+        <section>
+          <nav id="steps"></nav>
+          <div id="form">
+            <h1 id="heading" tabindex="-1">Cloudflare</h1>
+            <p id="intro"></p>
+            <div id="private" class="tip" data-text="limited" hidden></div>
+            <div id="mode" class="fields" hidden>
+              <button class="choose" id="new">
+                <span data-icon="cube"></span
+                ><span><strong data-text="create"></strong><small data-text="createHint"></small></span
+                ><span class="dot"></span>
+              </button>
+              <button class="choose" id="upgrade">
+                <span data-icon="update"></span
+                ><span><strong data-text="update"></strong><small data-text="updateHint"></small></span
+                ><span class="dot"></span>
+              </button>
+            </div>
+            <div id="details" class="fields" hidden>
+              <div class="formgroup">
+                <div class="line">
+                  <label for="account">Account ID</label
+                  ><a class="help" href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer"
+                    ><span data-text="find"></span> ↗</a
+                  >
+                </div>
+                <input
+                  id="account"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="status"
+                />
+              </div>
+              <div class="formgroup">
+                <label for="name">Worker</label
+                ><input
+                  type="text"
+                  id="name"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="hint status"
+                /><small id="hint"></small>
+              </div>
+            </div>
+            <div id="summary" class="fields" hidden>
+              <div class="perm"><span data-icon="globe"></span>Account ID<span id="target"></span></div>
+              <div class="perm"><span data-icon="cube"></span>Worker<span id="worker"></span></div>
+              <div class="perm"><span data-icon="db"></span>D1<span id="database"></span></div>
+            </div>
+            <div id="review" class="fields" hidden>
+              <div class="perm">
+                <span data-icon="cube"></span>Workers Scripts<span data-text="write"></span>
+              </div>
+              <div class="perm"><span data-icon="db"></span>D1<span data-text="write"></span></div>
+              <div class="tip" data-text="warning"></div>
+              <details>
+                <summary data-text="cost"></summary>
+                <small data-text="resources"></small>
+              </details>
+            </div>
+            <div id="confirm" hidden>
+              <div id="secret" class="formgroup">
+                <label for="key">MASTER_KEY</label>
+                <div class="key">
+                  <input id="key" type="password" readonly autocomplete="off" /><button
+                    id="copy"
+                    data-icon="copy"
+                  ></button>
+                </div>
+              </div>
+              <label class="check"><input id="saved" type="checkbox" /><span id="save"></span></label>
+            </div>
+            <p role="status" id="status" aria-live="polite"></p>
+            <div class="bottom" id="actions" hidden>
+              <button id="back" class="back">
+                <span data-icon="back"></span><span data-text="back"></span>
+              </button>
+              <button id="next" class="btn btn-primary">
+                <span data-text="next"></span><span data-icon="arrow"></span>
+              </button>
+              <button id="authorize" class="btn btn-primary"><span data-text="authorize"></span> ↗</button>
+              <button id="install" class="btn btn-primary" disabled></button>
+            </div>
+            <a id="open" hidden rel="noreferrer"></a>
+            <div><a id="restart" data-text="restart" hidden></a></div>
+            <noscript>请启用 JavaScript · Enable JavaScript</noscript>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer class="wrap">
+      <span id="version"></span>
+      <a
+        id="revoke"
+        href="https://dash.cloudflare.com/?to=/profile/access-management/authorization"
+        target="_blank"
+        rel="noreferrer"
+        data-text="revoke"
+      ></a>
+      <a
+        id="manual"
+        href="https://github.com/chada/biubiubiu/blob/main/doc/deployment.md#manually"
+        rel="noreferrer"
+        target="_blank"
+        data-text="manual"
+        >Manual deployment</a
+      >
+    </footer>
+  </body>
 </html>
