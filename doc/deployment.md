@@ -155,6 +155,15 @@ run `npm ci` and deploy with `npm run deploy`.
 | `* * * * *` | Deliver due scheduled pushes and re-alerts; expire unanswered questions and process/retry `question_closures` |
 | `17 * * * *` | Hourly cleanup (expired messages/logs/scheduled pushes/challenges, inactive devices, expired accounts/invites) |
 
+### When an installed app stops receiving pushes
+
+Before reopening the app, note the OS, browser, last successful notification time, device approval, last seen time and delivery status codes. Opening the app can refresh activity and repair a rotated subscription. Keep payloads, subscription URLs, keys and credentials out of reports.
+
+- **Device missing.** A provider 404 or 410 removes the matching subscription version. A delayed failure for an older version cannot remove the replacement. Hourly cleanup also removes devices after 30 days of inactivity by default (`DEVICE_INACTIVE_DAYS`). Check the configured interval and timestamps before attributing a disappearance to cleanup. A removed device needs registration and may need approval again.
+- **Last seen.** Registration and authenticated device requests count as activity. The service worker tries to post a heartbeat when a push arrives, throttled to once per hour. It needs the device credential in IndexedDB and connectivity. There is no periodic wake-up. Cleanup uses last seen, falling back to updated then created time for older rows.
+- **Device still present.** Check pending/disabled state, targeting and muted groups. A provider 2xx indicates acceptance only. Check OS notification settings and Focus. A 403 warrants checking VAPID configuration, while 429 and 5xx suggest throttling or service trouble.
+- **Recovery.** Open the installed app online. On startup and return to the foreground it compares the current browser subscription with the server and repairs changed addresses or keys. This covers a missed [subscription change event](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event) or a failed background sync. If the subscription is gone, use Enable notifications. Restore blocked permission in settings first. On [iOS and iPadOS 16.4+](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), use the Home Screen app and tap the button to request permission.
+
 ### Question closure recovery
 
 Closure tasks use D1 leases (`question-outbox.ts` constants):

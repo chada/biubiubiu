@@ -156,9 +156,7 @@ export function getPermissionState(): NotificationPermission {
  * or device secret is missing (devices that subscribed before either existed), or
  * while the device is still pending so the approval state stays current.
  */
-export async function ensureRegistration(userId: string): Promise<Registration | null> {
-  const existing = await getExistingSubscription();
-  if (!existing) return null;
+export async function ensureRegistration(userId: string, existing: PushSubscription): Promise<Registration> {
   const stored = getDeviceKey();
   const pending = getStoredPending();
   // The service worker may have re-registered after an endpoint change.

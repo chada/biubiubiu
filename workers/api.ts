@@ -1,3 +1,4 @@
+import { subscriptionHash } from '../app/lib/subscription';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
@@ -60,6 +61,7 @@ import {
   countDevices,
   deviceStatsStatement,
   getDeviceByEndpoint,
+  updateSubscription,
   getDeviceById,
   getDeviceByInstallHash,
   getDeviceBySecretHash,
@@ -448,8 +450,26 @@ api.post('/api/me/seen', (c) => c.body(null, 204));
 
 api.get('/api/me', async (c) => {
   const device = c.get('device');
-  const [account, groups] = await Promise.all([deviceAccount(c, device), groupsOfDevice(c.env.DB, device.id)]);
-  return c.json({ success: true, device: { ...selfDevice(device, groups), ...(account ? { account } : {}) } });
+  const [account, groups, hash] = await Promise.all([
+    deviceAccount(c, device), groupsOfDevice(c.env.DB, device.id),
+    subscriptionHash(device.endpoint, device.p256dh, device.auth),
+  ]);
+  return c.json({ success: true, subscriptionHash: hash, device: { ...selfDevice(device, groups), ...(account ? { account } : {}) } });
+});
+
+api.put('/api/me/subscription', async (c) => {
+  const device = c.get('device');
+  const body = await readJsonObj<{ previousHash?: unknown; endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(c);
+  if (body instanceof Response) return body;
+  const { endpoint, keys, previousHash } = body;
+  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') ||
+      typeof keys?.p256dh !== 'string' || !keys.p256dh || typeof keys.auth !== 'string' || !keys.auth ||
+      typeof previousHash !== 'string') return errorResponse(400, 'Missing or invalid subscription');
+  if (previousHash !== await subscriptionHash(device.endpoint, device.p256dh, device.auth) ||
+      !await updateSubscription(c.env.DB, device, endpoint, keys.p256dh, keys.auth)) {
+    return errorResponse(409, 'Subscription changed or endpoint already registered');
+  }
+  return c.body(null, 204);
 });
 
 api.patch('/api/me', async (c) => {

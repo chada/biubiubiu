@@ -16,7 +16,19 @@ import {
   syncAppBadge,
 } from "@/lib/push";
 import type { ApiMe } from "@/lib/types";
+import { subscriptionHash } from "@/lib/subscription";
 import { storageKey } from "@/lib/storage";
+
+async function repairSubscription(subscription: PushSubscription, previousHash: string, current: () => boolean) {
+  const { endpoint, keys } = subscription.toJSON();
+  if (!endpoint || !keys?.p256dh || !keys.auth) return;
+  const hash = await subscriptionHash(endpoint, keys.p256dh, keys.auth);
+  if (hash === previousHash || !current()) return;
+  await apiMe("/subscription", {
+    method: "PUT",
+    body: JSON.stringify({ endpoint, keys, previousHash }),
+  });
+}
 
 export default function ClientLayout() {
   const [access, dispatch] = useReducer(accessReducer, initialAccess);
@@ -33,39 +45,38 @@ export default function ClientLayout() {
     dispatch({ type: "checking" });
     let checkingDevice = false;
     let secret = "";
+    const missing = () => {
+      initialized.current = false;
+      request.confirm(null);
+      dispatch({ type: "missing" });
+      setUnread(0);
+    };
     try {
       if (!initialized.current) {
-        if (!isPushSupported() || !(await getExistingSubscription())) {
-          if (request.current()) {
-            request.confirm(null);
-            dispatch({ type: "missing" });
-            setUnread(0);
-          }
-          return;
-        }
+        const existing = isPushSupported() && await getExistingSubscription();
         if (!request.current()) return;
-        const registration = await ensureRegistration(getUserId());
+        if (!existing) return missing();
+        await ensureRegistration(getUserId(), existing);
         if (!request.current()) return;
-        if (registration === null) {
-          // ensureRegistration returns null only when the browser subscription vanished.
-          request.confirm(null);
-          dispatch({ type: "missing" });
-          setUnread(0);
-          return;
-        }
         if (!getDeviceSecret()) throw new I18nError("push.registerFailed");
         initialized.current = true;
       }
       secret = getDeviceSecret();
-      if (!secret) {
-        request.confirm(null);
-        dispatch({ type: "missing" });
-        setUnread(0);
-        return;
-      }
+      if (!secret) return missing();
       checkingDevice = true;
-      const data = await apiMe<{ device: ApiMe }>("");
+      const data = await apiMe<{ device: ApiMe; subscriptionHash?: string }>("");
       if (!request.current()) return;
+      // Read after /me so a worker rotation during the GET cannot replay an old subscription.
+      if (data.subscriptionHash && secret === getDeviceSecret()) {
+        const subscription = await getExistingSubscription().catch(() => undefined);
+        if (!request.current()) return;
+        if (subscription === null && secret === getDeviceSecret()) return missing();
+        if (subscription) {
+          // Transient failures must not block the inbox. Retry on the next foreground check.
+          void repairSubscription(subscription, data.subscriptionHash,
+            () => request.current() && secret === getDeviceSecret()).catch(() => {});
+        }
+      }
       if (secret !== getDeviceSecret()) {
         void refreshDevice();
         return;

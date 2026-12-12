@@ -783,6 +783,32 @@ describe("device API", () => {
     expect((await callWorker("/api/me", { headers: deviceHeaders(device.deviceSecret) })).status).toBe(200);
   });
 
+  it("repairs rotated subscriptions in place and rejects stale or conflicting updates", async () => {
+    const original = await subscribe(`${PUSH_HOST}/original`, { name: "Custom" });
+    await putInGroups(original.id, ["vip"]);
+    const headers = deviceHeaders(original.deviceSecret);
+    const hash = async () => (await jsonCall<{ subscriptionHash: string }>("/api/me", { headers })).body.subscriptionHash;
+    const update = async (previousHash: string, endpoint: string, auth: string) =>
+      (await callWorker("/api/me/subscription", {
+        method: "PUT", headers, body: JSON.stringify({ previousHash, endpoint, keys: { p256dh: "key", auth } }),
+      })).status;
+    const first = await hash();
+    const rotated = `${PUSH_HOST}/rotated`;
+    expect(await update(first, rotated, "a")).toBe(204);
+    const second = await hash();
+    expect(second).not.toBe(first);
+    expect(await update(first, rotated, "stale")).toBe(409);
+    expect(await update(second, rotated, "b")).toBe(204);
+    const third = await hash();
+    expect(third).not.toBe(second);
+    await subscribe(`${PUSH_HOST}/other`);
+    expect(await update(third, `${PUSH_HOST}/other`, "c")).toBe(409);
+    expect(await hash()).toBe(third);
+    expect((await jsonCall<{ device: unknown }>("/api/me", { headers })).body.device).toMatchObject({
+      id: original.id, deviceKey: original.deviceKey, name: "Custom", groups: ["vip"], approval: "active",
+    });
+  });
+
   it("returns and updates only the device's own safe fields", async () => {
     const device = await subscribe(`${PUSH_HOST}/me`, { name: "Phone" });
     await putInGroups(device.id, ["vip"]);

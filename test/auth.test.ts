@@ -63,7 +63,7 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/admin/tokens": "admin", "POST /api/admin/tokens": "admin", "DELETE /api/admin/tokens/:id": "admin",
   "GET /api/admin/passkeys": "admin", "POST /api/admin/passkeys/register/options": "admin",
   "POST /api/admin/passkeys/register": "admin", "DELETE /api/admin/passkeys/:id": "admin",
-  "GET /api/me": "device", "POST /api/me/seen": "device", "PATCH /api/me": "device",
+  "PUT /api/me/subscription": "device", "GET /api/me": "device", "POST /api/me/seen": "device", "PATCH /api/me": "device",
   "GET /api/me/messages": "device", "GET /api/me/summary": "device", "POST /api/me/messages/read-all": "device",
   "GET /api/me/messages/:id": "device", "POST /api/me/messages/:id/read": "device", "POST /api/me/messages/:id/unread": "device",
   "DELETE /api/me/messages/:id": "device", "POST /api/me/messages/:id/answer": "device", "POST /api/me/messages/:id/answer/challenge": "device",
