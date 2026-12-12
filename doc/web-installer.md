@@ -1,6 +1,6 @@
 # Web installer
 
-[Open the installer](https://biubiubiu.app/deploy/) on a trusted device. Availability depends on site OAuth registration. The existing [Deploy to Cloudflare button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) copies the repository to GitHub or GitLab. The installer uses the site build and needs only Cloudflare. It supports the standard master-key configuration on a public workers.dev URL.
+[Open the installer](https://biubiubiu.app/deploy/) on a trusted device. Availability depends on site OAuth registration. If unavailable, see [manual deployment](deployment.md#manually). The installer uses the site build and needs only Cloudflare. It supports the standard master-key configuration on a public workers.dev URL.
 
 ## Install
 

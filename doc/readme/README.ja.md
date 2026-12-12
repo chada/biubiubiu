@@ -31,11 +31,11 @@
 - **ユーザーアカウント（任意）** — 招待制、ログイン、個人受信箱と個人送信トークン（Workers 有料プラン。[デプロイ](../deployment.md#user-accounts-workers-paid)）。
 - **高信頼配信** — リトライ、失効購読の削除、自己修復、配信ログ。
 
-## ワンクリックでデプロイ
+## ウェブからデプロイ
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+Cloudflare アカウントで[ウェブ導入ガイド](https://biubiubiu.app/deploy/)を開きます。Git アカウントやローカルの Node.js は不要です。デプロイを確定する前に、生成された `MASTER_KEY` を保存してください。
 
-D1 作成・マイグレーション・Worker デプロイを自動実行。`MASTER_KEY` を設定するだけで利用でき、VAPID キーは初回時に自動生成されます。詳細は[デプロイ](../deployment.md)参照。
+[導入と復旧](../web-installer.md) · [手動デプロイ](../deployment.md#manually) · [開発に参加](../../CONTRIBUTING.md)
 
 ## クイックスタート（Node.js >= 22.22）
 

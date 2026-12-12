@@ -31,13 +31,11 @@
 - **可选多用户账号** —— 邀请制、邮箱密码登录、独立收件箱与个人发送令牌（需 Workers 付费版，见[部署](../deployment.md#user-accounts-workers-paid)）。
 - **可靠投递** —— 自动重试、失效订阅清理、端点自愈与投递日志。
 
-## 一键部署
+## 网页部署
 
-[网页部署向导](https://biubiubiu.app/deploy/?lang=zh)仅需 Cloudflare 账号，无需 GitHub、GitLab 或本机 Node.js。[安装、升级和故障恢复](../web-installer.md)（英文）。
+用 Cloudflare 账号打开[网页部署向导](https://biubiubiu.app/deploy/?lang=zh)，无需 GitHub、GitLab 或本机 Node.js。确认部署前请保存向导生成的 `MASTER_KEY`。
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
-
-复制仓库、创建 D1、执行迁移并部署 Worker；填写 `MASTER_KEY`（如 `openssl rand -base64 32`），VAPID 密钥首次使用时自动生成。详见[部署文档](../deployment.md)。
+[安装、升级和故障恢复](../web-installer.md) · [手动部署](../deployment.md#manually) · [参与贡献](../../CONTRIBUTING.md)
 
 ## 快速开始（Node.js >= 22.22）
 

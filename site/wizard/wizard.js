@@ -12,6 +12,7 @@ const lang = t('zh', 'en');
 document.documentElement.lang = lang;
 $('language').textContent = t('English', '简体中文');
 $('language').href = '/deploy/?lang=' + t('en', 'zh');
+$('manual').textContent = t('手动部署指南', 'Manual deployment');
 $('restart').href = '/deploy/?lang=' + lang;
 $('restart').textContent = t('重新开始', 'Start over');
 $('revoke').textContent = t('在 Cloudflare 查看或撤销授权 ↗', 'Review or revoke access on Cloudflare ↗');
@@ -118,5 +119,5 @@ try {
   if (callback) confirmInstall(config);
   else setup(config);
 } catch {
-  status(t('网页部署暂未开放。仍可使用下方 Git 部署按钮。', 'Web installation is unavailable. The Git deployment button still works.'));
+  status(t('网页部署暂未开放，请参阅下方手动部署指南。', 'Web installation is unavailable. See the manual deployment guide below.'));
 }

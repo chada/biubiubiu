@@ -35,7 +35,7 @@
   <a id="open" hidden rel="noreferrer"></a>
   <p><a id="revoke" href="https://dash.cloudflare.com/?to=/profile/access-management/authorization" target="_blank" rel="noreferrer"></a></p>
   <footer><a id="restart" href="/deploy/"></a>
-    <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu" rel="noreferrer">Deploy to Cloudflare (Git)</a>
+    <a id="manual" href="https://github.com/chada/biubiubiu/blob/main/doc/deployment.md#manually" rel="noreferrer">Manual deployment</a>
   </footer>
   <noscript>请启用 JavaScript · Enable JavaScript</noscript>
 </main>

@@ -31,11 +31,11 @@
 - **선택형 사용자 계정** — 초대, 로그인, 개인 받은편지함 및 개인 전송 토큰(Workers 유료 플랜; [배포](../deployment.md#user-accounts-workers-paid)).
 - **안정적 전달** — 자동 재시도, 만료 구독 정리, 엔드포인트 복구, 전송 로그.
 
-## 원클릭 배포
+## 웹 배포
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+Cloudflare 계정으로 [웹 설치 도구](https://biubiubiu.app/deploy/)를 여세요. Git 계정이나 로컬 Node.js가 필요하지 않습니다. 배포를 확인하기 전에 생성된 `MASTER_KEY`를 저장하세요.
 
-저장소 복제, D1 생성, 마이그레이션, Worker 배포를 자동 수행합니다. `MASTER_KEY`만 입력하면 되며 VAPID 키는 첫 사용 시 자동 생성됩니다. [배포 문서](../deployment.md)를 참고하세요.
+[설치 및 복구](../web-installer.md) · [수동 배포](../deployment.md#manually) · [기여하기](../../CONTRIBUTING.md)
 
 ## 빠른 시작 (Node.js >= 22.22)
 
