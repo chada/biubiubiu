@@ -8,7 +8,7 @@
 	"assets": {
 		"directory": "./dist",
 		"binding": "ASSETS",
-		"run_worker_first": ["/video/*"],
+		"run_worker_first": ["/video/*", "/deploy", "/deploy/*"],
 		"not_found_handling": "404-page",
 		"html_handling": "auto-trailing-slash"
 	},

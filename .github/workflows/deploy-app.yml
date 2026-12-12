@@ -2,7 +2,7 @@ name: Deploy app
 
 # Deploys the project's own instance (push.biubiubiu.app) when the app changes on main.
 # Its personal wrangler config lives in the WRANGLER_LOCAL_JSONC secret, as wrangler.local.jsonc
-# does on a laptop. Forks skip this; use the Deploy to Cloudflare button or Workers Builds instead.
+# does on a laptop. Forks skip this; see doc/deployment.md for self-hosting options.
 on:
   push:
     branches: [main]

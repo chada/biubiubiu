@@ -11,7 +11,7 @@ export default {
     title: '从任何地方发出，<span class="accent">直达你的手机。</span>',
     lede:
       'biubiubiu 是一个运行在 Cloudflare Workers 与 D1 上的轻量自托管 Web Push 服务。脚本、定时任务、CI 或 AI 智能体只需发出一个 HTTP 请求，你的手机就会响起。无需维护服务器，也无需安装原生 App。',
-    deploy: '部署到 Cloudflare',
+    deploy: '打开部署向导',
     github: '在 GitHub 上查看',
     note: '大约一分钟即可部署完成，免费套餐即可使用。',
   },
@@ -113,14 +113,15 @@ export default {
     },
   },
   deploy: {
+    wizard: '网页部署向导 · 无需 Git',
     eyebrow: '开始使用',
     title: '三步拥有自己的推送服务。',
     steps: [
-      { t: '部署', d: '按钮会将仓库复制到你的 GitHub 或 GitLab，创建 D1 数据库、执行迁移并部署 Worker。' },
-      { t: '设置主密钥', d: '填写管理员密码 <code>MASTER_KEY</code>（例如 <code>openssl rand -base64 32</code>）。VAPID 密钥会自动生成。' },
+      { t: '部署', d: '打开网页向导并授权 Cloudflare 账号，无需 Git 账号或本机 Node.js。' },
+      { t: '设置主密钥', d: '把向导生成的 <code>MASTER_KEY</code> 保存到密码管理器，再确认部署。' },
       { t: '在手机上打开', d: '将应用添加到主屏幕，允许通知并复制设备密钥，然后发出你的第一声 biu。' },
     ],
-    manual: '更喜欢命令行？请参阅<a href="{deployment}">手动部署</a>。',
+    manual: '想定制代码或参与贡献？<a href="{deployment}">查看 Fork 部署指南</a>。',
   },
   docs: {
     eyebrow: '文档',

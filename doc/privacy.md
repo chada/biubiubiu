@@ -2,6 +2,12 @@
 
 Each self-hosted instance runs in its operator’s Cloudflare account. The operator controls the Worker, its D1 database, logging and backups. Ask the operator of the instance you use about access or deletion.
 
+## Optional web installer
+
+The [installer](web-installer.md) uses Cloudflare OAuth. The tab keeps the account ID, instance name, build, action, language, expiry, state and PKCE verifier in session storage across the redirect. It consumes these on return and rejects stale state after ten minutes. The site Worker receives the code and verifier on confirmation and uses the access token in memory for this request. No offline scope is requested. The new master key is generated in your browser and passes through the site Worker once to become a secret on your Worker. Copying it places it on your clipboard. Updates inherit the existing secret.
+
+The installer does not log credentials or store them in a site database. Cloudflare processes the requests and may retain request metadata. The installer does not load site analytics. You can [revoke access](https://dash.cloudflare.com/?to=/profile/access-management/authorization) independently of deleting your Worker and D1 database.
+
 ## Who can read a notification?
 
 The Worker receives messages from scripts, webhooks and agents. By default it can read the content and archives it in D1. It encrypts each Web Push payload for the recipient’s browser and sends it through that browser’s push service. The service sees the subscription endpoint and delivery timing.

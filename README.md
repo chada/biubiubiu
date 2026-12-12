@@ -31,13 +31,14 @@ Send notifications from any script, cron, CI pipeline, or AI agent with one HTTP
 - **Optional user accounts** — invites, email + password sign-in, isolated inboxes, and personal send tokens (Workers Paid; [Deployment](doc/deployment.md#user-accounts-workers-paid)).
 - **Reliable delivery** — retries, dead-subscription cleanup, self-healing endpoints, and delivery logs.
 
-## Deploy in one click
+## Deploy to Cloudflare
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+- [Use the web installer](https://biubiubiu.app/deploy/?lang=en) for a standard setup. You only need a Cloudflare account. Save the generated `MASTER_KEY` before confirming.
+- [Fork the repository](https://github.com/chada/biubiubiu/fork) to customize the code or contribute changes. Clone your fork and [deploy with Wrangler](doc/deployment.md#manually) using Node.js 22.22+.
 
-Clones the repo, creates D1, runs migrations, and deploys the Worker. Set `MASTER_KEY` (e.g. `openssl rand -base64 32`); VAPID keys auto-generate on first use. See [Deployment](doc/deployment.md).
+[Setup and recovery](doc/web-installer.md) · [Contributing](CONTRIBUTING.md)
 
-## Quick start (Node.js >= 22.22)
+## Local development (Node.js >= 22.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev

@@ -11,7 +11,7 @@ export default {
     title: 'Notificaciones push desde cualquier sitio, <span class="accent">directas a tu móvil.</span>',
     lede:
       'biubiubiu es un servidor Web Push ligero y autoalojado sobre Cloudflare Workers y D1. Una petición HTTP desde un script, una tarea cron, tu CI o un agente de IA, y tu móvil vibra. Sin servidores que mantener ni apps nativas que instalar.',
-    deploy: 'Desplegar en Cloudflare',
+    deploy: 'Abrir el instalador',
     github: 'Ver en GitHub',
     note: 'Se despliega en un minuto. Compatible con el plan gratuito.',
   },
@@ -113,14 +113,15 @@ export default {
     },
   },
   deploy: {
+    wizard: 'Instalador web sin Git',
     eyebrow: 'Empieza',
     title: 'Tu propio servidor push en tres pasos.',
     steps: [
-      { t: 'Despliega', d: 'El botón copia el repositorio a tu GitHub o GitLab, crea la base de datos D1, aplica las migraciones y despliega el Worker.' },
-      { t: 'Define una clave maestra', d: 'Rellena <code>MASTER_KEY</code>, tu contraseña de administrador (por ejemplo <code>openssl rand -base64 32</code>). Las claves VAPID se generan solas.' },
+      { t: 'Despliega', d: 'Abre el instalador web y autoriza tu cuenta de Cloudflare. No necesitas una cuenta de Git ni instalar Node.js.' },
+      { t: 'Define una clave maestra', d: 'Guarda la <code>MASTER_KEY</code> generada en un gestor de contraseñas y confirma el despliegue.' },
       { t: 'Ábrelo en tu móvil', d: 'Añade la app a la pantalla de inicio, permite las notificaciones y copia la clave del dispositivo. Envía tu primer biu.' },
     ],
-    manual: '¿Prefieres la línea de comandos? Consulta el <a href="{deployment}">despliegue manual</a>.',
+    manual: '¿Quieres personalizar el código? <a href="{deployment}">Despliega desde tu fork de GitHub</a>.',
   },
   docs: {
     eyebrow: 'Documentación',

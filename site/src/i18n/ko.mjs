@@ -11,7 +11,7 @@ export default {
     title: '어디서 보내든, <span class="accent">휴대폰으로 곧장.</span>',
     lede:
       'biubiubiu는 Cloudflare Workers와 D1에서 동작하는 가벼운 셀프 호스팅 Web Push 서버입니다. 스크립트, cron 작업, CI, AI 에이전트에서 HTTP 요청 한 번이면 휴대폰이 울립니다. 관리할 서버도, 설치할 네이티브 앱도 없습니다.',
-    deploy: 'Cloudflare에 배포',
+    deploy: '웹 설치 시작',
     github: 'GitHub에서 보기',
     note: '약 1분이면 배포 완료. 무료 플랜에서도 사용할 수 있습니다.',
   },
@@ -113,14 +113,15 @@ export default {
     },
   },
   deploy: {
+    wizard: 'Git 없는 웹 설치',
     eyebrow: '시작하기',
     title: '세 단계로 나만의 푸시 서버를.',
     steps: [
-      { t: '배포', d: '버튼을 누르면 저장소를 GitHub 또는 GitLab으로 복사하고, D1 데이터베이스 생성, 마이그레이션, Worker 배포까지 진행합니다.' },
-      { t: '마스터 키 설정', d: '관리자 비밀번호 <code>MASTER_KEY</code>를 입력합니다(예: <code>openssl rand -base64 32</code>). VAPID 키는 자동으로 생성됩니다.' },
+      { t: '배포', d: '웹 설치 도구를 열고 Cloudflare 계정으로 승인하세요. Git 계정이나 로컬 Node.js가 필요하지 않습니다.' },
+      { t: '마스터 키 설정', d: '생성된 <code>MASTER_KEY</code>를 비밀번호 관리자에 저장하고 배포를 확인하세요.' },
       { t: '휴대폰에서 열기', d: '앱을 홈 화면에 추가하고 알림을 허용한 뒤 디바이스 키를 복사하세요. 첫 biu를 보내 보세요.' },
     ],
-    manual: '명령줄이 편하다면 <a href="{deployment}">수동 배포</a>를 참고하세요.',
+    manual: '직접 수정하려면 <a href="{deployment}">GitHub 포크에서 배포</a>하세요.',
   },
   docs: {
     eyebrow: '문서',

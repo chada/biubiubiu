@@ -1,7 +1,7 @@
 // Renders one locale of the landing page. Strings come from i18n/<lang>.mjs and are trusted HTML.
 
 const REPO = 'https://github.com/chada/biubiubiu';
-const DEPLOY_URL = 'https://deploy.workers.cloudflare.com/?url=' + REPO;
+const installerPath = lang => '/deploy/?lang=' + lang;
 const BLOB = REPO + '/blob/main/';
 const DOCS = {
   api: BLOB + 'doc/api.md',
@@ -230,7 +230,7 @@ function jsonLd({ t, self, locales, origin }) {
       operatingSystem: 'Cloudflare Workers; iOS 16.4+, Android, Windows, macOS, Linux (web app)',
       softwareHelp: DOCS.api,
       downloadUrl: REPO,
-      installUrl: DEPLOY_URL,
+      installUrl: origin + installerPath(self.code),
       license: REPO + '/blob/main/LICENSE',
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -336,7 +336,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             <nav class="dropdown-menu" aria-label="${t.footer.language}">${langLinks}</nav>
           </details>
           <a class="btn btn-ghost" href="${REPO}" aria-label="${t.nav.github}">${icon('github')}<span class="wide">${t.nav.github}</span></a>
-          <a class="btn btn-primary" href="${DEPLOY_URL}">${t.nav.deploy}</a>
+          <a class="btn btn-primary" href="${installerPath(lang)}">${t.nav.deploy}</a>
         </div>
       </div>
     </header>
@@ -348,7 +348,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <h1>${t.hero.title}</h1>
           <p class="lede">${t.hero.lede}</p>
           <div class="cta">
-            <a class="btn btn-primary btn-lg" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
+            <a class="btn btn-primary btn-lg" href="${installerPath(lang)}">${icon('arrow')}${t.hero.deploy}</a>
             <a class="btn btn-ghost btn-lg" href="${REPO}">${icon('github')}${t.hero.github}</a>
           </div>
           <p class="note">${t.hero.note}</p>
@@ -451,7 +451,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             ${t.deploy.steps.map((s) => `<li><h3>${s.t}</h3><p>${s.d}</p></li>`).join('\n            ')}
           </ol>
           <div class="cta">
-            <a href="${DEPLOY_URL}"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" width="186" height="32"></a>
+            <a class="btn btn-primary" href="${installerPath(lang)}">${t.deploy.wizard}</a>
           </div>
           <p class="muted">${t.deploy.manual.replace('{deployment}', DOCS.manual)}</p>
         </div>
@@ -493,7 +493,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
               <h2>${t.closing.title}</h2>
               <p class="lede">${t.closing.lede}</p>
               <div class="cta">
-                <a class="btn btn-primary btn-lg" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
+                <a class="btn btn-primary btn-lg" href="${installerPath(lang)}">${icon('arrow')}${t.hero.deploy}</a>
                 <a class="btn btn-ghost btn-lg" href="${REPO}">${icon('github')}${t.hero.github}</a>
               </div>
             </div>

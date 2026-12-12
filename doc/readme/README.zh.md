@@ -31,13 +31,14 @@
 - **可选多用户账号** —— 邀请制、邮箱密码登录、独立收件箱与个人发送令牌（需 Workers 付费版，见[部署](../deployment.md#user-accounts-workers-paid)）。
 - **可靠投递** —— 自动重试、失效订阅清理、端点自愈与投递日志。
 
-## 一键部署
+## 部署到 Cloudflare
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+- **快速部署** — 只需 Cloudflare 账号。打开[官网部署向导](https://biubiubiu.app/deploy/?lang=zh)，授权后保存生成的 `MASTER_KEY`，再确认部署。
+- **自行部署** — 想定制代码、同步上游或提交 PR？[Fork 仓库](https://github.com/chada/biubiubiu/fork)并克隆到本机，安装 Node.js 22.22+，再[用 Wrangler 部署](../deployment.md#manually)。
 
-复制仓库、创建 D1、执行迁移并部署 Worker；填写 `MASTER_KEY`（如 `openssl rand -base64 32`），VAPID 密钥首次使用时自动生成。详见[部署文档](../deployment.md)。
+[安装、升级和故障恢复](../web-installer.md) · [参与贡献](../../CONTRIBUTING.md)
 
-## 快速开始（Node.js >= 22.22）
+## 本地开发 (Node.js >= 22.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev
