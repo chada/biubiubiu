@@ -14,21 +14,14 @@ import {
   isPushSupported,
   subscribeToPush,
   syncAppBadge,
+  syncRegistration,
 } from "@/lib/push";
 import type { ApiMe } from "@/lib/types";
-import { subscriptionHash } from "@/lib/subscription";
+import { mayRecover, reconcileSubscription, transientFailure, type DeviceSnapshot } from "@/lib/push-recovery";
+import { recordPushEvent } from "@/lib/push-diagnostics";
 import { storageKey } from "@/lib/storage";
 
-async function repairSubscription(subscription: PushSubscription, previousHash: string, current: () => boolean) {
-  const { endpoint, keys } = subscription.toJSON();
-  if (!endpoint || !keys?.p256dh || !keys.auth) return;
-  const hash = await subscriptionHash(endpoint, keys.p256dh, keys.auth);
-  if (hash === previousHash || !current()) return;
-  await apiMe("/subscription", {
-    method: "PUT",
-    body: JSON.stringify({ endpoint, keys, previousHash }),
-  });
-}
+const RETRY_DELAYS = [5_000, 30_000, 120_000];
 
 export default function ClientLayout() {
   const [access, dispatch] = useReducer(accessReducer, initialAccess);
@@ -38,64 +31,70 @@ export default function ClientLayout() {
   const [requests] = useState(() => new ClientRequests(setUnread));
   const revision = useSyncExternalStore(requests.subscribe, requests.getSnapshot, requests.getSnapshot);
   const initialized = useRef(false);
+  const [retry, setRetry] = useState<{ attempt: number; current: () => boolean; due: number } | null>(null);
   const { t } = useI18n();
 
-  const refreshDevice = useCallback(async (inboxDenied = false): Promise<void> => {
+  const refreshDevice = useCallback(async (inboxDenied = false, attempt = 0): Promise<void> => {
+    setRetry(null);
     const request = requests.beginAccess();
     dispatch({ type: "checking" });
     let checkingDevice = false;
     let secret = "";
-    const missing = () => {
+    let recovering = attempt > 0;
+    const missing = (temporary = false) => {
+      if (temporary && attempt < RETRY_DELAYS.length) {
+        setRetry({ attempt: attempt + 1, current: () => request.current() && secret === getDeviceSecret(), due: Date.now() + RETRY_DELAYS[attempt] });
+      }
       initialized.current = false;
       request.confirm(null);
       dispatch({ type: "missing" });
       setUnread(0);
     };
     try {
-      if (!initialized.current) {
-        const existing = isPushSupported() && await getExistingSubscription();
+      if (!initialized.current && !recovering) {
+        if (!isPushSupported()) return missing();
+        const existing = await getExistingSubscription();
         if (!request.current()) return;
-        if (!existing) return missing();
-        await ensureRegistration(getUserId(), existing);
-        if (!request.current()) return;
-        if (!getDeviceSecret()) throw new I18nError("push.registerFailed");
-        initialized.current = true;
+        if (existing) {
+          await ensureRegistration(getUserId(), existing);
+          if (!request.current()) return;
+          if (!getDeviceSecret()) throw new I18nError("push.registerFailed");
+        } else {
+          if (!getDeviceSecret()) return missing();
+          recordPushEvent("subscription-missing");
+          if (!mayRecover()) return missing();
+          recovering = true;
+        }
       }
       secret = getDeviceSecret();
       if (!secret) return missing();
+      const current = () => request.current() && secret === getDeviceSecret();
       checkingDevice = true;
-      const data = await apiMe<{ device: ApiMe; subscriptionHash?: string }>("");
+      const data = await apiMe<DeviceSnapshot>("");
+      const verified = await reconcileSubscription(data, recovering, current);
       if (!request.current()) return;
-      // Read after /me so a worker rotation during the GET cannot replay an old subscription.
-      if (data.subscriptionHash && secret === getDeviceSecret()) {
-        const subscription = await getExistingSubscription().catch(() => undefined);
-        if (!request.current()) return;
-        if (subscription === null && secret === getDeviceSecret()) return missing();
-        if (subscription) {
-          // Transient failures must not block the inbox. Retry on the next foreground check.
-          void repairSubscription(subscription, data.subscriptionHash,
-            () => request.current() && secret === getDeviceSecret()).catch(() => {});
-        }
-      }
       if (secret !== getDeviceSecret()) {
         void refreshDevice();
         return;
       }
-      request.confirm(data.device);
-      const next = accessReducer(initialAccess, { type: "confirmed", device: data.device, denied: inboxDenied });
+      if (!verified || verified === "retry") return missing(verified === "retry");
+      // Cache repair must not block a verified inbox if storage is full.
+      void syncRegistration(verified, current).catch(() => {});
+      initialized.current = true;
+      request.confirm(verified);
+      const next = accessReducer(initialAccess, { type: "confirmed", device: verified, denied: inboxDenied });
       if (accessStatus(next) !== "ready") setUnread(0);
-      dispatch({ type: "confirmed", device: data.device, denied: inboxDenied });
+      dispatch({ type: "confirmed", device: verified, denied: inboxDenied });
     } catch (err) {
       if (!request.current()) return;
       if (checkingDevice && secret !== getDeviceSecret()) {
         void refreshDevice();
         return;
       }
+      if (checkingDevice && recovering && transientFailure(err)) return missing(true);
       if (checkingDevice && err instanceof ApiError && err.status === 401 && !err.reason) {
-        request.confirm(null);
-        // Only /api/me is device-only; an inbox 401 can instead mean an expired account session.
-        dispatch({ type: "missing" });
-        setUnread(0);
+        recordPushEvent("device-rejected");
+        missing();
       } else {
         dispatch({ type: "failed", error: t.error(err, "common.loadFailed") });
       }
@@ -147,6 +146,27 @@ export default function ClientLayout() {
     // Runs once per app load; a language switch must not re-register.
   }, []);
 
+  // Only transient failures get bounded retries. Keep manual enrollment available
+  // and never call public registration from a retry, even if a PUT lost its response.
+  useEffect(() => {
+    if (!retry) return;
+    let started = false;
+    const resume = () => {
+      if (started || document.visibilityState !== "visible" || navigator.onLine === false || Date.now() < retry.due) return;
+      if (!retry.current() || !mayRecover()) return setRetry(null);
+      started = true;
+      void refreshDevice(false, retry.attempt);
+    };
+    const timer = window.setTimeout(resume, Math.max(0, retry.due - Date.now()));
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [retry, refreshDevice]);
+
   // Pick up approval and new messages when the app returns to the foreground.
   useEffect(() => {
     if (status === "loading" || status === "unsubscribed") return;
@@ -170,6 +190,7 @@ export default function ClientLayout() {
   }, [status, unread]);
 
   const subscribe = useCallback(async () => {
+    setRetry(null);
     requests.invalidateAccess();
     await subscribeToPush(getUserId());
     initialized.current = true;

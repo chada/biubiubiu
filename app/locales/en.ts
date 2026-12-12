@@ -345,6 +345,14 @@ export const en = {
     "MCP endpoint: POST {origin}/mcp (Bearer API token) · More parameters: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
   "me.device": "This device",
+  "me.pushEvent": "Last push diagnostic",
+  "me.pushEvent.subscription-missing": "Browser subscription missing",
+  "me.pushEvent.permission-denied": "Notifications blocked",
+  "me.pushEvent.permission-default": "Notification permission not granted",
+  "me.pushEvent.device-rejected": "Device credentials rejected",
+  "me.pushEvent.subscribe-failed": "Automatic subscription failed",
+  "me.pushEvent.sync-failed": "Subscription sync failed",
+  "me.pushEvent.recovered": "Subscription restored automatically",
   "me.notSubscribed": "Notifications aren't enabled on this device yet. Turn them on from the Inbox.",
   "me.deviceKey": "Device key",
   "me.curlHint":

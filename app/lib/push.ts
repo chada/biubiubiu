@@ -1,6 +1,6 @@
-import { getDeviceSecret, setDeviceSecret } from "./api";
+import { ApiError, getDeviceSecret, setDeviceSecret } from "./api";
 import { I18nError } from "./i18n";
-import { idbGet, idbSet } from "./idb";
+import { idbGet, idbSet, idbUpdate } from "./idb";
 import { storageKey } from "./storage";
 
 const USER_ID_KEY = () => storageKey("user-id");
@@ -15,6 +15,7 @@ export interface Registration {
 
 export async function getVapidKey(): Promise<string> {
   const res = await fetch("/api/vapid-key");
+  if (!res.ok) throw new ApiError("VAPID key unavailable", res.status);
   const data = (await res.json()) as { publicKey: string };
   return data.publicKey;
 }
@@ -39,8 +40,34 @@ export function getUserId(): string {
   return id;
 }
 
-function getDeviceKey(): string {
+export function getDeviceKey(): string {
   return localStorage.getItem(DEVICE_KEY_KEY()) ?? "";
+}
+
+// The send key can rotate independently of the authenticated device ID.
+// Older installations pin the ID on the first verified, matching snapshot.
+const DEVICE_ID_KEY = storageKey("device-id");
+
+export function matchesRegistration(device: { id: string; deviceKey: string }) {
+  const id = localStorage.getItem(DEVICE_ID_KEY);
+  return id ? id === device.id : getDeviceKey() === device.deviceKey;
+}
+
+export async function syncRegistration(device: { id: string; deviceKey: string }, current: () => boolean) {
+  if (!current() || !matchesRegistration(device)) return;
+  const deviceSecret = getDeviceSecret();
+  if (!deviceSecret) return;
+  const oldKey = getDeviceKey();
+  localStorage.setItem(DEVICE_ID_KEY, device.id);
+  localStorage.setItem(DEVICE_KEY_KEY(), device.deviceKey);
+  const registration = { userId: getUserId(), deviceSecret, deviceKey: device.deviceKey, name: deviceName() };
+  await idbUpdate<Partial<typeof registration>>("registration", old => {
+    if (!current() || deviceSecret !== getDeviceSecret() || device.deviceKey !== getDeviceKey()) return;
+    if (old?.deviceSecret && old.deviceSecret !== deviceSecret) return;
+    if (!old?.deviceSecret && old?.deviceKey && old.deviceKey !== oldKey && old.deviceKey !== device.deviceKey) return;
+    if (old?.deviceSecret === deviceSecret && old.deviceKey === device.deviceKey) return;
+    return registration;
+  });
 }
 
 function getStoredPending(): boolean {
@@ -101,6 +128,7 @@ async function registerOnServer(
   // The server only returns a secret when it issues a new one; keep the old one otherwise.
   const deviceSecret = data.deviceSecret || getDeviceSecret();
   const pending = Boolean(data.pending);
+  localStorage.removeItem(DEVICE_ID_KEY);
   rememberRegistration(userId, data.deviceKey, deviceSecret, pending);
   return { deviceKey: data.deviceKey, pending };
 }
@@ -108,14 +136,20 @@ async function registerOnServer(
 export async function subscribeToPush(
   userId: string
 ): Promise<{ subscription: PushSubscription } & Registration> {
+  const subscription = await createBrowserSubscription();
+  const result = await registerOnServer(subscription, userId);
+  return { subscription, ...result };
+}
+
+export async function createBrowserSubscription(canSubscribe?: () => boolean): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready;
   const vapidKey = await getVapidKey();
-  const subscription = await registration.pushManager.subscribe({
+  // Permission or device identity may have changed during the key fetch.
+  if (canSubscribe && !canSubscribe()) throw new DOMException("Recovery canceled", "AbortError");
+  return registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(vapidKey),
   });
-  const result = await registerOnServer(subscription, userId);
-  return { subscription, ...result };
 }
 
 export async function getExistingSubscription(): Promise<PushSubscription | null> {
@@ -163,7 +197,10 @@ export async function ensureRegistration(userId: string, existing: PushSubscript
   const mirrored = await idbGet<{ deviceKey?: string; deviceSecret?: string }>("registration").catch(
     () => undefined
   );
-  const inSync = !mirrored?.deviceKey || mirrored.deviceKey === stored;
+  // A stale send key in the worker mirror is harmless when the credential
+  // agrees. Let the authenticated snapshot update both caches in place.
+  const inSync = !mirrored?.deviceKey || mirrored.deviceKey === stored ||
+    Boolean(mirrored.deviceSecret && mirrored.deviceSecret === getDeviceSecret());
   if (stored && getDeviceSecret() && !pending && inSync) return { deviceKey: stored, pending };
   if (!inSync && mirrored?.deviceSecret) setDeviceSecret(mirrored.deviceSecret);
   try {

@@ -350,6 +350,14 @@ export const es = {
     "Endpoint MCP: POST {origin}/mcp (Bearer token de API) · Más parámetros: subtitle, markdown, badge, id, ttl, level, scheduledAt, toGroup, deviceKeys.",
 
   "me.device": "Este dispositivo",
+  "me.pushEvent": "Último diagnóstico de notificaciones",
+  "me.pushEvent.subscription-missing": "Falta la suscripción del navegador",
+  "me.pushEvent.permission-denied": "Notificaciones bloqueadas",
+  "me.pushEvent.permission-default": "Permiso de notificaciones sin conceder",
+  "me.pushEvent.device-rejected": "Credenciales del dispositivo rechazadas",
+  "me.pushEvent.subscribe-failed": "Error de suscripción automática",
+  "me.pushEvent.sync-failed": "Error al sincronizar la suscripción",
+  "me.pushEvent.recovered": "Suscripción restaurada automáticamente",
   "me.notSubscribed": "Las notificaciones aún no están activadas en este dispositivo. Actívalas desde la Bandeja.",
   "me.deviceKey": "Clave del dispositivo",
   "me.curlHint":

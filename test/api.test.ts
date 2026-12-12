@@ -809,6 +809,20 @@ describe("device API", () => {
     });
   });
 
+  it("rejects an automatic recovery if the device was disabled after the snapshot", async () => {
+    const device = await subscribe(`${PUSH_HOST}/was-active`);
+    const headers = deviceHeaders(device.deviceSecret);
+    const snapshot = await jsonCall<{ subscriptionHash: string }>("/api/me", { headers });
+    await env.DB.prepare("UPDATE devices SET disabled = 2 WHERE id = ?").bind(device.id).run();
+    const response = await callWorker("/api/me/subscription", {
+      method: "PUT", headers, body: JSON.stringify({ recovery: true, previousHash: snapshot.body.subscriptionHash,
+        endpoint: `${PUSH_HOST}/replacement`, keys: { p256dh: "p", auth: "a" } }),
+    });
+    expect(response.status).toBe(409);
+    expect(await env.DB.prepare("SELECT endpoint FROM devices WHERE id = ?").bind(device.id).first("endpoint"))
+      .toBe(`${PUSH_HOST}/was-active`);
+  });
+
   it("returns and updates only the device's own safe fields", async () => {
     const device = await subscribe(`${PUSH_HOST}/me`, { name: "Phone" });
     await putInGroups(device.id, ["vip"]);
