@@ -1,6 +1,6 @@
 # biubiubiu secrets. Run `npm run setup` to generate .dev.vars with fresh values,
 # or copy this file to .dev.vars and fill it in by hand.
-# In production set these with `npx wrangler secret put <NAME>`.
+# In production set these with `node scripts/wrangler.mjs secret put <NAME>`.
 
 # Bootstrap admin key: signs in to the admin dashboard, where you create scoped
 # API tokens for scripts and MCP clients. Rotating it signs out every admin browser.

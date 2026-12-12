@@ -30,7 +30,7 @@ npm test             # Vitest (Workers runtime + D1 + client)
 | `PASSWORD_ITERATIONS` | no | Accounts mode: PBKDF2 iterations for new hashes (default/max `100000`) |
 | `EMAIL_FROM` | no | Accounts mode: sender address on an Email Sending domain (requires `EMAIL` binding) |
 
-Run `npm run setup` to generate `.dev.vars` locally and print `npx wrangler secret put` commands for production (`npx wrangler secret put MASTER_KEY`).
+Run `npm run setup` to create `.dev.vars` locally. Running it again leaves the file unchanged. Generate a separate production key (for example with `openssl rand -base64 32`) and store it in a password manager.
 
 ### VAPID keys
 
@@ -106,8 +106,18 @@ Clones the repo, provisions D1, configures Workers Builds, and runs `npm run dep
 ### Manually
 
 ```bash
-npx wrangler d1 create biubiubiu-db   # put database_id in wrangler.local.jsonc
-npx wrangler secret put MASTER_KEY
+npm ci
+npx wrangler login
+npx wrangler d1 create biubiubiu-db
+```
+
+Copy `wrangler.jsonc` to `wrangler.local.jsonc` if you don't have a local config yet.
+Choose your Worker's `name` and add the returned `database_id` to the `DB` binding.
+Use the project wrapper below so the secret, migrations and build target the same configuration.
+Paste your production key when prompted.
+
+```bash
+node scripts/wrangler.mjs secret put MASTER_KEY
 npm run deploy
 ```
 
