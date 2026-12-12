@@ -437,36 +437,31 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(
     (async () => {
       try {
-        const registrationInfo = (await idbGet("registration")) || {};
-        const response = await fetch("/api/vapid-key");
-        const { publicKey } = await response.json();
-        const subscription = await self.registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
-        });
-        const res = await fetch("/api/subscribe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...subscription.toJSON(),
-            userId: registrationInfo.userId,
-            // Proves ownership of the old device row so the server rebinds it to the new endpoint.
-            deviceSecret: registrationInfo.deviceSecret,
-            name: registrationInfo.name,
-          }),
-        });
-        // A wrong or missing secret yields a new (possibly pending) device; remember it
-        // so the page picks it up on next open.
-        const data = await res.json();
-        if (res.ok && data.deviceKey) {
-          await idbPut("registration", {
-            ...registrationInfo,
-            deviceKey: data.deviceKey,
-            deviceSecret: data.deviceSecret || registrationInfo.deviceSecret,
+        const info = await idbGet("registration");
+        if (!info?.deviceSecret || Notification.permission !== "granted") return;
+        const headers = { Authorization: "Device " + info.deviceSecret };
+        const current = await fetch("/api/me", { headers });
+        if (!current.ok) return;
+        const { subscriptionHash: previousHash } = await current.json();
+        if (!previousHash) return;
+        const manager = self.registration.pushManager;
+        let subscription = await manager.getSubscription() || event.newSubscription;
+        if (!subscription) {
+          const response = await fetch("/api/vapid-key");
+          if (!response.ok) return;
+          const { publicKey } = await response.json();
+          subscription = await manager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
           });
         }
+        await fetch("/api/me/subscription", {
+          method: "PUT",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...subscription.toJSON(), previousHash }),
+        });
       } catch {
-        /* the page will re-register on next open */
+        /* The page reconciles the current subscription on next open. */
       }
     })()
   );

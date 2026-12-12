@@ -53,6 +53,16 @@ export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void
   ).run();
 }
 
+// A concurrent rotation, credential reset or removal wins over a stale foreground check.
+export async function updateSubscription(db: D1Database, device: DeviceRow, endpoint: string, p256dh: string, auth: string) {
+  const result = await db.prepare(
+    `UPDATE devices SET endpoint = ?, p256dh = ?, auth = ?, updated_at = ?
+     WHERE id = ? AND notification_version = ?
+       AND NOT EXISTS (SELECT 1 FROM devices WHERE endpoint = ? AND id <> ?)`
+  ).bind(endpoint, p256dh, auth, Date.now(), device.id, device.notification_version, endpoint, device.id).run();
+  return result.meta.changes > 0;
+}
+
 export async function setDeviceOwner(db: D1Database, id: string, ownerId: string | null, { approve = false } = {}): Promise<void> {
   await db
     .prepare(`UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? AND disabled = 1 THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`)

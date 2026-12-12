@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { subscriptionHash } from "../../app/lib/subscription";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -194,6 +196,7 @@ describe("new-main authentication and registration", () => {
     localStorage.removeItem("biubiubiu-device-secret");
     const real = await vi.importActual<typeof import("../../app/lib/push")>("../../app/lib/push");
     Object.defineProperty(sw, "ready", { value: Promise.resolve({ pushManager: { getSubscription: async () => ({ toJSON: () => ({ endpoint: "https://push.test/one", keys: { p256dh: "p", auth: "a" } }) }) } }) });
+    vi.mocked(getExistingSubscription).mockImplementation(real.getExistingSubscription);
     vi.mocked(ensureRegistration).mockImplementation(real.ensureRegistration);
     const previous = vi.mocked(fetch).getMockImplementation()!; let attempts = 0;
     vi.mocked(fetch).mockImplementation((p, init) => p === "/api/subscribe" ? (++attempts === 1 ? Promise.reject(new Error("registration offline")) : Promise.resolve(json({ deviceKey: "key", deviceSecret: "new-secret", pending: false }))) : previous(p, init));
@@ -403,7 +406,7 @@ describe("R3 actual registration contract", () => {
     expect(getDeviceSecret()).toBe("");
     await click("Try again");
     expect(registrations).toBe(2);
-    expect(getSubscription).toHaveBeenCalledTimes(4);
+    expect(getSubscription).toHaveBeenCalledTimes(2);
     expect(getDeviceSecret()).toBe("issued-secret");
     expect(client.status).toBe("ready");
   });
@@ -432,6 +435,43 @@ describe("R3 actual registration contract", () => {
     await mount();
     expect(client.status).toBe("ready");
     expect(vi.mocked(fetch).mock.calls.some(([path]) => path === "/api/subscribe")).toBe(false);
+  });
+
+  it("retries a missed rotation on foreground and stops writing once the keys match", async () => {
+    vi.stubGlobal("crypto", { randomUUID: crypto.randomUUID.bind(crypto), getRandomValues: crypto.getRandomValues.bind(crypto), subtle: {
+      digest: async (_algorithm: string, bytes: Uint8Array) => createHash("sha256").update(bytes).digest(),
+    } });
+    localStorage.setItem("biubiubiu-device-key", "key");
+    await useRealRegistration();
+    const endpoint = "https://push.test/one";
+    let hash = await subscriptionHash(endpoint, "key", "old");
+    const previous = vi.mocked(fetch).getMockImplementation()!;
+    const repairs: RequestInit[] = [];
+    vi.mocked(fetch).mockImplementation((path, init) => {
+      if (path === "/api/me") return Promise.resolve(json({ device, subscriptionHash: hash }));
+      if (path !== "/api/me/subscription") return previous(path, init);
+      repairs.push(init!);
+      return repairs.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve(json({}));
+    });
+    await mount();
+    expect(repairs).toHaveLength(1);
+    expect(client.status).toBe("ready");
+    expect(repairs[0].method).toBe("PUT");
+    expect(JSON.parse(String(repairs[0].body))).toEqual({ previousHash: hash, endpoint, keys: { p256dh: "key", auth: "auth" } });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    const resume = () => act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await resume();
+    expect(repairs).toHaveLength(2);
+    hash = await subscriptionHash(endpoint, "key", "auth");
+    await resume();
+    expect(repairs).toHaveLength(2);
+    expect(client.status).toBe("ready");
+    vi.mocked(getExistingSubscription).mockResolvedValueOnce(null);
+    await resume();
+    expect(client.status).toBe("unsubscribed");
+    expect(repairs).toHaveLength(2);
   });
 
   it("shows onboarding only when the real browser subscription check returns none", async () => {
