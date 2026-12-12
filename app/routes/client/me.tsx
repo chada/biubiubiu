@@ -7,7 +7,7 @@ import { ThemeSwitcher } from "@/components/theme-switcher";
 import { useToast } from "@/components/ui/toast";
 import { apiMe, signOutClient } from "@/lib/api";
 import { useClient } from "@/lib/client";
-import { lastPushEvent } from "@/lib/push-diagnostics";
+import { lastPushEvent, watchPushEvents } from "@/lib/push-diagnostics";
 import { formatDateTime } from "@/lib/format";
 import { getEncryptionKey } from "@/lib/crypto";
 import { useCopy, useSendTest } from "@/lib/feedback";
@@ -30,7 +30,7 @@ export default function Me() {
   const { t } = useI18n();
   const account = device?.account;
   const [event, setEvent] = useState<ReturnType<typeof lastPushEvent>>(null);
-  useEffect(() => setEvent(lastPushEvent()), [device]);
+  useEffect(() => watchPushEvents(() => setEvent(lastPushEvent())), []);
 
   useEffect(() => {
     getEncryptionKey().then((key) => setEncryption(Boolean(key)));

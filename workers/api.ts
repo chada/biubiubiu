@@ -459,12 +459,13 @@ api.get('/api/me', async (c) => {
 
 api.put('/api/me/subscription', async (c) => {
   const device = c.get('device');
-  const body = await readJsonObj<{ previousHash?: unknown; endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(c);
+  const body = await readJsonObj<{ recovery?: boolean; previousHash?: unknown; endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(c);
   if (body instanceof Response) return body;
   const { endpoint, keys, previousHash } = body;
   if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') ||
       typeof keys?.p256dh !== 'string' || !keys.p256dh || typeof keys.auth !== 'string' || !keys.auth ||
       typeof previousHash !== 'string') return errorResponse(400, 'Missing or invalid subscription');
+  if (body.recovery && device.disabled !== 0) return errorResponse(409, 'Device is not active');
   if (previousHash !== await subscriptionHash(device.endpoint, device.p256dh, device.auth) ||
       !await updateSubscription(c.env.DB, device, endpoint, keys.p256dh, keys.auth)) {
     return errorResponse(409, 'Subscription changed or endpoint already registered');

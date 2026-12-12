@@ -138,7 +138,7 @@ Uses `Authorization: Device <deviceSecret>` (never tokens/master/admin session).
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/me` · `PATCH /api/me` | Own device metadata; `PATCH` allows only `name` and `mutedGroups` |
-| `PUT /api/me/subscription` | Repair this device with `{ previousHash, endpoint, keys: { p256dh, auth } }`. Use the top-level `subscriptionHash` from `GET /api/me` (SHA-256 hex of UTF-8 `JSON.stringify([endpoint, p256dh, auth])`). Returns 204 on success or 409 on a stale snapshot or conflicting endpoint. Recheck before retrying. |
+| `PUT /api/me/subscription` | Repair this device with `{ previousHash, endpoint, keys: { p256dh, auth } }`. Use the top-level `subscriptionHash` from `GET /api/me` (SHA-256 hex of UTF-8 `JSON.stringify([endpoint, p256dh, auth])`). For automatic recovery add `recovery: true` to require active approval. Returns 204 on success or 409 on a stale snapshot, conflicting endpoint or inactive recovery target. Recheck before retrying. |
 | `POST /api/me/seen` | Heartbeat (`204`, called by service worker at most hourly) |
 | `GET /api/me/messages` (`?group=&limit=&cursor=&open=&facets=`) · `GET /api/me/summary` | Device's visible inbox (`open=1` for unanswered questions; `facets=0` skips `groups`/`unread`) or summary only |
 | `GET /api/me/messages/:id` · `POST .../read` · `POST .../unread` · `POST /api/me/messages/read-all` · `DELETE /api/me/messages/:id` | Read detail, per-device read state, or hide locally |

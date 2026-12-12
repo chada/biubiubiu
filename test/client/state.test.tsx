@@ -16,6 +16,7 @@ import MeMuted from "../../app/routes/client/me-muted";
 import { ToastProvider } from "../../app/components/ui/toast";
 import { useClient, type ClientContext } from "../../app/lib/client";
 import { getDeviceSecret, setDeviceSecret } from "../../app/lib/api";
+import * as idb from "../../app/lib/idb";
 import { lastPushEvent } from "../../app/lib/push-diagnostics";
 import { closeNotification, ensureRegistration, getExistingSubscription, getPermissionState } from "../../app/lib/push";
 import type { ApiMe, ApiMessage, ApiMessageList } from "../../app/lib/types";
@@ -481,19 +482,30 @@ describe("R3 actual registration contract", () => {
     expect(repairs).toHaveLength(2);
   });
 
-  function missingSubscription(status = 204) {
+  function missingSubscription(status = 204, committed = status === 204) {
     useDigest();
     localStorage.setItem("biubiubiu-device-key", "key");
     vi.mocked(getExistingSubscription).mockResolvedValue(null);
-    const subscribe = vi.fn(async () => ({
+    let synced = false;
+    const subscription = {
       toJSON: () => ({ endpoint: "https://push.test/new", keys: { p256dh: "p", auth: "a" } }),
-    }));
+    };
+    const subscribe = vi.fn(async () => {
+      vi.mocked(getExistingSubscription).mockResolvedValue(subscription as unknown as PushSubscription);
+      return subscription;
+    });
     Object.defineProperty(sw, "ready", { value: Promise.resolve({ pushManager: { subscribe } }) });
     const previous = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation((path, init) => {
-      if (path === "/api/me" && !hold(path, "GET")) return Promise.resolve(json({ device, subscriptionHash: "old" }));
+      if (path === "/api/me" && !hold(path, "GET")) {
+        return synced ? subscriptionHash("https://push.test/new", "p", "a").then(hash => json({ device, subscriptionHash: hash }))
+          : Promise.resolve(json({ device, subscriptionHash: "old" }));
+      }
       if (path === "/api/vapid-key" && !hold(path, "GET")) return Promise.resolve(json({ publicKey: "AQID" }));
-      if (path === "/api/me/subscription") return Promise.resolve(new Response(null, { status }));
+      if (path === "/api/me/subscription") {
+        synced = committed;
+        return Promise.resolve(new Response(null, { status }));
+      }
       return previous(path, init);
     });
     return subscribe;
@@ -508,10 +520,129 @@ describe("R3 actual registration contract", () => {
     const init = vi.mocked(fetch).mock.calls[2][1]!;
     expect(init.method).toBe("PUT");
     expect(new Headers(init.headers).get("Authorization")).toBe("Device valid-secret");
-    expect(JSON.parse(String(init.body))).toEqual({ endpoint: "https://push.test/new", keys: { p256dh: "p", auth: "a" }, previousHash: "old" });
+    expect(JSON.parse(String(init.body))).toEqual({ endpoint: "https://push.test/new", keys: { p256dh: "p", auth: "a" }, previousHash: "old", recovery: true });
     expect(lastPushEvent()).toEqual({ code: "recovered", at: expect.any(Number) });
     await act(async () => router.navigate("/me"));
     expect(host.textContent).toContain("Subscription restored automatically");
+  });
+
+  it("repairs stale worker keys without public registration when credentials match", async () => {
+    localStorage.setItem("biubiubiu-device-key", "key");
+    vi.spyOn(idb, "idbGet").mockResolvedValue({ deviceKey: "old", deviceSecret: "valid-secret" });
+    await useRealRegistration();
+    await mount();
+    expect(client.status).toBe("ready");
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => path === "/api/subscribe")).toBe(false);
+  });
+
+  it("keeps a verified inbox usable when the local ID cache is full", async () => {
+    localStorage.setItem("biubiubiu-device-key", "key");
+    const write = localStorage.setItem;
+    vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+      if (key === "biubiubiu-device-id") throw new DOMException("full", "QuotaExceededError");
+      write(key, value);
+    });
+    await mount();
+    expect(client.status).toBe("ready");
+  });
+
+  it.each(["AbortError", "NotAllowedError"])("limits subscription retries for %s", async name => {
+    vi.useFakeTimers();
+    const subscribe = missingSubscription();
+    subscribe.mockRejectedValueOnce(new DOMException("browser", name));
+    await mount();
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(subscribe).toHaveBeenCalledTimes(name === "AbortError" ? 2 : 1);
+    expect(client.status).toBe(name === "AbortError" ? "ready" : "unsubscribed");
+  });
+
+  it("accepts an identical worker update after 409 and restores a missing worker mirror", async () => {
+    const mirror = vi.spyOn(idb, "idbUpdate").mockResolvedValue();
+    missingSubscription(409, true);
+    await mount();
+    expect(client.status).toBe("ready");
+    expect(lastPushEvent()?.code).toBe("recovered");
+    const update = mirror.mock.calls[0][1];
+    expect(update(undefined)).toMatchObject({ deviceSecret: "valid-secret", deviceKey: "key" });
+    expect(update({ deviceSecret: "different" })).toBeUndefined();
+    expect(update({ deviceKey: "different" })).toBeUndefined();
+    setDeviceSecret("changed");
+    expect(update(undefined)).toBeUndefined();
+  });
+
+  it("rejects a disabled device on final verification even after an accepted PUT", async () => {
+    missingSubscription();
+    hold = p => p === "/api/vapid-key";
+    await mount();
+    device = { ...device, approval: "disabled" };
+    await reply(take("/api/vapid-key"), { publicKey: "AQID" });
+    expect(client.status).toBe("unsubscribed");
+    expect(lastPushEvent()?.code).toBe("sync-failed");
+  });
+
+  it("recognizes a rotated send key for the same authenticated device", async () => {
+    localStorage.setItem("biubiubiu-device-key", "key");
+    await mount();
+    const subscribe = missingSubscription();
+    device = { ...device, deviceKey: "rotated" };
+    await act(async () => client.refreshDevice());
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(client.status).toBe("ready");
+    expect(localStorage.getItem("biubiubiu-device-key")).toBe("rotated");
+  });
+
+  it("does not recover when the pinned device id changes", async () => {
+    localStorage.setItem("biubiubiu-device-id", "different");
+    const subscribe = missingSubscription();
+    await mount();
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(client.status).toBe("unsubscribed");
+  });
+
+  it("updates the diagnostic on Me after delayed authentication failure", async () => {
+    missingSubscription();
+    hold = p => p === "/api/me";
+    await mount("/me");
+    await reply(take("/api/me"), { error: "Invalid device secret." }, 401);
+    expect(host.textContent).toContain("Device credentials rejected");
+    localStorage.removeItem("biubiubiu-last-push-event");
+    await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: "biubiubiu-last-push-event" })));
+    expect(host.textContent).not.toContain("Device credentials rejected");
+  });
+
+  it("resumes a delayed network retry when visible without public registration", async () => {
+    vi.useFakeTimers();
+    const subscribe = missingSubscription();
+    hold = p => p === "/api/vapid-key";
+    await mount();
+    await act(async () => take("/api/vapid-key").reject(new TypeError("offline")));
+    hold = () => false;
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(subscribe).not.toHaveBeenCalled();
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(client.status).toBe("ready");
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(ensureRegistration).not.toHaveBeenCalled();
+  });
+
+  it("bounds retries and reuses the browser subscription after temporary PUT errors", async () => {
+    vi.useFakeTimers();
+    const subscribe = missingSubscription(503);
+    await mount();
+    const puts = () => vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/me/subscription").length;
+    let expected = 1;
+    for (const ms of [5000, 30000, 120000]) {
+      await act(async () => vi.advanceTimersByTimeAsync(ms - 1));
+      expect(puts()).toBe(expected);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(puts()).toBe(++expected);
+    }
+    await act(async () => vi.advanceTimersByTimeAsync(300000));
+    expect(puts()).toBe(4);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(client.status).toBe("unsubscribed");
   });
 
   it("recovers after returning to the foreground without reloading the app", async () => {
@@ -561,6 +692,28 @@ describe("R3 actual registration contract", () => {
     expect(subscribe).not.toHaveBeenCalled();
     expect(lastPushEvent()?.code).toBe("device-rejected");
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not blame the device credential for a public VAPID gateway rejection", async () => {
+    const subscribe = missingSubscription();
+    hold = p => p === "/api/vapid-key";
+    await mount();
+    await reply(take("/api/vapid-key"), { error: "gateway" }, 401);
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(lastPushEvent()?.code).toBe("subscribe-failed");
+  });
+
+  it("cancels pending retries after a device credential change", async () => {
+    vi.useFakeTimers();
+    const subscribe = missingSubscription();
+    hold = p => p === "/api/vapid-key";
+    await mount();
+    await reply(take("/api/vapid-key"), {}, 503);
+    hold = () => false;
+    setDeviceSecret("replacement");
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("rechecks permission before subscribing", async () => {

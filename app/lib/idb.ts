@@ -53,3 +53,25 @@ export async function idbDelete(key: string): Promise<void> {
   });
   db.close();
 }
+
+// Read and conditionally replace within one transaction so a different tab's
+// registration cannot be overwritten between the check and the write.
+export async function idbUpdate<T>(key: string, change: (old: T | undefined) => T | undefined) {
+  if (typeof indexedDB === "undefined") return;
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const request = store.get(key);
+      request.onsuccess = () => {
+        const value = change(request.result);
+        if (value !== undefined) store.put(value, key);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
