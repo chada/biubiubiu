@@ -38,9 +38,6 @@ jobs:
     environment:
       name: production
       url: https://push.biubiubiu.app
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -55,4 +52,12 @@ jobs:
           test -n "$WRANGLER_LOCAL_JSONC" || { echo "::error::Set the WRANGLER_LOCAL_JSONC secret"; exit 1; }
           printf '%s\n' "$WRANGLER_LOCAL_JSONC" > wrangler.local.jsonc
       # Applies pending D1 migrations, builds, and deploys.
-      - run: npm run deploy
+      - name: Deploy app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          fi
+          npm run deploy
