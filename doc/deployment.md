@@ -34,6 +34,9 @@ Run `npm run setup` to generate `.dev.vars` locally and print `npx wrangler secr
 
 ### VAPID keys
 
+Keep development and production keys separate. The keys in `test/fixtures.ts` are public
+test data. Never use them for real subscriptions.
+
 If `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are unset, the Worker generates a P-256 pair on first use and persists it in D1 `settings`. Setting both secrets (e.g., from `npx web-push generate-vapid-keys`) overrides D1. Never rotate VAPID keys in place without expecting all devices to re-subscribe.
 
 ## API tokens
@@ -114,7 +117,17 @@ Copy `wrangler.jsonc` to gitignored `wrangler.local.jsonc` (auto-used by `dev`, 
 
 ### Versions and updating
 
-Follows [semver](https://semver.org/) (`CHANGELOG.md`, GitHub [releases](https://github.com/chada/biubiubiu/releases)). Check your running version via **Settings** or `curl https://push.example.com/api/version`. Back up D1 before migrating (`npx wrangler d1 export DB --remote --output backup.sql`), then merge/checkout a release tag and `npm run deploy`.
+Check your running version in **Settings** or with `curl https://push.example.com/api/version`.
+Review the [changelog](../CHANGELOG.md) and choose a [release](https://github.com/chada/biubiubiu/releases).
+Before migrating, export the database using the same Wrangler configuration as your deployment.
+
+```bash
+node scripts/wrangler.mjs d1 export DB --remote --output backup.sql
+```
+
+Verify the export and move it to secure storage outside the checkout. It can contain messages,
+push subscriptions and signing keys. See [Privacy](privacy.md). Then check out the release tag,
+run `npm ci` and deploy with `npm run deploy`.
 
 ### Upgrade notes
 
