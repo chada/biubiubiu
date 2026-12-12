@@ -102,7 +102,11 @@ function confirmInstall(config) {
     $('key').value = '';
     const unknown = t('结果未知，请先检查 Cloudflare 控制台中的 Worker 和 D1。', 'Result unknown. Check Worker and D1 in Cloudflare first.');
     try {
-      const response = await fetch('/deploy/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, redirect: 'error' });
+      // Keep the Origin header for the server's CSRF check. Never send a callback URL as Referer.
+      const response = await fetch('/deploy/install', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body, redirect: 'error',
+        referrerPolicy: 'same-origin', referrer: location.origin + '/deploy/',
+      });
       const result = await response.json();
       if (!response.ok || !result.address) return status(errors[result.stage] || unknown);
       status(t('Cloudflare 已确认发布。网址生效后打开应用，在 /admin 使用主密钥登录。', 'Cloudflare confirmed publication. Once live, open the app and use your key at /admin.'));

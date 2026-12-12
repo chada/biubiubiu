@@ -8,7 +8,7 @@ import { wizard } from './handler.js';
 const origin = 'https://biubiubiu.app';
 const bundle = JSON.parse(readFileSync('site/dist/wizard-package.json'));
 const env = {
-  WIZARD_OAUTH: JSON.stringify({ client: 'local', scopes: ['scope1', 'scope2'] }),
+  WIZARD_OAUTH: JSON.stringify({ client: 'local', scopes: ['workers-scripts.write', 'd1.write'] }),
   ASSETS: { fetch: url => new Response(readFileSync('site/dist' + new URL(url).pathname)) },
 };
 const input = { account: 'a'.repeat(32), name: 'biu-123456789abc', upgrade: false,
@@ -29,6 +29,10 @@ test('package contains production modules and assets without build paths or maps
 
 test('missing configuration fails closed and callback cannot load analytics or be framed', async () => {
   assert.equal((await wizard(new Request(origin + '/deploy/config'), {})).status, 503);
+  for (const scope of ['workers-scripts.edit', 'workers-scripts.admin', 'offline_access']) {
+    const WIZARD_OAUTH = JSON.stringify({ client: 'local', scopes: [scope, 'd1.write'] });
+    assert.equal((await wizard(new Request(origin + '/deploy/config'), { ...env, WIZARD_OAUTH })).status, 503);
+  }
   const page = await wizard(new Request(origin + '/deploy/callback?code=private-code'), env);
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
@@ -166,5 +170,6 @@ test('valid callback requires saving a fresh key and clears it even on failure',
   assert.equal(get('open').hidden, true);
   assert.match(get('status').textContent, /unconfirmed/);
   assert.equal(calls.mock.calls[1].arguments[0], '/deploy/install');
+  assert.equal(calls.mock.calls[1].arguments[1].referrer, origin + '/deploy/');
   assert.equal(JSON.parse(calls.mock.calls[1].arguments[1].body).key, key);
 });

@@ -21,7 +21,7 @@ export async function wizard(request, env) {
     }
     const { client, scopes } = JSON.parse(env.WIZARD_OAUTH || '{}');
     if (!client || !Array.isArray(scopes) || scopes.length !== 2 ||
-        !scopes.every(s => typeof s === 'string' && /^[\w.:-]+$/.test(s) && !s.startsWith('offline'))) return json({ stage }, 503);
+        !scopes.includes('workers-scripts.write') || !scopes.includes('d1.write')) return json({ stage }, 503);
     if (request.method === 'GET' && url.pathname === '/deploy/config') {
       const { version } = await (await asset(env, 'wizard-version.json')).json();
       return json({ client, scopes, version });
