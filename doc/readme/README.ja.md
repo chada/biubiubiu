@@ -31,13 +31,14 @@
 - **ユーザーアカウント（任意）** — 招待制、ログイン、個人受信箱と個人送信トークン（Workers 有料プラン。[デプロイ](../deployment.md#user-accounts-workers-paid)）。
 - **高信頼配信** — リトライ、失効購読の削除、自己修復、配信ログ。
 
-## ウェブからデプロイ
+## Cloudflare にデプロイ
 
-Cloudflare アカウントで[ウェブ導入ガイド](https://biubiubiu.app/deploy/?lang=ja)を開きます。Git アカウントやローカルの Node.js は不要です。デプロイを確定する前に、生成された `MASTER_KEY` を保存してください。
+- 標準構成なら [ウェブ版インストーラー](https://biubiubiu.app/deploy/?lang=ja) を使います。Cloudflare アカウントだけで始められます。確定前に生成された `MASTER_KEY` を保存してください。
+- カスタマイズや開発への参加には [リポジトリをフォーク](https://github.com/chada/biubiubiu/fork) し、手元にクローンして Node.js 22.22 以上で [デプロイ手順](../deployment.md#manually) に従ってください。
 
-[導入と復旧](../web-installer.md) · [手動デプロイ](../deployment.md#manually) · [開発に参加](../../CONTRIBUTING.md)
+[導入と復旧](../web-installer.md) · [開発に参加](../../CONTRIBUTING.md)
 
-## クイックスタート（Node.js >= 22.22）
+## ローカル開発 (Node.js >= 22.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev

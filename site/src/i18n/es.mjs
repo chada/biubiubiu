@@ -121,7 +121,7 @@ export default {
       { t: 'Define una clave maestra', d: 'Guarda la <code>MASTER_KEY</code> generada en un gestor de contraseñas y confirma el despliegue.' },
       { t: 'Ábrelo en tu móvil', d: 'Añade la app a la pantalla de inicio, permite las notificaciones y copia la clave del dispositivo. Envía tu primer biu.' },
     ],
-    manual: '¿Prefieres la línea de comandos? Consulta el <a href="{deployment}">despliegue manual</a>.',
+    manual: '¿Quieres personalizar el código? <a href="{deployment}">Despliega desde tu fork de GitHub</a>.',
   },
   docs: {
     eyebrow: 'Documentación',

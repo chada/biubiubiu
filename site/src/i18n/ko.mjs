@@ -121,7 +121,7 @@ export default {
       { t: '마스터 키 설정', d: '생성된 <code>MASTER_KEY</code>를 비밀번호 관리자에 저장하고 배포를 확인하세요.' },
       { t: '휴대폰에서 열기', d: '앱을 홈 화면에 추가하고 알림을 허용한 뒤 디바이스 키를 복사하세요. 첫 biu를 보내 보세요.' },
     ],
-    manual: '명령줄이 편하다면 <a href="{deployment}">수동 배포</a>를 참고하세요.',
+    manual: '직접 수정하려면 <a href="{deployment}">GitHub 포크에서 배포</a>하세요.',
   },
   docs: {
     eyebrow: '문서',

@@ -2,9 +2,73 @@
 
 [← Back to README](../README.md)
 
-biubiubiu runs as a single Cloudflare Worker (API + React Router web app) backed by Cloudflare D1. Requires Node.js 22.22+ and a Cloudflare account.
+## Deploying to Cloudflare
+
+Both options run biubiubiu in your own Cloudflare account on Workers and D1.
+
+- **Standard setup** — [Open the web installer](https://biubiubiu.app/deploy/). No Git account or local Node.js required.
+- **Custom code or contributions** — [Deploy from a GitHub fork](#manually) with Git and Node.js 22.22+. This also works if the installer is private or unavailable.
+
+### Web installer
+
+Enable workers.dev under **Workers & Pages**. In the [installer](https://biubiubiu.app/deploy/), enter your Account ID, authorize that account and save the generated `MASTER_KEY` before confirming. Open the published URL and sign in at `/admin`.
+
+To update an installer-created instance, back up D1 and choose **Update an installation**. See [setup and recovery](web-installer.md).
+
+### Manually
+
+[Fork biubiubiu](https://github.com/chada/biubiubiu/fork) on GitHub to keep a link to upstream. Forking alone does not deploy the app. Clone your fork, replacing `YOUR-USERNAME` below. If you already have a checkout, start at `npm ci`.
+
+```bash
+git clone https://github.com/YOUR-USERNAME/biubiubiu.git
+cd biubiubiu
+npm ci
+npx wrangler login
+npx wrangler d1 create biubiubiu-db
+```
+
+Copy `wrangler.jsonc` to `wrangler.local.jsonc` if you don't have a local config yet.
+Choose your Worker's `name` and add the returned `database_id` to the `DB` binding.
+Use the project wrapper below so the secret, migrations and build target the same configuration.
+Generate a separate `MASTER_KEY` (for example with `openssl rand -base64 32`), save it in a password manager and paste it when prompted.
+
+```bash
+node scripts/wrangler.mjs secret put MASTER_KEY
+npm run deploy
+```
+
+Open the Worker URL printed by Wrangler and sign in at `/admin` with your key. For updates, [back up D1](#versions-and-updating), sync your fork with upstream, pull the changes locally and redeploy. See [Contributing](../CONTRIBUTING.md) to send changes upstream.
+
+### Keeping your settings out of git
+
+`wrangler.local.jsonc` is gitignored and used automatically by `dev`, `build`, `db:migrate` and `deploy`. For extra environments, copy to e.g. `wrangler.demo.local.jsonc` and pass `BIUBIUBIU_CONFIG=wrangler.demo.local.jsonc`.
+
+### Versions and updating
+
+Check your running version in **Settings** or with `curl https://push.example.com/api/version`.
+Review the [changelog](../CHANGELOG.md) and choose a [release](https://github.com/chada/biubiubiu/releases).
+Before migrating, export the database using the same Wrangler configuration as your deployment.
+
+```bash
+node scripts/wrangler.mjs d1 export DB --remote --output backup.sql
+```
+
+Verify the export and move it to secure storage outside the checkout. It can contain messages,
+push subscriptions and signing keys. See [Privacy](privacy.md). Then check out the release tag,
+run `npm ci` and deploy with `npm run deploy`.
+
+### Upgrade notes
+
+- **`0019_perf_indexes_fts.sql`**: adds `messages_fts` (FTS5 trigram + triggers + historical backfill) and partial index `idx_push_logs_inbox`.
+- **`0018_question_closure_outbox.sql`**: adds `question_closures`, `devices.notification_version` / `notification_identity`, `push_logs` snapshot columns, and closure triggers (preserve these and `0017` triggers when running `drizzle-kit generate`). No historical closed questions are backfilled. Back up, apply migrations, and deploy matching Worker together.
+- **`0017`**: adds `devices.claim_version` + trigger and requires confirmed `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion` on claims/transfers (`409` otherwise).
+- **`0007`**: turns `groups` into admin-managed many-to-many memberships (`default` always id 1; irreversible without backup).
+- **`0006`**: adds Better Auth + `invites` tables (generated via Drizzle Kit from `workers/db/schema.ts`).
+- **`0002`–`0005`**: device secret, inbox, `api_tokens`, `settings`.
 
 ## Local development
+
+Requires Node.js 22.22+.
 
 ```bash
 npm install
@@ -94,57 +158,6 @@ Without email, invites and resets work via links/codes. To enable [Cloudflare Em
 3. Run `npm run deploy` and verify `"emailEnabled": true` on `GET /api/account/mode`.
 
 Set `AUTH_MODE=master` (or unset) to disable accounts mode without deleting data.
-
-## Deploying to Cloudflare
-
-### Web installer
-
-[Install or update with a Cloudflare account](web-installer.md) using the website. No Git provider or local Node.js required.
-
-### Manually
-
-```bash
-npm ci
-npx wrangler login
-npx wrangler d1 create biubiubiu-db
-```
-
-Copy `wrangler.jsonc` to `wrangler.local.jsonc` if you don't have a local config yet.
-Choose your Worker's `name` and add the returned `database_id` to the `DB` binding.
-Use the project wrapper below so the secret, migrations and build target the same configuration.
-Paste your production key when prompted.
-
-```bash
-node scripts/wrangler.mjs secret put MASTER_KEY
-npm run deploy
-```
-
-### Keeping your settings out of git
-
-Copy `wrangler.jsonc` to gitignored `wrangler.local.jsonc` (auto-used by `dev`, `build`, `db:migrate`, `deploy`). For extra environments, copy to e.g. `wrangler.demo.local.jsonc` and pass `BIUBIUBIU_CONFIG=wrangler.demo.local.jsonc`.
-
-### Versions and updating
-
-Check your running version in **Settings** or with `curl https://push.example.com/api/version`.
-Review the [changelog](../CHANGELOG.md) and choose a [release](https://github.com/chada/biubiubiu/releases).
-Before migrating, export the database using the same Wrangler configuration as your deployment.
-
-```bash
-node scripts/wrangler.mjs d1 export DB --remote --output backup.sql
-```
-
-Verify the export and move it to secure storage outside the checkout. It can contain messages,
-push subscriptions and signing keys. See [Privacy](privacy.md). Then check out the release tag,
-run `npm ci` and deploy with `npm run deploy`.
-
-### Upgrade notes
-
-- **`0019_perf_indexes_fts.sql`**: adds `messages_fts` (FTS5 trigram + triggers + historical backfill) and partial index `idx_push_logs_inbox`.
-- **`0018_question_closure_outbox.sql`**: adds `question_closures`, `devices.notification_version` / `notification_identity`, `push_logs` snapshot columns, and closure triggers (preserve these and `0017` triggers when running `drizzle-kit generate`). No historical closed questions are backfilled. Back up, apply migrations, and deploy matching Worker together.
-- **`0017`**: adds `devices.claim_version` + trigger and requires confirmed `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion` on claims/transfers (`409` otherwise).
-- **`0007`**: turns `groups` into admin-managed many-to-many memberships (`default` always id 1; irreversible without backup).
-- **`0006`**: adds Better Auth + `invites` tables (generated via Drizzle Kit from `workers/db/schema.ts`).
-- **`0002`–`0005`**: device secret, inbox, `api_tokens`, `settings`.
 
 ## Cron triggers
 

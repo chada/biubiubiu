@@ -1,6 +1,6 @@
 # Web installer
 
-[Open the installer](https://biubiubiu.app/deploy/) on a trusted device. Availability depends on site OAuth registration. If unavailable, see [manual deployment](deployment.md#manually). The installer uses the site build and needs only Cloudflare. It supports the standard master-key configuration on a public workers.dev URL.
+[Open the installer](https://biubiubiu.app/deploy/) on a trusted device. You only need a Cloudflare account for a standard instance on workers.dev. If access is restricted or you want to customize the code, [deploy from a GitHub fork](deployment.md#manually).
 
 Choose English, 简体中文, 日本語, 한국어 or Español in the header. Changing language keeps your current step and inputs. Before authorization you can return to a completed step to change the destination. After authorization, use **Start over** to choose a different account.
 

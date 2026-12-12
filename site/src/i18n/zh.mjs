@@ -121,7 +121,7 @@ export default {
       { t: '设置主密钥', d: '把向导生成的 <code>MASTER_KEY</code> 保存到密码管理器，再确认部署。' },
       { t: '在手机上打开', d: '将应用添加到主屏幕，允许通知并复制设备密钥，然后发出你的第一声 biu。' },
     ],
-    manual: '更喜欢命令行？请参阅<a href="{deployment}">手动部署</a>。',
+    manual: '想定制代码或参与贡献？<a href="{deployment}">查看 Fork 部署指南</a>。',
   },
   docs: {
     eyebrow: '文档',

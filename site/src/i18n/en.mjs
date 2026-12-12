@@ -126,7 +126,7 @@ export default {
       { t: 'Set a master key', d: 'Save the generated <code>MASTER_KEY</code> in a password manager, then confirm deployment.' },
       { t: 'Open it on your phone', d: 'Add the app to your home screen, allow notifications and copy your device key. Send your first biu.' },
     ],
-    manual: 'Prefer the command line? See <a href="{deployment}">manual deployment</a>.',
+    manual: 'Want to customize the code? <a href="{deployment}">Deploy from your GitHub fork</a>.',
   },
   docs: {
     eyebrow: 'Documentation',
