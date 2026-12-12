@@ -2,11 +2,20 @@
 
 [English](../../README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
+[![CI](https://github.com/chada/biubiubiu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chada/biubiubiu/actions/workflows/ci.yml)
+[![最新版本](https://img.shields.io/github/v/release/chada/biubiubiu)](https://github.com/chada/biubiubiu/releases/latest)
+[![MIT 许可证](https://img.shields.io/badge/license-MIT-blue)](../../LICENSE)
+
 > *biu~ biu~ biu~* —— 轻量、运行在 Cloudflare Workers 与 D1 上的自建 Web Push 服务。
 
 **网站:** [biubiubiu.app/zh](https://biubiubiu.app/zh/)
 
 只需一次 HTTP 请求即可从脚本、定时任务、CI/CD 或 AI 智能体发送通知到手机、平板或桌面——零服务器运维、零原生 App 安装。将 PWA 添加到主屏幕并允许通知即可使用。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../site/src/video/hero-zh-dark.jpg">
+  <img src="../../site/src/video/hero-zh-light.jpg" alt="AI 智能体发起部署确认，手机上显示待回答的问题。">
+</picture>
 
 ## 功能特性
 
@@ -52,7 +61,7 @@ curl -X POST https://push.example.com/api/send \
 
 ## 文档（英文）
 
-- [API 文档](../api.md) · [部署](../deployment.md) · [AI 智能体](../agents.md) · [开发者事件](../events.md) · [平台说明](../platforms.md) · [更新日志](../../CHANGELOG.md)
+- [API 文档](../api.md) · [部署](../deployment.md) · [AI 智能体](../agents.md) · [开发者事件](../events.md) · [平台说明](../platforms.md) · [隐私说明](../privacy.md) · [更新日志](../../CHANGELOG.md)
 
 ## 技术栈与许可证
 

@@ -89,5 +89,11 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.168.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
+    "ws@8 <8.23.0": "8.23.2"
   }
 }

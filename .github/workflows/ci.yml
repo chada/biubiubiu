@@ -24,6 +24,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: node --test scripts/check-setup.mjs
+      - name: Check Drizzle snapshots
+        run: |
+          npm run db:generate
+          if [ -n "$(git status --porcelain -- migrations/)" ]; then
+            git status --short -- migrations/
+            echo "::error::Run npm run db:generate and review the migration and snapshot."
+            exit 1
+          fi
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

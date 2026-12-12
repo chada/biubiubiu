@@ -1,0 +1,26 @@
+name: Bug report
+description: Report something that is not working as expected.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [report security vulnerabilities privately](https://github.com/chada/biubiubiu/security/advisories/new).
+        Remove keys, tokens, and personal data from anything you share here.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Include what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the version or commit, deployment or auth mode, and browser or device, where relevant.

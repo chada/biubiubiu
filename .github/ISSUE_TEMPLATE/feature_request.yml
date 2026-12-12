@@ -1,0 +1,15 @@
+name: Feature request
+description: Propose a change to biubiubiu.
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe your use case and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What change would help?
+      description: Include alternatives or related issues if you have them.

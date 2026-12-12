@@ -2,11 +2,20 @@
 
 [English](../../README.md) · [简体中文](README.zh.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español**
 
+[![CI](https://github.com/chada/biubiubiu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chada/biubiubiu/actions/workflows/ci.yml)
+[![Última versión](https://img.shields.io/github/v/release/chada/biubiubiu)](https://github.com/chada/biubiubiu/releases/latest)
+[![Licencia MIT](https://img.shields.io/badge/license-MIT-blue)](../../LICENSE)
+
 > *biu~ biu~ biu~* — servicio Web Push ligero y autoalojado sobre Cloudflare Workers y D1.
 
 **Sitio web:** [biubiubiu.app/es](https://biubiubiu.app/es/)
 
 Envía notificaciones desde scripts, cron, CI/CD o agentes de IA con una sola petición HTTP, sin servidores ni apps nativas. Añade la PWA a la pantalla de inicio y permite las notificaciones.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../site/src/video/hero-es-dark.jpg">
+  <img src="../../site/src/video/hero-es-light.jpg" alt="Un agente de IA pide autorización para desplegar y la pregunta aparece en el teléfono.">
+</picture>
 
 ## Características
 
@@ -52,7 +61,7 @@ curl -X POST https://push.example.com/api/send \
 
 ## Documentación (en inglés)
 
-- [Referencia API](../api.md) · [Despliegue](../deployment.md) · [Agentes de IA](../agents.md) · [Eventos](../events.md) · [Plataformas](../platforms.md) · [Cambios](../../CHANGELOG.md)
+- [Referencia API](../api.md) · [Despliegue](../deployment.md) · [Agentes de IA](../agents.md) · [Eventos](../events.md) · [Plataformas](../platforms.md) · [Privacidad](../privacy.md) · [Cambios](../../CHANGELOG.md)
 
 ## Tecnologías y Licencia
 

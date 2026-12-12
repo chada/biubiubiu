@@ -2,11 +2,20 @@
 
 **English** · [简体中文](doc/readme/README.zh.md) · [日本語](doc/readme/README.ja.md) · [한국어](doc/readme/README.ko.md) · [Español](doc/readme/README.es.md)
 
+[![CI](https://github.com/chada/biubiubiu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chada/biubiubiu/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/chada/biubiubiu)](https://github.com/chada/biubiubiu/releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 > *biu~ biu~ biu~* — a lightweight, self-hosted Web Push service on Cloudflare Workers and D1.
 
 **Website:** [biubiubiu.app](https://biubiubiu.app)
 
 Send notifications from any script, cron, CI pipeline, or AI agent with one HTTP request — zero servers or native apps to maintain. Add the PWA to your home screen and allow notifications.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/src/video/hero-en-dark.jpg">
+  <img src="site/src/video/hero-en-light.jpg" alt="An AI agent asks for deployment approval and the question appears on a phone.">
+</picture>
 
 ## Features
 
@@ -52,7 +61,7 @@ curl -X POST https://push.example.com/api/send \
 
 ## Documentation
 
-- [API reference](doc/api.md) · [Deployment](doc/deployment.md) · [AI agents](doc/agents.md) · [Developer events](doc/events.md) · [Platform notes](doc/platforms.md) · [Changelog](CHANGELOG.md)
+- [API reference](doc/api.md) · [Deployment](doc/deployment.md) · [AI agents](doc/agents.md) · [Developer events](doc/events.md) · [Platform notes](doc/platforms.md) · [Privacy](doc/privacy.md) · [Changelog](CHANGELOG.md)
 
 ## Tech stack & License
 

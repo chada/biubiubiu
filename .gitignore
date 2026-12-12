@@ -1,5 +1,4 @@
 .DS_Store
-.env
 /node_modules/
 *.tsbuildinfo
 
@@ -10,8 +9,32 @@
 # Cloudflare
 .mf
 .wrangler
+
+# Local environment files and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
 .dev.vars*
 !.dev.vars.example
+!.dev.vars.*.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+
+# Local databases and exports
+/backups/
+backup*.sql
+backup*.sql.*
+*.dump
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
 
 # Personal deployment settings (see wrangler.jsonc)
 wrangler.local.jsonc

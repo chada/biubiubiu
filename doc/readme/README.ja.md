@@ -2,11 +2,20 @@
 
 [English](../../README.md) · [简体中文](README.zh.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md)
 
+[![CI](https://github.com/chada/biubiubiu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chada/biubiubiu/actions/workflows/ci.yml)
+[![最新リリース](https://img.shields.io/github/v/release/chada/biubiubiu)](https://github.com/chada/biubiubiu/releases/latest)
+[![MIT ライセンス](https://img.shields.io/badge/license-MIT-blue)](../../LICENSE)
+
 > *biu~ biu~ biu~* — Cloudflare Workers と D1 で動く軽量セルフホスト Web Push サービス。
 
 **ウェブサイト:** [biubiubiu.app/ja](https://biubiubiu.app/ja/)
 
 スクリプト・cron・CI/CD・AI エージェントから HTTP リクエスト 1 本で通知を配信。サーバー保守やネイティブアプリは不要で、PWA をホーム画面に追加して通知を許可するだけで使えます。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../site/src/video/hero-ja-dark.jpg">
+  <img src="../../site/src/video/hero-ja-light.jpg" alt="AI エージェントがデプロイの承認を求め、スマートフォンに質問が届く画面。">
+</picture>
 
 ## 機能
 
@@ -52,7 +61,7 @@ curl -X POST https://push.example.com/api/send \
 
 ## ドキュメント（英語）
 
-- [API リファレンス](../api.md) · [デプロイ](../deployment.md) · [AI エージェント](../agents.md) · [開発者イベント](../events.md) · [プラットフォーム](../platforms.md) · [変更履歴](../../CHANGELOG.md)
+- [API リファレンス](../api.md) · [デプロイ](../deployment.md) · [AI エージェント](../agents.md) · [開発者イベント](../events.md) · [プラットフォーム](../platforms.md) · [プライバシー](../privacy.md) · [変更履歴](../../CHANGELOG.md)
 
 ## 技術スタックとライセンス
 

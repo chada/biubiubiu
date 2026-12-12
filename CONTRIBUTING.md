@@ -3,6 +3,7 @@
 Thanks for helping out! Bug reports, docs fixes and pull requests are all welcome. For a bigger
 change, open an issue first so we can agree on the approach before you put time into it.
 Security problems go through [private reporting](SECURITY.md), not issues.
+Please follow our [community guidelines](CODE_OF_CONDUCT.md).
 
 ## Getting set up
 
@@ -79,3 +80,8 @@ Write titles for the people who self-host: the changelog is how they decide whet
 ## License
 
 By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+
+The marketing site uses pre-rendered videos from `site/src/video/`. You can build the site
+and self-host the Worker without rendering videos. If you plan to run `npm run video:studio`
+or `npm run video:render`, check the [Remotion license](https://github.com/remotion-dev/remotion/blob/v4.0.547/LICENSE.md)
+for your organization first.
