@@ -113,11 +113,12 @@ export default {
     },
   },
   deploy: {
+    wizard: 'Instalador web sin Git (en inglés)',
     eyebrow: 'Empieza',
     title: 'Tu propio servidor push en tres pasos.',
     steps: [
-      { t: 'Despliega', d: 'El botón copia el repositorio a tu GitHub o GitLab, crea la base de datos D1, aplica las migraciones y despliega el Worker.' },
-      { t: 'Define una clave maestra', d: 'Rellena <code>MASTER_KEY</code>, tu contraseña de administrador (por ejemplo <code>openssl rand -base64 32</code>). Las claves VAPID se generan solas.' },
+      { t: 'Despliega', d: 'Usa el instalador con tu cuenta de Cloudflare o el botón original para copiar el repositorio a GitHub o GitLab y desplegarlo.' },
+      { t: 'Define una clave maestra', d: 'Guarda la <code>MASTER_KEY</code> generada por el instalador. Si usas Git, configura tu propia clave.' },
       { t: 'Ábrelo en tu móvil', d: 'Añade la app a la pantalla de inicio, permite las notificaciones y copia la clave del dispositivo. Envía tu primer biu.' },
     ],
     manual: '¿Prefieres la línea de comandos? Consulta el <a href="{deployment}">despliegue manual</a>.',

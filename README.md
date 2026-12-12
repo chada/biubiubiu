@@ -33,6 +33,8 @@ Send notifications from any script, cron, CI pipeline, or AI agent with one HTTP
 
 ## Deploy in one click
 
+[Web installer](https://biubiubiu.app/deploy/) · [Setup and recovery](doc/web-installer.md) — Cloudflare account only, no Git provider or local Node.js.
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
 
 Clones the repo, creates D1, runs migrations, and deploys the Worker. Set `MASTER_KEY` (e.g. `openssl rand -base64 32`); VAPID keys auto-generate on first use. See [Deployment](doc/deployment.md).

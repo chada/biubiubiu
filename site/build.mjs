@@ -46,6 +46,7 @@ const locales = [
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'fonts'), { recursive: true });
+for (const file of ['wizard-shell.txt', 'wizard.css', 'wizard.js']) cpSync(join(here, 'wizard', file), join(dist, file));
 
 // The app screens: the client's components rendered on the server (src/app/shots.tsx),
 // and the client's Tailwind stylesheet for the shadow roots they live in.

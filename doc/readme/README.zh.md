@@ -33,6 +33,8 @@
 
 ## 一键部署
 
+[网页部署向导](https://biubiubiu.app/deploy/?lang=zh)仅需 Cloudflare 账号，无需 GitHub、GitLab 或本机 Node.js。[安装、升级和故障恢复](../web-installer.md)（英文）。
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
 
 复制仓库、创建 D1、执行迁移并部署 Worker；填写 `MASTER_KEY`（如 `openssl rand -base64 32`），VAPID 密钥首次使用时自动生成。详见[部署文档](../deployment.md)。

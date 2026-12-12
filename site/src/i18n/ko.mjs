@@ -113,11 +113,12 @@ export default {
     },
   },
   deploy: {
+    wizard: 'Git 없는 웹 설치 (영어)',
     eyebrow: '시작하기',
     title: '세 단계로 나만의 푸시 서버를.',
     steps: [
-      { t: '배포', d: '버튼을 누르면 저장소를 GitHub 또는 GitLab으로 복사하고, D1 데이터베이스 생성, 마이그레이션, Worker 배포까지 진행합니다.' },
-      { t: '마스터 키 설정', d: '관리자 비밀번호 <code>MASTER_KEY</code>를 입력합니다(예: <code>openssl rand -base64 32</code>). VAPID 키는 자동으로 생성됩니다.' },
+      { t: '배포', d: 'Cloudflare 계정만으로 웹에서 설치하거나 기존 버튼으로 GitHub 또는 GitLab에 복사하여 배포하세요.' },
+      { t: '마스터 키 설정', d: '설치 도구가 만든 <code>MASTER_KEY</code>를 저장하세요. Git 배포 시 직접 설정하세요.' },
       { t: '휴대폰에서 열기', d: '앱을 홈 화면에 추가하고 알림을 허용한 뒤 디바이스 키를 복사하세요. 첫 biu를 보내 보세요.' },
     ],
     manual: '명령줄이 편하다면 <a href="{deployment}">수동 배포</a>를 참고하세요.',

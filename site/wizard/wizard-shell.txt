@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>biubiubiu · Cloudflare</title>
+<link rel="stylesheet" href="/wizard.css">
+<script type="module" src="/wizard.js"></script>
+<main>
+  <nav><a href="/">↖ biubiubiu</a><a id="language" href="/deploy/?lang=zh">简体中文</a></nav>
+  <p class="label">CLOUDFLARE · <span id="version">biubiubiu</span></p>
+  <h1 id="heading">Web installer</h1>
+  <p id="intro"></p>
+  <section id="setup" hidden>
+    <label for="mode" id="action"></label>
+    <select id="mode"><option value="new"></option><option value="upgrade"></option></select>
+    <label for="account">Account ID</label>
+    <input id="account" autocomplete="off" spellcheck="false" maxlength="32" placeholder="0123456789abcdef0123456789abcdef">
+    <a id="dashboard" href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer"></a>
+    <label for="name">Worker</label>
+    <input id="name" autocomplete="off" spellcheck="false" maxlength="16">
+    <p id="resources"></p>
+    <button id="authorize"></button>
+  </section>
+  <section id="confirm" hidden>
+    <p id="target"></p>
+    <div id="secret">
+      <label for="key">MASTER_KEY</label>
+      <input id="key" type="password" readonly autocomplete="off">
+      <button id="copy"></button>
+      <label><input id="saved" type="checkbox"> <span id="save"></span></label>
+    </div>
+    <button id="install"></button>
+  </section>
+  <p role="status" id="status" aria-live="polite"></p>
+  <a id="open" hidden rel="noreferrer"></a>
+  <p><a id="revoke" href="https://dash.cloudflare.com/?to=/profile/access-management/authorization" target="_blank" rel="noreferrer"></a></p>
+  <footer><a id="restart" href="/deploy/"></a>
+    <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu" rel="noreferrer">Deploy to Cloudflare (Git)</a>
+  </footer>
+  <noscript>请启用 JavaScript · Enable JavaScript</noscript>
+</main>
+</html>

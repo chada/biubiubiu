@@ -113,11 +113,12 @@ export default {
     },
   },
   deploy: {
+    wizard: '网页部署向导 · 无需 Git',
     eyebrow: '开始使用',
     title: '三步拥有自己的推送服务。',
     steps: [
-      { t: '部署', d: '按钮会将仓库复制到你的 GitHub 或 GitLab，创建 D1 数据库、执行迁移并部署 Worker。' },
-      { t: '设置主密钥', d: '填写管理员密码 <code>MASTER_KEY</code>（例如 <code>openssl rand -base64 32</code>）。VAPID 密钥会自动生成。' },
+      { t: '部署', d: '只需 Cloudflare 账号即可用网页向导部署。也可使用原按钮，将仓库复制到 GitHub 或 GitLab 后部署。' },
+      { t: '设置主密钥', d: '保存向导生成的管理员密钥 <code>MASTER_KEY</code>。使用 Git 部署时请自行设置。' },
       { t: '在手机上打开', d: '将应用添加到主屏幕，允许通知并复制设备密钥，然后发出你的第一声 biu。' },
     ],
     manual: '更喜欢命令行？请参阅<a href="{deployment}">手动部署</a>。',

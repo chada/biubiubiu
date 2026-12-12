@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { JSDOM } from 'jsdom';
+import { wizard } from './handler.js';
+
+const origin = 'https://biubiubiu.app';
+const bundle = JSON.parse(readFileSync('site/dist/wizard-package.json'));
+const env = {
+  WIZARD_OAUTH: JSON.stringify({ client: 'local', scopes: ['scope1', 'scope2'] }),
+  ASSETS: { fetch: url => new Response(readFileSync('site/dist' + new URL(url).pathname)) },
+};
+const input = { account: 'a'.repeat(32), name: 'biu-123456789abc', upgrade: false,
+  code: 'private-code', key: 'b'.repeat(64), verifier: 'c'.repeat(64), version: bundle.version };
+function install(fields = {}, from = origin) {
+  const body = JSON.stringify({ ...input, ...fields });
+  return wizard(new Request(origin + '/deploy/install', { method: 'POST', body,
+    headers: { Origin: from, 'Content-Type': 'application/json', 'Content-Length': String(body.length) } }), env);
+}
+
+test('package contains production modules and assets without build paths or maps', () => {
+  assert.ok(bundle.modules['index.js'].includes('QuestionWaiter'));
+  assert.ok(bundle.manifest['/sw.js']);
+  assert.ok(bundle.manifest['/manifest.json']);
+  assert.ok(!JSON.stringify(bundle).includes(process.cwd()));
+  for (const path of Object.keys({ ...bundle.modules, ...bundle.manifest })) assert.doesNotMatch(path, /\.map$|\.dev\.vars/);
+});
+
+test('missing configuration fails closed and callback cannot load analytics or be framed', async () => {
+  assert.equal((await wizard(new Request(origin + '/deploy/config'), {})).status, 503);
+  const page = await wizard(new Request(origin + '/deploy/callback?code=private-code'), env);
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(page.headers.get('cache-control'), /no-store/);
+  assert.doesNotMatch(await page.text(), /private-code|googletag|ga\.js/);
+});
+
+test('bad state is consumed, URL cleaned and no deployment requested', async t => {
+  const dom = new JSDOM(readFileSync('site/dist/wizard-shell.txt'), { url: origin + '/deploy/callback?state=wrong&code=private-code' });
+  for (const k of ['location', 'history', 'document', 'sessionStorage']) {
+    globalThis[k] = dom.window[k];
+    t.after(() => { delete globalThis[k]; });
+  }
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ state: 'right', expires: Date.now() + 60000, version: bundle.version }));
+  const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({ version: bundle.version }));
+  await import('./wizard.js');
+  assert.equal(location.search, '');
+  assert.equal(sessionStorage.length, 0);
+  assert.equal(document.querySelector('#confirm').hidden, true);
+  assert.match(document.querySelector('#status').textContent, /invalid/);
+  assert.deepEqual(calls.mock.calls.map(c => c.arguments[0]), ['/deploy/config']);
+});
+
+test('rejects cross-origin, oversized, malformed and path injection before network', async t => {
+  const calls = t.mock.method(globalThis, 'fetch', () => { throw Error(); });
+  assert.equal((await install({}, 'https://example.org')).status, 403);
+  for (const fields of [{ name: '../other' }, { account: '../' }, { key: 'short' }, { upgrade: true }, { code: 'a'.repeat(5000) }])
+    assert.ok((await install(fields)).status >= 400);
+  assert.equal(calls.mock.callCount(), 0);
+});
+
+test('rejected grant and upstream errors cannot leak credentials', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json(input, { status: 401 }));
+  const res = await install();
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { stage: 'oauth' });
+});
+
+test('install, collision, upgrade, migration guard and partial publish failure', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const uuid = '12345678-1234-1234-1234-123456789abc';
+  const script = '/workers/scripts/' + input.name;
+  const jwt = 'header.e30.signature';
+  let current, fail, writes = 0;
+  const metadata = [];
+  const ok = result => Response.json({ success: true, result });
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(opts.redirect, 'error');
+    if (url === 'https://dash.cloudflare.com/oauth2/token') {
+      assert.equal(opts.body.get('code_verifier'), input.verifier);
+      return Response.json({ access_token: 'sensitive' });
+    }
+    const base = 'https://api.cloudflare.com/client/v4/accounts/' + input.account;
+    assert.ok(url.startsWith(base));
+    const path = url.slice(base.length);
+    assert.equal(opts.headers.Authorization, 'Bearer ' + (path.includes('upload?') ? jwt : 'sensitive'));
+    if (opts.method !== 'GET') writes++;
+    if (path === fail) return Response.json({ success: false, errors: [input] });
+    if (path === '/workers/subdomain') return ok({ subdomain: 'sample' });
+    if (path === script + '/settings') return current ? ok(current) : Response.json({ errors: [{ code: 10007 }] }, { status: 404 });
+    if (path === script + '/assets-upload-session') return ok({ jwt, buckets: [Object.keys(bundle.assets)] });
+    if (path === '/workers/assets/upload?base64=true') {
+      assert.equal([...opts.body.keys()].length, Object.keys(bundle.assets).length);
+      return ok({ jwt: 'complete' });
+    }
+    if (path === '/d1/database') return ok({ uuid });
+    if (path === '/d1/database/' + uuid) return ok({ name: input.name + '-db' });
+    if (path.endsWith('/query')) {
+      const { sql } = JSON.parse(opts.body);
+      const results = sql.startsWith('SELECT') ? db.prepare(sql).all() : (db.exec(sql), []);
+      return ok([{ success: true, results }]);
+    }
+    if (path === script) {
+      const meta = JSON.parse(opts.body.get('metadata'));
+      assert.equal(meta.assets.jwt, 'complete');
+      assert.equal(meta.bindings.filter(b => b.type === 'ratelimit').length, 4);
+      assert.ok(opts.body.has('index.js'));
+      metadata.push(meta);
+      current ||= meta;
+      return ok({ id: input.name });
+    }
+    if (path === script + '/schedules') return ok({ schedules: JSON.parse(opts.body) });
+    if (path === script + '/subdomain') return ok({ enabled: true });
+    throw Error('Unexpected request');
+  });
+  const result = await install();
+  assert.deepEqual(await result.json(), { address: 'https://' + input.name + '.sample.workers.dev' });
+  assert.equal(db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n, bundle.migrations.length);
+  assert.equal(metadata[0].bindings.find(b => b.name === 'MASTER_KEY').text, input.key);
+  assert.deepEqual(metadata[0].migrations.steps[0].new_sqlite_classes, ['QuestionWaiter']);
+  writes = 0;
+  assert.equal((await install()).status, 502);
+  const upgrade = { upgrade: true, key: undefined };
+  const original = current;
+  current = { bindings: [] };
+  assert.equal((await install(upgrade)).status, 502);
+  current = { bindings: [...original.bindings, { name: 'OTHER_SECRET', type: 'secret_text' }] };
+  assert.equal((await install(upgrade)).status, 502);
+  assert.equal(writes, 0);
+  current = original;
+  fail = script + '/schedules';
+  assert.deepEqual(await (await install(upgrade)).json(), { stage: 'cron' });
+  assert.deepEqual(metadata[1].bindings.find(b => b.name === 'MASTER_KEY'), { name: 'MASTER_KEY', type: 'inherit' });
+  assert.ok(!metadata[1].migrations);
+  db.exec("INSERT INTO d1_migrations (name) VALUES ('future.sql')");
+  assert.deepEqual(await (await install(upgrade)).json(), { stage: 'schema' });
+  assert.equal(metadata.length, 2);
+});
+
+test('valid callback requires saving a fresh key and clears it even on failure', async t => {
+  const dom = new JSDOM(readFileSync('site/dist/wizard-shell.txt'), { url: origin + '/deploy/callback?state=valid&code=private-code' });
+  for (const k of ['location', 'history', 'document', 'sessionStorage']) {
+    globalThis[k] = dom.window[k];
+    t.after(() => { delete globalThis[k]; });
+  }
+  const { account, name, version, verifier, upgrade } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier, upgrade,
+    state: 'valid', expires: Date.now() + 60000 }));
+  const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : Response.json({ stage: 'worker' }, { status: 502 }));
+  await import('./wizard.js?confirm');
+  const get = id => document.getElementById(id);
+  assert.equal(get('confirm').hidden, false);
+  assert.equal(get('install').disabled, true);
+  assert.equal(sessionStorage.length, 0);
+  assert.equal(calls.mock.callCount(), 1);
+  const key = get('key').value;
+  assert.match(key, /^[a-f0-9]{64}$/);
+  get('saved').click();
+  assert.equal(get('install').disabled, false);
+  await get('install').onclick();
+  assert.equal(get('key').value, '');
+  assert.equal(get('install').disabled, true);
+  assert.equal(get('open').hidden, true);
+  assert.match(get('status').textContent, /unconfirmed/);
+  assert.equal(calls.mock.calls[1].arguments[0], '/deploy/install');
+  assert.equal(JSON.parse(calls.mock.calls[1].arguments[1].body).key, key);
+});

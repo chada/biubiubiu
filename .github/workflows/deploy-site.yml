@@ -7,6 +7,13 @@ on:
     paths:
       - site/**
       - app/**
+      - workers/**
+      - migrations/**
+      - scripts/build-info.mjs
+      - wrangler.jsonc
+      - vite.config.ts
+      - react-router.config.ts
+      - tsconfig*.json
       - public/**
       - doc/readme/**
       - README.md
@@ -37,15 +44,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Builds, deploys, then asks IndexNow search engines to recrawl.
+      - run: npm run site:prepare
+        env:
+          GA_ID: ${{ vars.GA_ID }}
+          GTM_ID: ${{ vars.GTM_ID }}
       - name: Deploy site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-          GA_ID: ${{ vars.GA_ID }}
-          GTM_ID: ${{ vars.GTM_ID }}
         run: |
           if [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           fi
-          npm run site:deploy
+          npm run site:publish

@@ -97,6 +97,10 @@ Set `AUTH_MODE=master` (or unset) to disable accounts mode without deleting data
 
 ## Deploying to Cloudflare
 
+### Web installer
+
+[Install or update with a Cloudflare account](web-installer.md) using the website. No Git provider or local Node.js required.
+
 ### One click
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)

@@ -351,7 +351,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             <a class="btn btn-primary btn-lg" href="${DEPLOY_URL}">${icon('arrow')}${t.hero.deploy}</a>
             <a class="btn btn-ghost btn-lg" href="${REPO}">${icon('github')}${t.hero.github}</a>
           </div>
-          <p class="note">${t.hero.note}</p>
+          <p class="note">${t.hero.note} <a href="/deploy/?lang=${lang}">${t.deploy.wizard}</a></p>
           <!-- The hero video (site/video): one cut per locale and theme. site.js picks the theme's
                cut and plays it while it is in view; the light poster stands in until then. -->
           <div class="frame frame-video">
@@ -451,6 +451,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             ${t.deploy.steps.map((s) => `<li><h3>${s.t}</h3><p>${s.d}</p></li>`).join('\n            ')}
           </ol>
           <div class="cta">
+            <a class="btn btn-primary" href="/deploy/?lang=${lang}">${t.deploy.wizard}</a>
             <a href="${DEPLOY_URL}"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" width="186" height="32"></a>
           </div>
           <p class="muted">${t.deploy.manual.replace('{deployment}', DOCS.manual)}</p>
