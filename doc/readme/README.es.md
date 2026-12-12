@@ -31,13 +31,14 @@ Envía notificaciones desde scripts, cron, CI/CD o agentes de IA con una sola pe
 - **Cuentas opcionales**: invitaciones, inicio con correo y contraseña, bandejas aisladas y tokens personales (Workers Paid; [Despliegue](../deployment.md#user-accounts-workers-paid)).
 - **Entrega fiable**: reintentos, limpieza de suscripciones inactivas, autorreparación y registros de entrega.
 
-## Despliegue con un clic
+## Despliegue en Cloudflare
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chada/biubiubiu)
+- [Usa el instalador web](https://biubiubiu.app/deploy/?lang=es) para la configuración estándar. Solo necesitas una cuenta de Cloudflare. Guarda la `MASTER_KEY` generada antes de confirmar.
+- [Crea un fork](https://github.com/chada/biubiubiu/fork) para personalizar el código o contribuir al proyecto. Clónalo y sigue la [guía de despliegue](../deployment.md#manually) con Node.js 22.22 o posterior.
 
-Clona el repositorio, crea D1, ejecuta migraciones y despliega el Worker. Define `MASTER_KEY`; las claves VAPID se generan al primer uso. Consulta [Despliegue](../deployment.md).
+[Instalación y recuperación](../web-installer.md) · [Contribuir](../../CONTRIBUTING.md)
 
-## Inicio rápido (Node.js >= 22.22)
+## Desarrollo local (Node.js >= 22.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev

@@ -12,7 +12,7 @@ export default {
     title: 'Push notifications from anything, <span class="accent">straight to your phone.</span>',
     lede:
       'biubiubiu is a lightweight, self-hosted Web Push server on Cloudflare Workers and D1. One HTTP request from a script, a cron job, CI or an AI agent, and your phone buzzes. No servers to maintain, no native app to install.',
-    deploy: 'Deploy to Cloudflare',
+    deploy: 'Open web installer',
     github: 'View on GitHub',
     note: 'Deploys in about a minute. Free-plan friendly.',
   },
@@ -118,14 +118,15 @@ export default {
     },
   },
   deploy: {
+    wizard: 'Web installer · No Git required',
     eyebrow: 'Get started',
     title: 'Your own push server in three steps.',
     steps: [
-      { t: 'Deploy', d: 'The button copies the repository to your GitHub or GitLab, creates the D1 database, runs migrations and deploys the Worker.' },
-      { t: 'Set a master key', d: 'Fill in <code>MASTER_KEY</code>, your admin password (for example <code>openssl rand -base64 32</code>). VAPID keys are generated for you.' },
+      { t: 'Deploy', d: 'Open the web installer and authorize your Cloudflare account. No Git account or local Node.js required.' },
+      { t: 'Set a master key', d: 'Save the generated <code>MASTER_KEY</code> in a password manager, then confirm deployment.' },
       { t: 'Open it on your phone', d: 'Add the app to your home screen, allow notifications and copy your device key. Send your first biu.' },
     ],
-    manual: 'Prefer the command line? See <a href="{deployment}">manual deployment</a>.',
+    manual: 'Want to customize the code? <a href="{deployment}">Deploy from your GitHub fork</a>.',
   },
   docs: {
     eyebrow: 'Documentation',

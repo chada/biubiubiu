@@ -1,9 +1,13 @@
-// The marketing site is static assets, except /video/*: Workers static assets answer a Range
+import { wizard } from './wizard/handler.js';
+
+// Outside the deployment wizard, Workers static assets answer a Range
 // request with the whole file (200), and Safari will not play a <video> without 206 replies.
 // This answers those ranges from the asset itself. Everything else never reaches this code
 // (run_worker_first in wrangler.jsonc).
 export default {
   async fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/deploy' || pathname.startsWith('/deploy/')) return wizard(request, env);
     const asset = await env.ASSETS.fetch(request);
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') ?? '');
     if (asset.status !== 200 || !range || (!range[1] && !range[2])) return withRanges(asset);

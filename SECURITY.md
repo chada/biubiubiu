@@ -21,8 +21,8 @@ if you like, credit you in it.
 ## Supported versions
 
 biubiubiu is deployed from `main`; there are no release branches. Fixes land on `main`, and
-self-hosted deployments pick them up by redeploying (`npm run deploy`, or a push to your copy of
-the repository if you used the Deploy to Cloudflare button).
+self-hosted deployments pick them up by [updating through the installer](doc/web-installer.md#update-and-recovery)
+or [redeploying from updated source](doc/deployment.md#versions-and-updating).
 
 ## In scope
 

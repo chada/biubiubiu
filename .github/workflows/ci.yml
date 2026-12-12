@@ -37,3 +37,4 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run site:build
+      - run: npm run site:package && node --test site/wizard/check.mjs

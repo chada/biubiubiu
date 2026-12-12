@@ -11,7 +11,7 @@ export default {
     title: 'あらゆる場所から、<span class="accent">スマホへ直接プッシュ。</span>',
     lede:
       'biubiubiu は Cloudflare Workers と D1 で動く、軽量なセルフホスト型 Web Push サーバーです。スクリプト、cron ジョブ、CI、AI エージェントから HTTP リクエストを 1 本送るだけでスマホに通知が届きます。サーバーの保守も、ネイティブアプリのインストールも不要です。',
-    deploy: 'Cloudflare にデプロイ',
+    deploy: 'ウェブ導入を開始',
     github: 'GitHub で見る',
     note: '約 1 分でデプロイ完了。無料プランでも利用できます。',
   },
@@ -113,14 +113,15 @@ export default {
     },
   },
   deploy: {
+    wizard: 'Git 不要のウェブ導入',
     eyebrow: 'はじめる',
     title: '3 ステップで自分のプッシュサーバーを。',
     steps: [
-      { t: 'デプロイ', d: 'ボタンを押すと、リポジトリを GitHub / GitLab にコピーし、D1 データベースの作成、マイグレーション、Worker のデプロイまで行います。' },
-      { t: 'マスターキーを設定', d: '管理者パスワード <code>MASTER_KEY</code> を入力します（例: <code>openssl rand -base64 32</code>）。VAPID キーは自動生成されます。' },
+      { t: 'デプロイ', d: 'ウェブ導入ガイドを開き、Cloudflare アカウントで認可します。Git アカウントやローカルの Node.js は不要です。' },
+      { t: 'マスターキーを設定', d: '生成された <code>MASTER_KEY</code> をパスワード管理ツールに保存し、デプロイを確定します。' },
       { t: 'スマホで開く', d: 'アプリをホーム画面に追加し、通知を許可して、デバイスキーをコピー。最初の biu を送ってみましょう。' },
     ],
-    manual: 'コマンドラインで行いたい場合は<a href="{deployment}">手動デプロイ</a>を参照してください。',
+    manual: 'カスタマイズする場合は、<a href="{deployment}">GitHub のフォークからデプロイ</a>できます。',
   },
   docs: {
     eyebrow: 'ドキュメント',

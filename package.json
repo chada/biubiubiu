@@ -29,7 +29,10 @@
     "test:watch": "vitest",
     "site:build": "node site/build.mjs",
     "site:dev": "node site/build.mjs && wrangler dev -c site/wrangler.jsonc",
-    "site:deploy": "node site/build.mjs && wrangler deploy -c site/wrangler.jsonc && node site/indexnow.mjs",
+    "site:package": "node site/wizard/package.mjs",
+    "site:prepare": "BIUBIUBIU_CONFIG=wrangler.jsonc npm run build && npm run site:build && npm run site:package && node --test site/wizard/check.mjs",
+    "site:deploy": "npm run site:prepare && npm run site:publish",
+    "site:publish": "wrangler deploy -c site/wrangler.jsonc && node site/indexnow.mjs",
     "site:indexnow": "node site/indexnow.mjs",
     "video:render": "node site/video/render.mjs",
     "video:studio": "remotion studio site/video/index.ts --config site/video/remotion.config.ts"
