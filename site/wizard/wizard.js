@@ -24,6 +24,7 @@ const status = text => { $('status').textContent = text; };
 const invalid = t('授权已取消、过期或无法验证，请重新开始。', 'Authorization cancelled, expired or invalid. Start over.');
 const errors = {
   oauth: invalid,
+  exchange: t('官网暂时无法连接 Cloudflare 授权服务。请稍后重试。', 'Unable to reach the Cloudflare token service. Try again later.'),
   package: t('版本已变化或不可用，请重新开始。', 'Build changed or unavailable. Start over.'),
   domain: t('检查账号 ID、权限和 workers.dev 子域名。', 'Check account ID, permissions and workers.dev subdomain.'),
   identity: t('实例冲突或无法确认由向导创建，请核对名称和绑定。', 'Name conflict or unrecognized installation. Check name and bindings.'),
@@ -120,6 +121,12 @@ try {
   const config = await (await fetch('/deploy/config')).json();
   if (!config.version) throw Error();
   $('version').textContent = config.version;
+  if (config.privateClient) {
+    $('intro').textContent = t(
+      '目前仅限 Eraire 账号成员私测。请在 Cloudflare 登录该账号的成员身份，并仅选择 Eraire。其他用户请先使用手动部署指南。',
+      'Private test for Eraire members only. Sign in to Cloudflare as a member and select only Eraire. Other users can follow the manual deployment guide.'
+    ) + ' ' + $('intro').textContent;
+  }
   if (callback) confirmInstall(config);
   else setup(config);
 } catch {

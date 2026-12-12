@@ -65,7 +65,8 @@ export async function deploy({ account, name, upgrade, key }, token, bundle, pro
       body = JSON.stringify(data);
     }
     const res = await fetch('https://api.cloudflare.com/client/v4/accounts/' + account + path,
-      { method, body, headers, redirect: 'error' });
+      { method, body, headers, redirect: 'manual' });
+    check(res.status < 300 || res.status >= 400);
     const response = await res.json();
     if (path === script + '/settings' && res.status === 404 && response.errors?.[0]?.code === 10007) return null;
     check(res.ok && response.success === true);

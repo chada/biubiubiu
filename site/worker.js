@@ -6,7 +6,8 @@ import { wizard } from './wizard/handler.js';
 // (run_worker_first in wrangler.jsonc).
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname.startsWith('/deploy/')) return wizard(request, env);
+    const { pathname } = new URL(request.url);
+    if (pathname === '/deploy' || pathname.startsWith('/deploy/')) return wizard(request, env);
     const asset = await env.ASSETS.fetch(request);
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') ?? '');
     if (asset.status !== 200 || !range || (!range[1] && !range[2])) return withRanges(asset);

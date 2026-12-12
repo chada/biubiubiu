@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { JSDOM } from 'jsdom';
 import { wizard } from './handler.js';
+import site from '../worker.js';
 
 const origin = 'https://biubiubiu.app';
 const bundle = JSON.parse(readFileSync('site/dist/wizard-package.json'));
@@ -25,6 +26,16 @@ test('package contains production modules and assets without build paths or maps
   assert.ok(bundle.manifest['/manifest.json']);
   assert.ok(!JSON.stringify(bundle).includes(process.cwd()));
   for (const path of Object.keys({ ...bundle.modules, ...bundle.manifest })) assert.doesNotMatch(path, /\.map$|\.dev\.vars/);
+});
+
+test('short installer URL preserves language and private testing is the default', async () => {
+  const res = await site.fetch(new Request(origin + '/deploy?lang=zh'), env);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), '/deploy/?lang=zh');
+  const config = () => new Request(origin + '/deploy/config');
+  assert.equal((await (await site.fetch(config(), env)).json()).privateClient, true);
+  const WIZARD_OAUTH = JSON.stringify({ ...JSON.parse(env.WIZARD_OAUTH), visibility: 'public' });
+  assert.equal((await (await site.fetch(config(), { ...env, WIZARD_OAUTH })).json()).privateClient, false);
 });
 
 test('missing configuration fails closed and callback cannot load analytics or be framed', async () => {
@@ -64,6 +75,14 @@ test('rejects cross-origin, oversized, malformed and path injection before netwo
   assert.equal(calls.mock.callCount(), 0);
 });
 
+test('Worker uses manual redirects and never follows token endpoint redirects', async t => {
+  const calls = t.mock.method(globalThis, 'fetch', async () => Response.redirect('https://example.org/', 307));
+  const response = await install();
+  assert.deepEqual(await response.json(), { stage: 'exchange' });
+  assert.equal(calls.mock.callCount(), 1);
+  assert.equal(calls.mock.calls[0].arguments[1].redirect, 'manual');
+});
+
 test('rejected grant and upstream errors cannot leak credentials', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json(input, { status: 401 }));
   const res = await install();
@@ -81,7 +100,7 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   const metadata = [];
   const ok = result => Response.json({ success: true, result });
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
-    assert.equal(opts.redirect, 'error');
+    assert.equal(opts.redirect, 'manual');
     if (url === 'https://dash.cloudflare.com/oauth2/token') {
       assert.equal(opts.body.get('code_verifier'), input.verifier);
       return Response.json({ access_token: 'sensitive' });
