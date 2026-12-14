@@ -1,5 +1,5 @@
 import { messages } from './wizard-i18n.js';
-import { ico, plates } from './wizard-art.js';
+import { celebrate, ico, showStack } from './wizard-art.js';
 
 const params = new URLSearchParams(location.search);
 const callback = location.pathname === '/deploy/callback';
@@ -51,7 +51,15 @@ for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = ico(el
 function status(key) {
   message = key;
   $('status').textContent = messages[lang][key] || '';
-  $('status').classList.toggle('error', !!key && !['copied', 'busy', 'published'].includes(key));
+  $('status').classList.toggle('error', !!key && key !== 'published');
+}
+
+let copyTimer;
+function showCopy(copied) {
+  const button = $('copy');
+  button.classList.toggle('copied', copied);
+  button.setAttribute('aria-label', copied ? messages[lang].copied : messages[lang].copy);
+  button.innerHTML = ico(copied ? 'tick' : 'copy');
 }
 
 function render() {
@@ -66,22 +74,30 @@ function render() {
   $('home').href = lang === 'en' ? '/' : '/' + lang + '/';
   $('restart').href = '/deploy/?lang=' + lang;
   $('theme').setAttribute('aria-label', t.theme);
-  $('copy').setAttribute('aria-label', t.copy);
+  showCopy($('copy').classList.contains('copied'));
   for (const el of document.querySelectorAll('[data-text]')) el.textContent = t[el.dataset.text];
 
   const failed = step === 4 && message !== 'published';
   const art = $('art');
-  art.querySelector('.figure').innerHTML = plates(step, upgrade, failed);
+  showStack(art.querySelector('.figure'), step, upgrade, failed, busy);
+  $('progress').hidden = !busy;
+  $('progress').setAttribute('aria-label', t.busy);
+  $('stage').classList.toggle('deploying', busy);
+  $('stage').classList.toggle('published', message === 'published');
   art.querySelector('.figlabel').textContent =
     'FIG. 0' +
     (step + 1) +
     '  /  ' +
-    ['STACK', 'ACCOUNT', 'OAUTH', upgrade ? 'UPDATE' : 'SECRET', failed ? 'RETRY' : 'PUSH'][step];
-  art.querySelector('.caption').textContent = failed
-    ? t.failed
-    : step === 3 && upgrade
-      ? t.updateHint
-      : t.captions[step];
+    ['STACK', 'ACCOUNT', 'OAUTH', busy ? 'DEPLOY' : upgrade ? 'UPDATE' : 'SECRET', failed ? 'RETRY' : 'PUSH'][
+      step
+    ];
+  art.querySelector('.caption').textContent = busy
+    ? t.captions[0]
+    : failed
+      ? t.failed
+      : step === 3 && upgrade
+        ? t.updateHint
+        : t.captions[step];
   $('steps').replaceChildren();
   t.steps.forEach((label, i) => {
     if (i) $('steps').append(document.createElement('i'));
@@ -113,7 +129,7 @@ function render() {
   ][step];
   if (busy) {
     $('heading').textContent = t.busy;
-    $('intro').textContent = '';
+    $('intro').textContent = t.busyHint;
   }
   $('private').hidden = !config?.privateClient || step >= 3;
   $('mode').hidden = step !== 0;
@@ -252,8 +268,13 @@ function confirmInstall() {
     $('copy').onclick = async () => {
       try {
         await browser.navigator.clipboard.writeText($('key').value);
-        if (!busy) status('copied');
+        if (busy || step !== 3) return;
+        browser.clearTimeout(copyTimer);
+        showCopy(true);
+        copyTimer = browser.setTimeout(() => showCopy(false), 2000);
       } catch {
+        if (busy || step !== 3) return;
+        showCopy(false);
         $('key').type = 'text';
         $('key').select();
       }
@@ -314,8 +335,9 @@ function confirmInstall() {
       go(4, 'published');
     } catch {
       busy = false;
-      go(4, 'unknown');
+      return go(4, 'unknown');
     }
+    celebrate();
   };
 }
 try {

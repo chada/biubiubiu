@@ -294,3 +294,35 @@ test('unconfigured installer offers localized recovery without an authorization 
   assert.equal(get('manual').hidden, false);
   assert.equal(get('open').hidden, true);
 });
+
+test('copy feedback stays on the button and deployment advances only on a verified result', async t => {
+  const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    lang: 'en', upgrade: false, state: 'ok', expires: Date.now() + 60000 }));
+  const install = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : install.promise);
+  const writeText = t.mock.fn();
+  document.defaultView.navigator.clipboard = { writeText };
+  await import('./wizard.js?feedback');
+  const stack = get('art').querySelector('svg');
+  const symbol = () => stack.querySelector('.visible').dataset.symbol;
+  assert.equal(symbol(), 'key');
+  await get('copy').onclick();
+  assert.equal(writeText.mock.calls[0].arguments[0], get('key').value);
+  assert.equal(get('copy').getAttribute('aria-label'), 'Copied');
+  assert.ok(get('copy').classList.contains('copied'));
+  assert.equal(get('status').textContent, '');
+  assert.equal(get('install').disabled, true);
+  get('saved').click();
+  const request = get('install').onclick();
+  assert.equal(get('progress').hidden, false);
+  assert.equal(symbol(), 'upload');
+  assert.equal(get('open').hidden, true);
+  install.resolve(Response.json({ address: 'https://' + name + '.sample.workers.dev' }));
+  await request;
+  assert.equal(get('progress').hidden, true);
+  assert.equal(symbol(), 'tick');
+  assert.equal(get('open').hidden, false);
+});

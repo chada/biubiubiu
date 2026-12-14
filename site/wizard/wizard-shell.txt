@@ -50,6 +50,7 @@
           <div id="form">
             <h1 id="heading" tabindex="-1">Cloudflare</h1>
             <p id="intro"></p>
+            <div id="progress" role="progressbar" hidden></div>
             <div id="private" class="tip" data-text="limited" hidden></div>
             <div id="mode" class="fields" hidden>
               <button class="choose" id="new">
@@ -112,7 +113,7 @@
                 <div class="key">
                   <input id="key" type="password" readonly autocomplete="off" /><button
                     id="copy"
-                    data-icon="copy"
+                    aria-live="polite"
                   ></button>
                 </div>
               </div>

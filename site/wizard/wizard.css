@@ -572,3 +572,96 @@ footer a:hover {
     padding: 10px 14px;
   }
 }
+
+#copy {
+  display: grid;
+  border-radius: 6px;
+}
+#copy.copied {
+  background: #12834e;
+  color: white;
+}
+#progress {
+  height: 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-top: 20px;
+  background: var(--hairline);
+}
+#progress::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: repeating-linear-gradient(120deg, #4458ff 0 6px, #22d3ee 6px 12px);
+}
+.published #steps .past em {
+  background: #12834e;
+  border-color: transparent;
+  color: white;
+}
+.figure text {
+  fill: var(--ink-secondary);
+  font: 12px var(--mono);
+}
+.service-layer {
+  transform: translateY(var(--drop));
+}
+.worker-layer {
+  transform: translateY(calc(var(--drop) / 2));
+}
+[data-symbol] {
+  opacity: 0;
+}
+[data-symbol].visible {
+  opacity: 1;
+}
+.confetti {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 100;
+}
+.confetti i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .service-layer,
+  .worker-layer {
+    transition: transform 0.65s ease;
+  }
+  [data-symbol] {
+    transition: opacity 0.16s;
+  }
+  [data-symbol].visible {
+    transition-delay: 0.16s;
+  }
+  .deploying [data-symbol='upload'] {
+    animation: lift 1.2s ease-in-out infinite alternate;
+  }
+  #progress::before {
+    width: 42%;
+    background: linear-gradient(90deg, #4458ff, #22d3ee);
+    animation: progress 1.4s ease-in-out infinite;
+  }
+  @keyframes lift {
+    to {
+      transform: translateY(-12px);
+    }
+  }
+  @keyframes progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(240%);
+    }
+  }
+}

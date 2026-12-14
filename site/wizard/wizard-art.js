@@ -9,7 +9,9 @@ const paths = {
   tick: 'M4 12l5 5L20 6',
   copy: 'M9 9h12v12H9zM15 6V3H3v12h3',
   db: 'M3 6c0-5 18-5 18 0S3 11 3 6Zm0 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0',
-  key: 'M21 7a5 5 0 1 1-10 3l-8 8v4h5v-3h3l3-4M18 7h.1',
+  key: 'M10 10a6 6 0 1 1 4 4l-3 3H8v3H3v-5zM17 7h.1',
+  account: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 6 0 0 1 16 0Z',
+  upload: 'M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
   link: 'M5 19 19 5M6 5h13v13',
 };
@@ -21,32 +23,26 @@ export const ico = (n, size = 18) =>
   '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   paths[n] +
   '"/></svg>';
-export function plates(step, upgrade, failed) {
+function plates() {
   const tile = 'M-139 -9L-17 -76Q0 -85 17 -76L139 -9Q155 0 139 9L17 76Q0 85 -17 76L-139 9Q-155 0 -139 -9Z';
   const plane = (
     y,
     blue,
-    content,
+    content = '',
   ) => `<g transform="translate(260 ${y})" stroke="${blue ? '#000798' : '#777871'}" stroke-width="1.1">
 <path transform="translate(0 16)" fill="${blue ? 'url(#side)' : 'url(#edge)'}" d="${tile}"/>
 <path fill="${blue ? 'url(#side)' : 'url(#edge)'}" d="M-147 0v16q0 5 8 9L-17 92Q0 101 17 92L139 25q8-4 8-9V0L0 77Z"/>
 <path d="${tile}" fill="${blue ? 'url(#blue)' : 'url(#ivory)'}"/>
 <path transform="scale(.925)" d="${tile}" stroke="${blue ? '#ffffff50' : '#bbbbb4'}" fill="none" stroke-width=".8"/>
-<g stroke="none" transform="matrix(.92 -.51 .92 .51 0 0)">${content}</g>
+<g stroke="none">${content}</g>
 <path d="M-121 25l17 9" stroke-linecap="round" stroke-width="4" stroke="${blue ? '#55efff' : '#666962'}"/>
 <g transform="translate(85 44) skewY(-29)" fill="${blue ? '#8deaff' : '#676963'}" stroke="none">${[0, 7, 14, 21, 28].map((x) => '<rect x="' + x + '" width="3" height="7" rx="1.5"/>').join('')}</g></g>`;
   const glyph = '<image href="/glyph.svg" width="119" height="69" x="-60" y="-34" filter="url(#white)"/>';
   const mark = (n, sz, color) =>
     `<g transform="translate(${-sz / 2} ${-sz / 2}) scale(${sz / 24})" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${paths[n]}"/></g>`;
-  const middle = step === 1 || step === 2;
-  const pic =
-    step === 0
-      ? glyph
-      : mark(
-          ['cube', 'globe', 'lock', upgrade ? 'update' : 'key', failed ? 'update' : 'tick'][step],
-          73,
-          'white',
-        );
+  const symbols = ['account', 'lock', 'key', 'update', 'upload', 'tick']
+    .map((name) => `<g data-symbol="${name}">${mark(name, 76, 'white')}</g>`)
+    .join('');
   return `<svg viewBox="0 0 520 510" xmlns="http://www.w3.org/2000/svg">
 <defs><linearGradient id="blue" x2="1" y2=".4"><stop stop-color="#516bff"/><stop offset=".68" stop-color="#0618de"/><stop offset="1" stop-color="#0007b8"/></linearGradient>
 <linearGradient id="side"><stop stop-color="#3644f0"/><stop offset=".5" stop-color="#0512bc"/><stop offset=".52" stop-color="#000790"/><stop offset="1" stop-color="#060b77"/></linearGradient>
@@ -66,10 +62,64 @@ export function plates(step, upgrade, failed) {
     .map(([x, y]) => `<path d="M${x - 5} ${y}h10m-5-5v10"/>`)
     .join('')}</g>
 <path transform="translate(260 379)" d="${tile}" fill="#111125" opacity=".21" filter="url(#blur)"/>
-${plane(360, false, mark('db', 54, '#999b99'))}
-${plane(250, middle, mark('cube', 54, middle ? '#fff' : '#999b99'))}
-${plane(140, true, pic)}
-<g fill="#22d3ee" stroke="#0896ae" stroke-width="1"><circle cx="113" cy="210" r="5"/><circle cx="407" cy="310" r="5"/></g>
-<g fill="var(--ink-secondary)" font-family="var(--mono)" font-size="11"><text x="38" y="213">Worker</text><text x="430" y="314">D1</text></g>
-<path stroke="var(--ink-tertiary)" d="M84 210h21m310 100h11"/></svg>`;
+${plane(360, false)}
+<g class="worker-layer">
+  ${plane(250, false)}
+  <path stroke="var(--ink-tertiary)" d="M84 258h29"/>
+  <circle cx="113" cy="258" r="5" fill="#22d3ee" stroke="#0896ae"/>
+  <text x="35" y="262">Worker</text>
+</g>
+<path stroke="var(--ink-tertiary)" d="M407 368h19"/>
+<circle cx="407" cy="368" r="5" fill="#22d3ee" stroke="#0896ae"/>
+<text x="430" y="372">D1</text>
+<g class="service-layer">
+  ${plane(140, true, `<g data-symbol="brand">${glyph}</g>${symbols}`)}
+</g></svg>`;
+}
+
+// Keep the same stack mounted as the layers settle into place.
+export function showStack(figure, step, upgrade, failed, busy) {
+  if (!figure.firstElementChild) figure.innerHTML = plates();
+  const symbol = busy
+    ? 'upload'
+    : ['brand', 'account', 'lock', upgrade ? 'update' : 'key', failed ? 'update' : 'tick'][step];
+  const offset = failed ? 0 : busy ? 76 : [0, 20, 40, 60, 100][step];
+  figure.style.setProperty('--drop', offset + 'px');
+  for (const icon of figure.querySelectorAll('[data-symbol]')) {
+    icon.classList.toggle('visible', icon.dataset.symbol === symbol);
+  }
+}
+
+export function celebrate() {
+  if (
+    !document.body.animate ||
+    !document.defaultView.matchMedia('(prefers-reduced-motion: no-preference)').matches
+  )
+    return;
+  const burst = document.createElement('div');
+  burst.className = 'confetti';
+  burst.setAttribute('aria-hidden', 'true');
+  document.body.append(burst);
+  const colors = ['#5365ff', '#22d3ee', '#ffb82e', '#19bd83', '#ff668c'];
+  for (let i = 0; i < 80; i++) {
+    const piece = document.createElement('i');
+    piece.style.background = colors[i % colors.length];
+    burst.append(piece);
+    const side = i % 2 ? 1 : -1;
+    const x = side * (46 - Math.random() * 55);
+    const y = -15 - Math.random() * 42;
+    piece.animate(
+      [
+        { transform: `translate(${side * 50}vw, 15vh)`, easing: 'ease-out' },
+        {
+          transform: `translate(${x}vw, ${y}vh) rotate(360deg) rotateX(240deg)`,
+          offset: 0.36,
+          easing: 'ease-in',
+        },
+        { transform: `translate(${x - side * 15}vw, 55vh) rotate(810deg) rotateX(700deg)` },
+      ],
+      { duration: 1500 + Math.random() * 850, delay: Math.random() * 280, fill: 'both' },
+    );
+  }
+  setTimeout(() => burst.remove(), 2700);
 }
