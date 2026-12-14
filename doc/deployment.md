@@ -11,9 +11,9 @@ Both options run biubiubiu in your own Cloudflare account on Workers and D1.
 
 ### Web installer
 
-Enable workers.dev under **Workers & Pages**. In the [installer](https://biubiubiu.app/deploy/), enter your Account ID, authorize that account and save the generated `MASTER_KEY` before confirming. Open the published URL and sign in at `/admin`.
+Enable workers.dev under **Workers & Pages**. In the [installer](https://biubiubiu.app/deploy/), enter your Account ID, choose **Personal** (default) or **Multi-user** (Workers Paid), authorize that account and save the generated `MASTER_KEY` before confirming. Open the published URL and sign in at `/admin`.
 
-To update an installer-created instance, back up D1 and choose **Update an installation**. See [setup and recovery](web-installer.md).
+To update an installer-created instance, back up D1 and choose **Update an installation**. The installer preserves the existing mode, master key and database. See [setup and recovery](web-installer.md).
 
 ### Manually
 
@@ -135,13 +135,16 @@ Use `MASTER_KEY` only to sign in to `/admin` and create scoped tokens (`send`, `
 ## Device approval
 
 New devices start **pending** until approved in **Devices**, unless:
-- subscribed from an admin-signed-in browser,
+- registered while signed into the app in multi-user mode,
+- subscribed with valid administrator credentials,
 - it is the first device on the server, or
 - `OPEN_REGISTRATION=true`.
 
 ## User accounts (Workers Paid)
 
-Set `AUTH_MODE=accounts` to share one server across users (invites, email+password sign-in, per-user devices/inboxes, personal `send` tokens; sending never requires login).
+Select **Multi-user** in the installer or set `AUTH_MODE=accounts` manually to share one server across users (invites, email+password sign-in, per-user devices/inboxes, personal `send` tokens; sending never requires login).
+
+For a new instance, select **Multi-user** in the [web installer](web-installer.md) and skip to step 3. For manual deployment, start at step 1.
 
 1. Ensure `ACCOUNT_LIMITER` and `RECOVERY_LIMITER` exist in `cloudflare.config.ts`.
 2. Add `"vars": { "AUTH_MODE": "accounts" }` to `cloudflare.local.json` (or Worker dashboard variables, not both) and run `npm run deploy`.
@@ -185,7 +188,7 @@ Before reopening the app, note the OS, browser, last successful notification tim
 - **Device still present.** Check pending/disabled state, targeting and muted groups. A provider 2xx indicates acceptance only. Check OS notification settings and Focus. A 403 warrants checking VAPID configuration, while 429 and 5xx suggest throttling or service trouble.
 - **Recovery.** Open the installed app online. On startup and return to the foreground it compares the current browser subscription with the server and repairs changed addresses or keys. This covers a missed [subscription change event](https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event) or a failed background sync. If the browser lost the subscription but notification permission is still granted, the app attempts to restore it for the same active device using its stored credentials. The server must confirm the device and supply a subscription hash. A concurrent update counts as recovery only after the current device, approval and subscription match. Temporary failures get up to three retries after 5, 30 and 120 seconds while visible and online. Returning to the foreground or coming online resumes overdue retries. This cannot recover while the app remains closed. If automatic recovery fails, use Enable notifications. Restore blocked permission in settings first. On [iOS and iPadOS 16.4+](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), use the Home Screen app and tap the button to request permission.
 
-After an incident, check **Me → Last push diagnostic** for the latest local result and time. A missing subscription indicates a browser-side gap. Rejected credentials mean the device API returned 401. A subscription failure can require a user gesture, while a sync failure means the app could not reconcile with the server. Successful automatic recovery does not prove why the previous subscription disappeared.
+After an incident, check **Settings → Last push diagnostic** for the latest local result and time. A missing subscription indicates a browser-side gap. Rejected credentials mean the device API returned 401. A subscription failure can require a user gesture, while a sync failure means the app could not reconcile with the server. Successful automatic recovery does not prove why the previous subscription disappeared.
 
 ### Question closure recovery
 

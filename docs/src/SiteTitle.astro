@@ -1,0 +1,21 @@
+---
+import { welcome } from './welcome.mjs';
+const locale = Astro.locals.starlightRoute.locale;
+const root = locale ? `/${locale}/` : '/';
+---
+<div class="wordmark">
+  <a href={root}><img src="/glyph.svg" width="36" height="22" alt="" />biubiubiu</a>
+  <a href={root + 'docs/'}>{welcome[locale ?? 'en'].docs}</a>
+</div>
+<style>
+  .wordmark, a { display:flex; align-items:center; gap:.55rem; white-space: nowrap; }
+  a { color:var(--sl-color-white); font-size:1.2rem; font-weight:680; letter-spacing:-.04em; text-decoration:none; }
+  a + a { font-weight:500; font-size:1rem; letter-spacing:0; color:var(--sl-color-gray-2); }
+  a + a::before { content:'/'; color:var(--sl-color-gray-4); }
+  @media (max-width: 23.4rem) {
+    .wordmark img { display:none; }
+    .wordmark, a { gap:.35rem; }
+    a { font-size:1rem; }
+    a + a { font-size:.9rem; }
+  }
+</style>

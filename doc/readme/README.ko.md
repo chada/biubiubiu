@@ -33,7 +33,7 @@
 
 ## Cloudflare에 배포
 
-- 기본 설정은 [웹 설치 도구](https://biubiubiu.app/deploy/?lang=ko)에서 Cloudflare 계정만으로 배포할 수 있습니다. 배포를 확정하기 전에 생성된 `MASTER_KEY`를 저장하세요.
+- [웹 설치 도구](https://biubiubiu.app/deploy/?lang=ko)에서 개인 모드(기본값, 무료 요금제 지원) 또는 다중 사용자 모드(Workers Paid 필요)를 선택하세요. 배포를 확정하기 전에 생성된 `MASTER_KEY`를 저장하세요.
 - 코드를 수정하거나 기여하려면 [저장소를 포크](https://github.com/chada/biubiubiu/fork)하고 로컬에 복제하세요. Node.js 24.22 이상에서 [배포 안내](../deployment.md#manually)를 따라 진행하세요.
 
 [설치 및 복구](../web-installer.md) · [기여하기](../../CONTRIBUTING.md)
@@ -60,7 +60,11 @@ curl -X POST https://push.example.com/api/send \
 - 스킬: `npx skills add chada/biubiubiu --skill biubiubiu-notify` · MCP: `/mcp`([AI 에이전트](../agents.md)).
 - [Bark](https://github.com/Finb/Bark) 호환 URL 및 `/push` 엔드포인트([API 레퍼런스](../api.md#bark-compatible-endpoints)).
 
-## 문서 (영문)
+## 문서
+
+[한국어 문서](https://biubiubiu.app/ko/docs/) · [빠른 시작](https://biubiubiu.app/ko/docs/start/) · [연동](https://biubiubiu.app/ko/docs/integrations/) · [문제 해결](https://biubiubiu.app/ko/docs/troubleshooting/)
+
+저장소의 영문 참고 자료
 
 - [API 레퍼런스](../api.md) · [배포](../deployment.md) · [AI 에이전트](../agents.md) · [개발자 이벤트](../events.md) · [플랫폼 참고](../platforms.md) · [개인정보 보호](../privacy.md) · [변경 내역](../../CHANGELOG.md)
 

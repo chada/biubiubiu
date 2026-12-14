@@ -1,3 +1,4 @@
+import { docsLinks } from './docs-links.js';
 import { messages } from './wizard-i18n.js';
 import { celebrate, ico, showStack } from './wizard-art.js';
 
@@ -96,7 +97,10 @@ function render() {
     'aria-label',
     { zh: '语言', en: 'Language', ja: '言語', ko: '언어', es: 'Idioma' }[lang],
   );
-  $('home').href = lang === 'en' ? '/' : '/' + lang + '/';
+  const links = docsLinks(lang);
+  $('home').href = links.home;
+  $('guide').href = links.installer;
+  $('manual').href = links.manual;
   $('restart').href = '/deploy/?lang=' + lang;
   $('theme').setAttribute('aria-label', t.theme);
   for (const button of [$('copy'), $('copyUrl')]) showCopy(button, button.classList.contains('copied'));

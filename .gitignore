@@ -53,3 +53,9 @@ backup*.sql.*
 
 # Internal design notes, kept local
 /doc/design/
+
+# Documentation toolchain and generated pages
+/docs/node_modules/
+/docs/.astro/
+/docs/dist/
+/docs/.generated/

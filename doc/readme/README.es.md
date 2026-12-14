@@ -33,7 +33,7 @@ Envía notificaciones desde scripts, cron, CI/CD o agentes de IA con una sola pe
 
 ## Despliegue en Cloudflare
 
-- [Usa el instalador web](https://biubiubiu.app/deploy/?lang=es) para la configuración estándar. Solo necesitas una cuenta de Cloudflare. Guarda la `MASTER_KEY` generada antes de confirmar.
+- [Usa el instalador web](https://biubiubiu.app/deploy/?lang=es) y elige el modo personal (predeterminado, compatible con el plan gratuito) o multiusuario (requiere Workers Paid). Guarda la `MASTER_KEY` generada antes de confirmar.
 - [Crea un fork](https://github.com/chada/biubiubiu/fork) para personalizar el código o contribuir al proyecto. Clónalo y sigue la [guía de despliegue](../deployment.md#manually) con Node.js 24.22 o posterior.
 
 [Instalación y recuperación](../web-installer.md) · [Contribuir](../../CONTRIBUTING.md)
@@ -60,7 +60,11 @@ curl -X POST https://push.example.com/api/send \
 - Skill: `npx skills add chada/biubiubiu --skill biubiubiu-notify` · MCP: `/mcp` ([Agentes](../agents.md)).
 - Compatible con URLs y `/push` de [Bark](https://github.com/Finb/Bark) ([Referencia API](../api.md#bark-compatible-endpoints)).
 
-## Documentación (en inglés)
+## Documentación
+
+[Documentación en español](https://biubiubiu.app/es/docs/) · [Inicio rápido](https://biubiubiu.app/es/docs/start/) · [Integraciones](https://biubiubiu.app/es/docs/integrations/) · [Solución de problemas](https://biubiubiu.app/es/docs/troubleshooting/)
+
+Referencias del repositorio en inglés
 
 - [Referencia API](../api.md) · [Despliegue](../deployment.md) · [Agentes de IA](../agents.md) · [Eventos](../events.md) · [Plataformas](../platforms.md) · [Privacidad](../privacy.md) · [Cambios](../../CHANGELOG.md)
 

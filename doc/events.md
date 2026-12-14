@@ -1,6 +1,6 @@
 # Developer events
 
-[Back to README](../README.md)
+[← Back to README](../README.md)
 
 Events are ordinary biubiubiu messages with optional structured context (`0016_event_metadata.sql`).
 
@@ -26,7 +26,7 @@ curl -X POST https://push.example.com/api/send \
 
 ## Query events
 
-`GET /api/messages` (`read`) and `GET /api/me/messages` (`Device` secret) accept:
+`GET /api/messages` (`read`) and `GET /api/me/messages` (device secret plus the owner’s app session in multi-user mode) accept:
 - `source`, `severity`, `fingerprint` (exact), `silenced=true|false`, `grouped=true|false`, `occurrencesOf=<messageId>`
 - `group`, `q` (case-insensitive substring over title/subtitle/body/source/fingerprint/data; `%` and `_` are literal; FTS5 trigram accelerated for ≥3 chars), `since` (inclusive ms), `until` (exclusive ms), `limit`, `cursor`, `before`
 - `open=1` on `/api/me/messages` (unanswered, unexpired questions including text-only)
@@ -35,7 +35,7 @@ MCP (`read` scope): `search_messages`, `get_message`, `get_message_group`, `list
 
 ## Silence noisy events
 
-Manage instance-wide rules in **Settings** or `/api/silences` (`GET`, `POST` → `201`, `DELETE /:id`; max 100 rules):
+Admins manage instance-wide rules in **Dashboard → Settings** or `/api/silences` (`GET`, `POST` → `201`, `DELETE /:id`; max 100 rules):
 
 ```json
 {"field":"fingerprint","value":"checkout-test","source":"github-actions"}

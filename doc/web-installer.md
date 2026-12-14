@@ -1,19 +1,43 @@
 # Web installer
 
-[Open the installer](https://biubiubiu.app/deploy/) on a trusted device. You only need a Cloudflare account for a standard instance on workers.dev. If access is restricted or you want to customize the code, [deploy from a GitHub fork](deployment.md#manually).
+[Open the installer](https://biubiubiu.app/deploy/) on a trusted device. A personal instance on workers.dev can use the free plan. If access is restricted or you want to customize the code, [deploy from a GitHub fork](deployment.md#manually).
 
 Choose English, 简体中文, 日本語, 한국어 or Español in the header. Changing language keeps your current step and inputs. Before authorization you can return to a completed step to change the destination. After authorization, use **Start over** to choose a different account.
+
+## Choose a sign-in mode
+
+For a new installation, choose **Sign-in mode** when entering the Cloudflare account ID. Save the generated `MASTER_KEY` in either mode.
+
+| Mode | When to choose it | First sign-in |
+| --- | --- | --- |
+| **Personal** (default) | One person with one or more devices. Works on the free plan. | Use the master key at `/admin`. |
+| **Multi-user** | Separate accounts, inboxes and personal send tokens. Requires Workers Paid. | Select **Open admin page** and use the master key at `/admin` to create the first administrator. |
+
+Check the destination account’s plan before selecting **Multi-user**. The installer does not check or purchase a plan. The admin button opens `/admin`, while copying the address gives you the instance root URL for devices.
 
 ## Install
 
 1. Sign in to Cloudflare. Under Workers & Pages, set up a workers.dev subdomain if needed. Copy the [Account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) for the destination account.
-2. Choose **New installation**, paste the ID and note the generated Worker name. Authorize the same account. Workers Scripts and D1 write access can affect other resources in the authorized account. Review consent carefully. A dedicated account limits exposure. Usage and quotas are yours.
-3. Check the account, Worker and database. Save the generated master key in a password manager before confirming. If you lose it, replace the MASTER_KEY secret in Worker settings. Never paste an existing key or Cloudflare API token into the installer.
-4. Keep the tab open. After Cloudflare confirms the publish request, open the URL once DNS propagates. Sign in at /admin and enable notifications on a device. Verify delivery. Publication does not prove device delivery or Cron execution. [Review or revoke OAuth access](https://dash.cloudflare.com/?to=/profile/access-management/authorization) after any attempt.
+2. Choose **New installation**, paste the ID, select the sign-in mode and note the generated Worker name. Authorize the same account. Workers Scripts and D1 write access can affect other resources in the authorized account. Review consent carefully. A dedicated account limits exposure. Usage and quotas are yours.
+3. Check the account, sign-in mode, Worker and database. Save the generated master key in a password manager before confirming. If you lose it, replace the MASTER_KEY secret in Worker settings. Never paste an existing key or Cloudflare API token into the installer.
+4. Keep the tab open. After Cloudflare confirms the publish request, open the URL once DNS propagates. Complete the first sign-in as described above, then enable notifications on a device. Verify delivery. Publication does not prove device delivery or Cron execution. [Review or revoke OAuth access](https://dash.cloudflare.com/?to=/profile/access-management/authorization) after any attempt.
+
+## Verify the instance mode
+
+Open `/api/account/mode` on your instance, for example `https://push.example.com/api/account/mode`. This read-only endpoint needs no master key.
+
+- `"mode": "master"` means personal mode.
+- `"mode": "accounts"` means multi-user mode. If `hasUsers` is false, open `/admin` with the original master key to create the first administrator. If `emailEnabled` is false, invitations still work with links or codes.
+
+If the sign-in mode selector is missing, check that you chose **New installation** and verify the installer version. Older installers may only create personal instances.
 
 ## Update and recovery
 
-Each website publication bundles the generic app at that commit. Check the displayed version and short commit against the changes you want. There is no automatic update of user instances. Back up D1, record the UTC time, current Worker version and schedules, then choose **Update an installation** and enter the existing Worker name. Confirm the backup after authorization. Run one deployment at a time. Reauthorize every time. The installer checks its marker, secret binding, D1 ID and name, and migration history. It reuses D1 (including generated VAPID keys), inherits MASTER_KEY, applies pending migrations, replaces the app and schedules, and enables workers.dev. Customized configurations and Git installations should use [manual deployment](deployment.md). An update can replace direct edits to the code and settings.
+Updates keep the current sign-in mode. A wizard installation with no `AUTH_MODE` or with `master` stays personal. An instance with `accounts` stays multi-user. You cannot switch modes during an update. If the first deployment stopped after uploading the Worker, finish setup with the original master key after updating.
+
+If you change `AUTH_MODE` in the Cloudflare dashboard, wait for that deployment to finish and verify sign-in before starting the update. Editing the mode during an update can cause your change to be overwritten.
+
+Each website publication bundles the generic app at that commit. Check the displayed version and short commit against the changes you want. There is no automatic update of user instances. Back up D1, record the UTC time, current Worker version and schedules, then choose **Update an installation** and enter the existing Worker name. Confirm the backup after authorization. Run one deployment at a time. Reauthorize every time. The installer checks its marker, secret binding, D1 ID and name, and migration history. It reuses D1 (including generated VAPID keys), inherits MASTER_KEY, applies pending migrations, replaces the app and schedules, and enables workers.dev. Installations with additional custom bindings or invalid mode values, and Git installations, should use [manual deployment](deployment.md). An update can replace direct edits to the code and settings.
 
 A failed request may have changed resources. There is no cross-service transaction or automatic deletion.
 
@@ -34,6 +58,6 @@ The feature fails closed without configuration. Do not put a Cloudflare API toke
 
 ## Local verification
 
-Run `npm ci`, then `npm run site:prepare` from the repository root. This builds with the generic config, assembles the public package, and exercises the handler against stub HTTP responses and actual migrations in local SQLite. Run `npm run site:dev` to inspect the unavailable state. The installer accepts installation requests only on the production origin. Offline tests do not establish live OAuth or Cloudflare compatibility.
+Run `npm ci` and `npm ci --prefix docs`, then `npm run site:prepare` from the repository root. This builds with the generic config, assembles the public package, and exercises the handler against stub HTTP responses and actual migrations in local SQLite. Run `npm run site:dev` to inspect the unavailable state. The installer accepts installation requests only on the production origin. Offline tests do not establish live OAuth or Cloudflare compatibility.
 
 The site workflow builds without deploy credentials. The app package includes Worker modules, public assets, SQL and an allowlist of runtime settings. Review new bindings, asset types and Durable Object migrations before changing the app. The installer only implements the v1 QuestionWaiter migration.

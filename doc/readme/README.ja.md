@@ -33,7 +33,7 @@
 
 ## Cloudflare にデプロイ
 
-- 標準構成なら [ウェブ版インストーラー](https://biubiubiu.app/deploy/?lang=ja) を使います。Cloudflare アカウントだけで始められます。確定前に生成された `MASTER_KEY` を保存してください。
+- [ウェブ版インストーラー](https://biubiubiu.app/deploy/?lang=ja)で個人モード（既定、無料プラン対応）またはマルチユーザーモード（Workers Paid が必要）を選びます。確定前に生成された `MASTER_KEY` を保存してください。
 - カスタマイズや開発への参加には [リポジトリをフォーク](https://github.com/chada/biubiubiu/fork) し、手元にクローンして Node.js 24.22 以上で [デプロイ手順](../deployment.md#manually) に従ってください。
 
 [導入と復旧](../web-installer.md) · [開発に参加](../../CONTRIBUTING.md)
@@ -60,7 +60,11 @@ curl -X POST https://push.example.com/api/send \
 - スキル: `npx skills add chada/biubiubiu --skill biubiubiu-notify` · MCP: `/mcp`（[AI エージェント](../agents.md)）。
 - [Bark](https://github.com/Finb/Bark) 互換 URL / `/push` API（[API リファレンス](../api.md#bark-compatible-endpoints)）。
 
-## ドキュメント（英語）
+## ドキュメント
+
+[日本語ドキュメント](https://biubiubiu.app/ja/docs/) · [クイックスタート](https://biubiubiu.app/ja/docs/start/) · [外部連携](https://biubiubiu.app/ja/docs/integrations/) · [トラブルシューティング](https://biubiubiu.app/ja/docs/troubleshooting/)
+
+リポジトリ内の英語ドキュメント
 
 - [API リファレンス](../api.md) · [デプロイ](../deployment.md) · [AI エージェント](../agents.md) · [開発者イベント](../events.md) · [プラットフォーム](../platforms.md) · [プライバシー](../privacy.md) · [変更履歴](../../CHANGELOG.md)
 

@@ -4,7 +4,7 @@ Each self-hosted instance runs in its operator’s Cloudflare account. The opera
 
 ## Optional web installer
 
-The [installer](web-installer.md) uses Cloudflare OAuth. The tab keeps the account ID, instance name, build, action, language, expiry, state and PKCE verifier in session storage across the redirect. It consumes these on return and rejects stale state after ten minutes. The site Worker receives the code and verifier on confirmation and uses the access token in memory for this request. No offline scope is requested. The new master key is generated in your browser and passes through the site Worker once to become a secret on your Worker. Copying it places it on your clipboard. Updates inherit the existing secret.
+The [installer](web-installer.md) uses Cloudflare OAuth. The tab keeps the account ID, instance name, build, action, selected sign-in mode for new installations, language, expiry, state and PKCE verifier in session storage across the redirect. It consumes these on return and rejects stale state after ten minutes. The site Worker receives the code and verifier on confirmation and uses the access token in memory for this request. No offline scope is requested. The new master key is generated in your browser and passes through the site Worker once to become a secret on your Worker. Copying it places it on your clipboard. Updates inherit the existing secret.
 
 The installer does not log credentials or store them in a site database. Cloudflare processes the requests and may retain request metadata. The installer does not load site analytics. You can [revoke access](https://dash.cloudflare.com/?to=/profile/access-management/authorization) independently of deleting your Worker and D1 database.
 

@@ -4,6 +4,13 @@ How biubiubiu.app is measured and submitted to search engines. Everything the si
 this is built by `site/build.mjs`: `robots.txt`, `sitemap.xml` (all five locales with `hreflang`
 alternates), verification `<meta>` tags, Google Analytics, and the IndexNow key file.
 
+The site publishes a single `/sitemap.xml` for all landing and documentation pages.
+Each entry links to all five language versions and uses English as `x-default`.
+The documentation URLs follow `/docs/`, `/es/docs/`, `/ja/docs/`, `/ko/docs/` and
+`/zh/docs/`. The installer, OAuth callback, search assets and 404 page are excluded.
+Run `npm run site:build` to validate local links and alternate URLs without
+contacting IndexNow. Check `site/dist/sitemap.xml` before publishing.
+
 Each step below that ends in "put it in `build.mjs`" needs a `npm run site:deploy` afterwards.
 
 ## 1. Google Analytics and Tag Manager
