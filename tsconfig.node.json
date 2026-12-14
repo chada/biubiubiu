@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["vite.config.ts", "vitest.client.config.ts"],
+  "include": ["scripts/settings.mjs", "site/cloudflare.config.ts", "site/vite.config.ts", "cloudflare.config.ts", "vite.config.ts", "vitest.client.config.ts"],
   "compilerOptions": {
     "composite": true,
     "strict": true,

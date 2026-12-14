@@ -1,6 +1,6 @@
 # biubiubiu secrets. Run `npm run setup` to generate .dev.vars with fresh values,
 # or copy this file to .dev.vars and fill it in by hand.
-# In production set these with `node scripts/wrangler.mjs secret put <NAME>`.
+# In production pass a separate file to `npm run deploy -- --secrets-file .env.deploy`.
 
 # Bootstrap admin key: signs in to the admin dashboard, where you create scoped
 # API tokens for scripts and MCP clients. Rotating it signs out every admin browser.
@@ -35,5 +35,5 @@ MASTER_KEY=
 # PASSWORD_ITERATIONS=100000
 
 # Optional, accounts mode: sender for invite and reset emails. Needs the send_email binding
-# (EMAIL) in your wrangler config and a domain onboarded to Cloudflare Email Sending.
+# (EMAIL) in cloudflare.config.ts and a domain onboarded to Cloudflare Email Sending.
 # EMAIL_FROM=push@example.com

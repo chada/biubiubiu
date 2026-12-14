@@ -7,7 +7,7 @@
 Both options run biubiubiu in your own Cloudflare account on Workers and D1.
 
 - **Standard setup** — [Open the web installer](https://biubiubiu.app/deploy/). No Git account or local Node.js required.
-- **Custom code or contributions** — [Deploy from a GitHub fork](#manually) with Git and Node.js 22.22+. This also works if the installer is private or unavailable.
+- **Custom code or contributions** — [Deploy from a GitHub fork](#manually) with Git and Node.js 24.22+ (24.x). This also works if the installer is private or unavailable.
 
 ### Web installer
 
@@ -23,39 +23,49 @@ To update an installer-created instance, back up D1 and choose **Update an insta
 git clone https://github.com/YOUR-USERNAME/biubiubiu.git
 cd biubiubiu
 npm ci
-npx wrangler login
-npx wrangler d1 create biubiubiu-db
+npx cf login
+npx cf d1 create --name biubiubiu-db
 ```
 
-Copy `wrangler.jsonc` to `wrangler.local.jsonc` if you don't have a local config yet.
-Choose your Worker's `name` and add the returned `database_id` to the `DB` binding.
-Use the project wrapper below so the secret, migrations and build target the same configuration.
-Generate a separate `MASTER_KEY` (for example with `openssl rand -base64 32`), save it in a password manager and paste it when prompted.
+Create the gitignored `cloudflare.local.json` with your Worker name and the D1 UUID from the previous command.
+
+```json
+{
+  "name": "my-push",
+  "databaseId": "00000000-0000-4000-8000-000000000067"
+}
+```
+
+Save a fresh `MASTER_KEY` in a password manager. Put it in a private, gitignored
+`.env.deploy` file as `MASTER_KEY=...`. Use a different key for development.
 
 ```bash
-node scripts/wrangler.mjs secret put MASTER_KEY
-npm run deploy
+npm run deploy -- --secrets-file .env.deploy
 ```
 
-Open the Worker URL printed by Wrangler and sign in at `/admin` with your key. For updates, [back up D1](#versions-and-updating), sync your fork with upstream, pull the changes locally and redeploy. See [Contributing](../CONTRIBUTING.md) to send changes upstream.
+Open the URL printed by cf and sign in at `/admin`. The deploy script builds the Worker,
+applies pending D1 migrations, then publishes the prebuilt output. Run `npm run deploy`
+for updates that keep existing secrets.
 
-### Keeping your settings out of git
+### Configuration
 
-`wrangler.local.jsonc` is gitignored and used automatically by `dev`, `build`, `db:migrate` and `deploy`. For extra environments, copy to e.g. `wrangler.demo.local.jsonc` and pass `BIUBIUBIU_CONFIG=wrangler.demo.local.jsonc`.
+`cloudflare.config.ts` defines the app. Optional settings in `cloudflare.local.json` include
+`domains` (an array of custom hostnames), `compatibilityDate`, `vars` (string values) and
+`email` (enable the email binding). Restart the dev server after editing settings.
+In CI, set `BIUBIUBIU_SETTINGS` to the JSON contents instead of writing a file.
+Also provide `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+Run `npm run build` followed by `npx cf deploy --prebuilt --dry-run` to check the build
+without applying migrations or uploading code. The website has its own
+`site/cloudflare.config.ts`. Its installer uses `BIUBIUBIU_GENERIC=1` to exclude private settings.
 
 ### Versions and updating
 
-Check your running version in **Settings** or with `curl https://push.example.com/api/version`.
+Check the running version in **Settings** or with `curl https://push.example.com/api/version`.
 Review the [changelog](../CHANGELOG.md) and choose a [release](https://github.com/chada/biubiubiu/releases).
-Before migrating, export the database using the same Wrangler configuration as your deployment.
-
-```bash
-node scripts/wrangler.mjs d1 export DB --remote --output backup.sql
-```
-
-Verify the export and move it to secure storage outside the checkout. It can contain messages,
-push subscriptions and signing keys. See [Privacy](privacy.md). Then check out the release tag,
-run `npm ci` and deploy with `npm run deploy`.
+Before upgrading, export the database from the Cloudflare D1 dashboard, verify the backup and
+keep it private. It can contain messages, subscriptions and signing keys. See [Privacy](privacy.md).
+Check out the release, run `npm ci` and deploy with `npm run deploy`.
 
 ### Upgrade notes
 
@@ -68,7 +78,7 @@ run `npm ci` and deploy with `npm run deploy`.
 
 ## Local development
 
-Requires Node.js 22.22+.
+Requires Node.js 24.22+ (24.x).
 
 ```bash
 npm install
@@ -109,7 +119,7 @@ Use `MASTER_KEY` only to sign in to `/admin` and create scoped tokens (`send`, `
 
 ## Rate limiting
 
-`wrangler.jsonc` configures four [Workers Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) bindings (`namespace_id` `4101`–`4104`; adjust if colliding in your account):
+`cloudflare.config.ts` configures four [Workers Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) bindings (`namespace` `4101`–`4104`; adjust if colliding in your account):
 
 | Binding | Limit | Key | Applies to |
 | --- | --- | --- | --- |
@@ -120,7 +130,7 @@ Use `MASTER_KEY` only to sign in to `/admin` and create scoped tokens (`send`, `
 
 ## Answer wake-ups
 
-`wrangler.jsonc` binds the SQLite-backed `QuestionWaiter` Durable Object (`QUESTION_WAITER`, included on the free plan) so `ask_human` / `get_answer` / `GET /api/questions/:id?wait=` wake immediately upon answer, with a 30s safety re-read. Without the binding (e.g. omitted from `wrangler.local.jsonc`), it falls back to 1.5s D1 polling.
+`cloudflare.config.ts` binds the SQLite-backed `QuestionWaiter` Durable Object (`QUESTION_WAITER`, included on the free plan) so `ask_human` / `get_answer` / `GET /api/questions/:id?wait=` wake immediately upon answer, with a 30s safety re-read. Without the binding, it falls back to 1.5s D1 polling.
 
 ## Device approval
 
@@ -133,8 +143,8 @@ New devices start **pending** until approved in **Devices**, unless:
 
 Set `AUTH_MODE=accounts` to share one server across users (invites, email+password sign-in, per-user devices/inboxes, personal `send` tokens; sending never requires login).
 
-1. Ensure `ACCOUNT_LIMITER` and `RECOVERY_LIMITER` exist in your wrangler config.
-2. Add `"vars": { "AUTH_MODE": "accounts" }` to `wrangler.local.jsonc` (or Worker dashboard variables, not both) and run `npm run deploy`.
+1. Ensure `ACCOUNT_LIMITER` and `RECOVERY_LIMITER` exist in `cloudflare.config.ts`.
+2. Add `"vars": { "AUTH_MODE": "accounts" }` to `cloudflare.local.json` (or Worker dashboard variables, not both) and run `npm run deploy`.
 3. Open `/admin`, enter `MASTER_KEY` once, and create the first admin (all existing devices are assigned to them).
 4. Invite members from **Users** (48h link + `XXXX-XXXX` code; on iOS, open `/join` inside the Home Screen PWA and type the code).
 
@@ -153,8 +163,8 @@ App sessions last 90 days (sliding); dashboard sessions last 12 hours and are se
 ### Email (optional)
 
 Without email, invites and resets work via links/codes. To enable [Cloudflare Email Service](https://developers.cloudflare.com/email-service/) (Workers Paid):
-1. `npx wrangler email sending enable example.com` and verify DNS (`npx wrangler email sending dns get example.com`).
-2. Add `"send_email": [{ "name": "EMAIL" }]` and `"EMAIL_FROM": "push@example.com"` to your wrangler config.
+1. Enable sending for your domain in Cloudflare Email Service and verify DNS.
+2. Set `"email": true` in `cloudflare.local.json` and add `"EMAIL_FROM": "push@example.com"` under `vars`.
 3. Run `npm run deploy` and verify `"emailEnabled": true` on `GET /api/account/mode`.
 
 Set `AUTH_MODE=master` (or unset) to disable accounts mode without deleting data.

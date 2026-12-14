@@ -1,23 +1,30 @@
 import { reactRouter } from "@react-router/dev/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync } from "fs";
-import path from "path";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { settings } from "./scripts/settings.mjs";
 import { defineConfig } from "vite";
 import { buildDefines } from "./scripts/build-info.mjs";
 
-// An explicit deployment config wins over the personal and generic defaults.
-// The build output, and so `wrangler deploy`, follow the same selection.
-const localConfig = path.resolve(import.meta.dirname, "wrangler.local.jsonc");
+const genericBuild = !settings();
 
 export default defineConfig({
   plugins: [
-    cloudflare({
-      viteEnvironment: { name: "ssr" },
-      configPath: process.env.BIUBIUBIU_CONFIG
-        ? path.resolve(import.meta.dirname, process.env.BIUBIUBIU_CONFIG)
-        : existsSync(localConfig) ? localConfig : undefined,
-    }),
+    cloudflare(),
+    {
+      name: "installer-build-origin",
+      // Vite plugin 2 clears the output directory before every build.
+      // Only mark builds that used the checked-in configuration.
+      buildApp: {
+        order: "post",
+        async handler() {
+          if (genericBuild) {
+            await writeFile(".cloudflare/output/generic", "public");
+          }
+        },
+      },
+    },
     tailwindcss(),
     reactRouter(),
   ],

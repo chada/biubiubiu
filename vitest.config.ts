@@ -8,7 +8,7 @@ export default defineConfig({
     cloudflareTest(async () => {
       const migrations = await readD1Migrations("migrations");
       return {
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: true,
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
@@ -18,7 +18,7 @@ export default defineConfig({
           },
           // An empty database for testing migrations against data written by older schemas.
           d1Databases: ["MIGRATION_DB"],
-          // The real limiters (from wrangler.jsonc) with limits no suite reaches; the 429
+          // The real limiters (from cloudflare.config.ts) with limits no suite reaches; the 429
           // paths are tested with an injected fake limiter.
           ratelimits: {
             AUTH_LIMITER: { namespace_id: "4101", simple: { limit: 100_000, period: 60 } },

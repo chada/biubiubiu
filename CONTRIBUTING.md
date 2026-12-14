@@ -7,8 +7,8 @@ Please follow our [community guidelines](CODE_OF_CONDUCT.md).
 
 ## Getting set up
 
-You need Node.js 22.22 or newer (CI uses 24). No Cloudflare account is needed for local
-development: Wrangler runs Workers and D1 locally.
+You need Node.js 24.22 or later in the 24.x line (see package.json for other supported versions). No Cloudflare account is needed for local
+development. The Vite plugin and cf share local D1 state.
 
 ```bash
 npm install
@@ -17,7 +17,7 @@ npm run db:migrate:local
 npm run dev                 # http://localhost:5173
 ```
 
-[Deployment](doc/deployment.md) covers deploying your own copy, and `wrangler.local.jsonc` for
+[Deployment](doc/deployment.md) covers deploying your own copy, and `cloudflare.local.json` for
 personal settings that stay out of git.
 
 ## Where things live

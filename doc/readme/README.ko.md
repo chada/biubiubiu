@@ -34,11 +34,11 @@
 ## Cloudflare에 배포
 
 - 기본 설정은 [웹 설치 도구](https://biubiubiu.app/deploy/?lang=ko)에서 Cloudflare 계정만으로 배포할 수 있습니다. 배포를 확정하기 전에 생성된 `MASTER_KEY`를 저장하세요.
-- 코드를 수정하거나 기여하려면 [저장소를 포크](https://github.com/chada/biubiubiu/fork)하고 로컬에 복제하세요. Node.js 22.22 이상에서 [배포 안내](../deployment.md#manually)를 따라 진행하세요.
+- 코드를 수정하거나 기여하려면 [저장소를 포크](https://github.com/chada/biubiubiu/fork)하고 로컬에 복제하세요. Node.js 24.22 이상에서 [배포 안내](../deployment.md#manually)를 따라 진행하세요.
 
 [설치 및 복구](../web-installer.md) · [기여하기](../../CONTRIBUTING.md)
 
-## 로컬 개발 (Node.js >= 22.22)
+## 로컬 개발 (Node.js >= 24.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev

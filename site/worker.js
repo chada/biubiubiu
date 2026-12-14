@@ -3,7 +3,7 @@ import { wizard } from './wizard/handler.js';
 // Outside the deployment wizard, Workers static assets answer a Range
 // request with the whole file (200), and Safari will not play a <video> without 206 replies.
 // This answers those ranges from the asset itself. Everything else never reaches this code
-// (run_worker_first in wrangler.jsonc).
+// (runWorkerFirst in site/cloudflare.config.ts).
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
