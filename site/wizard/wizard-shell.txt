@@ -93,14 +93,16 @@
             </div>
             <div id="summary" class="fields" hidden>
               <div class="perm"><span data-icon="globe"></span>Account ID<span id="target"></span></div>
-              <div class="perm"><span data-icon="cube"></span>Worker<span id="worker"></span></div>
-              <div class="perm"><span data-icon="db"></span>D1<span id="database"></span></div>
+              <div class="perm">
+                <span data-icon="cube"></span><span id="workerLabel">Worker</span><span id="worker"></span>
+                <strong data-text="write"></strong>
+              </div>
+              <div class="perm">
+                <span data-icon="db"></span>D1<span id="database"></span>
+                <strong data-text="write"></strong>
+              </div>
             </div>
             <div id="review" class="fields" hidden>
-              <div class="perm">
-                <span data-icon="cube"></span>Workers Scripts<span data-text="write"></span>
-              </div>
-              <div class="perm"><span data-icon="db"></span>D1<span data-text="write"></span></div>
               <div class="tip" data-text="warning"></div>
               <details>
                 <summary data-text="cost"></summary>
@@ -130,7 +132,16 @@
               <button id="authorize" class="btn btn-primary"><span data-text="authorize"></span> ↗</button>
               <button id="install" class="btn btn-primary" disabled></button>
             </div>
-            <a id="open" hidden rel="noreferrer"></a>
+            <div id="destination" hidden>
+              <div class="key">
+                <span id="address"></span>
+                <button id="copyUrl" aria-live="polite"></button>
+              </div>
+              <a id="open" class="btn btn-primary" hidden rel="noreferrer">
+                <span data-text="visit"></span><span data-icon="link"></span>
+              </a>
+            </div>
+            <button id="retry" class="btn btn-primary" hidden></button>
             <div><a id="restart" data-text="restart" hidden></a></div>
             <noscript>请启用 JavaScript · Enable JavaScript</noscript>
           </div>

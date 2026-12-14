@@ -1,6 +1,6 @@
 const paths = {
   cube: 'M12 2 2 7v10l10 5 10-5V7L12 2ZM2 7l10 5 10-5M12 12v10M7 4.5l10 5',
-  update: 'M21 10a9 9 0 0 0-15-5L3 8m0-6v6h6m-6 6a9 9 0 0 0 15 5l3-3m0 6v-6h-6',
+  update: 'M21 10a9 9 0 0 0-15-5L3 8H9M3 8V2M3 14a9 9 0 0 0 15 5l3-3h-6M21 16v6',
   arrow: 'M3 12h18m-7-7 7 7-7 7',
   back: 'M21 12H3m7-7-7 7 7 7',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c6 6 6 14 0 20-6-6-6-14 0-20',
@@ -9,10 +9,12 @@ const paths = {
   tick: 'M4 12l5 5L20 6',
   copy: 'M9 9h12v12H9zM15 6V3H3v12h3',
   db: 'M3 6c0-5 18-5 18 0S3 11 3 6Zm0 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0',
-  key: 'M10 10a6 6 0 1 1 4 4l-3 3H8v3H3v-5zM17 7h.1',
+  brand: 'M12 4h3a7 7 0 0 1 0 14h-1l-4 3v-3a7.2 7.2 0 0 1 2-14ZM0 9h3M1 13h2',
+  key: 'M3 21v-5l7-7a6 6 0 1 1 5 5l-3 3H9v2H7v2ZM16 8h.2',
+  retry: 'M4 11a8 8 0 1 1 2 7M4 5v6h6',
   account: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 6 0 0 1 16 0Z',
   upload: 'M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5',
-  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+  lock: 'M7 10h10q2 0 2 2v7q0 2-2 2H7q-2 0-2-2v-7q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
   link: 'M5 19 19 5M6 5h13v13',
 };
 export const ico = (n, size = 18) =>
@@ -37,11 +39,12 @@ function plates() {
 <g stroke="none">${content}</g>
 <path d="M-121 25l17 9" stroke-linecap="round" stroke-width="4" stroke="${blue ? '#55efff' : '#666962'}"/>
 <g transform="translate(85 44) skewY(-29)" fill="${blue ? '#8deaff' : '#676963'}" stroke="none">${[0, 7, 14, 21, 28].map((x) => '<rect x="' + x + '" width="3" height="7" rx="1.5"/>').join('')}</g></g>`;
-  const glyph = '<image href="/glyph.svg" width="119" height="69" x="-60" y="-34" filter="url(#white)"/>';
-  const mark = (n, sz, color) =>
-    `<g transform="translate(${-sz / 2} ${-sz / 2}) scale(${sz / 24})" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${paths[n]}"/></g>`;
-  const symbols = ['account', 'lock', 'key', 'update', 'upload', 'tick']
-    .map((name) => `<g data-symbol="${name}">${mark(name, 76, 'white')}</g>`)
+  // Normalize each pen stroke so short details and long outlines can be drawn in sequence.
+  const symbols = ['brand', 'account', 'lock', 'key', 'update', 'upload', 'tick', 'retry']
+    .map((name) => {
+      const strokes = paths[name].split(/(?=M)/).map((d) => `<path pathLength="100" d="${d}"/>`);
+      return `<g data-symbol="${name}">${strokes.join('')}</g>`;
+    })
     .join('');
   return `<svg viewBox="0 0 520 510" xmlns="http://www.w3.org/2000/svg">
 <defs><linearGradient id="blue" x2="1" y2=".4"><stop stop-color="#516bff"/><stop offset=".68" stop-color="#0618de"/><stop offset="1" stop-color="#0007b8"/></linearGradient>
@@ -49,7 +52,7 @@ function plates() {
 <linearGradient id="ivory" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e9e9e3"/></linearGradient>
 <linearGradient id="edge"><stop stop-color="#ecece7"/><stop offset=".49" stop-color="#d8d8cf"/><stop offset=".52" stop-color="#bcbcb6"/><stop offset="1" stop-color="#c9c9bf"/></linearGradient>
 <filter id="blur" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="15"/></filter>
-<filter id="white"><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/></filter></defs>
+</defs>
 <g stroke="currentColor" opacity=".4" fill="none" stroke-dasharray="4 5"><path d="M50 253l210-115 210 115-210 115Z M260 44v421M65 351l390-216M65 135l390 216"/><path d="M113 147v214M407 147v214"/></g>
 <g stroke="currentColor" opacity=".6">${[
     [66, 135],
@@ -73,8 +76,10 @@ ${plane(360, false)}
 <circle cx="407" cy="368" r="5" fill="#22d3ee" stroke="#0896ae"/>
 <text x="430" y="372">D1</text>
 <g class="service-layer">
-  ${plane(140, true, `<g data-symbol="brand">${glyph}</g>${symbols}`)}
-</g></svg>`;
+  ${plane(140, true, `<g transform="scale(3.4) translate(-12 -12)" stroke="white" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${symbols}</g>`)}
+</g>
+<path class="signals" d="M113 368V148M407 368V148" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/>
+</svg>`;
 }
 
 // Keep the same stack mounted as the layers settle into place.
@@ -82,9 +87,10 @@ export function showStack(figure, step, upgrade, failed, busy) {
   if (!figure.firstElementChild) figure.innerHTML = plates();
   const symbol = busy
     ? 'upload'
-    : ['brand', 'account', 'lock', upgrade ? 'update' : 'key', failed ? 'update' : 'tick'][step];
+    : ['brand', 'account', 'lock', upgrade ? 'update' : 'key', failed ? 'retry' : 'tick'][step];
   const offset = failed ? 0 : busy ? 76 : [0, 20, 40, 60, 100][step];
   figure.style.setProperty('--drop', offset + 'px');
+  figure.style.setProperty('--gap', 1 - offset / 220);
   for (const icon of figure.querySelectorAll('[data-symbol]')) {
     icon.classList.toggle('visible', icon.dataset.symbol === symbol);
   }

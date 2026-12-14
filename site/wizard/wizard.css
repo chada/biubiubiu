@@ -313,7 +313,9 @@ input[readonly] {
   border-bottom: 1px solid var(--hairline);
   padding: 0 0 13px;
 }
-.perm span:last-child {
+.perm span:last-child,
+#worker,
+#database {
   margin-left: auto;
   text-align: right;
 }
@@ -395,7 +397,7 @@ footer.wrap {
 @media (max-width: 760px) {
   #stage {
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: 16px;
     max-width: 485px;
     margin: auto;
     width: 100%;
@@ -404,7 +406,7 @@ footer.wrap {
     padding: 20px;
   }
   #art {
-    height: 190px;
+    height: clamp(134px, 18svh, 164px);
   }
   #art > .figure {
     transform: none;
@@ -422,7 +424,7 @@ footer.wrap {
     display: none;
   }
   #steps {
-    margin-bottom: 22px;
+    margin-bottom: 16px;
   }
   #form h1 {
     font-size: 30px;
@@ -431,7 +433,8 @@ footer.wrap {
     font-size: 14px;
   }
   .fields {
-    margin-block: 20px;
+    margin-block: 16px;
+    gap: 9px;
   }
   .bottom {
     margin-top: 18px;
@@ -493,11 +496,10 @@ summary {
 #form h1:focus {
   outline: none;
 }
-#open,
+#address,
 #target {
   overflow-wrap: anywhere;
 }
-#open,
 #restart {
   display: inline-block;
   margin-top: 16px;
@@ -520,7 +522,7 @@ footer a:hover {
   opacity: 1;
 }
 #theme,
-#copy {
+.key button {
   padding: 6px;
 }
 @media (max-width: 760px) {
@@ -573,11 +575,11 @@ footer a:hover {
   }
 }
 
-#copy {
+.key button {
   display: grid;
   border-radius: 6px;
 }
-#copy.copied {
+.key button.copied {
   background: #12834e;
   color: white;
 }
@@ -611,11 +613,18 @@ footer a:hover {
 .worker-layer {
   transform: translateY(calc(var(--drop) / 2));
 }
-[data-symbol] {
-  opacity: 0;
+[data-symbol] path {
+  stroke-dasharray: 100 110;
+  stroke-dashoffset: 105;
 }
-[data-symbol].visible {
-  opacity: 1;
+[data-symbol].visible path {
+  stroke-dashoffset: 0;
+}
+.signals {
+  display: none;
+  stroke-dasharray: 6 48;
+  transform: translateY(var(--drop)) scaleY(var(--gap));
+  transform-origin: 260px 148px;
 }
 .confetti {
   position: fixed;
@@ -630,11 +639,29 @@ footer a:hover {
   .worker-layer {
     transition: transform 0.65s ease;
   }
-  [data-symbol] {
-    transition: opacity 0.16s;
+  [data-symbol] path {
+    transition: stroke-dashoffset 180ms linear;
   }
-  [data-symbol].visible {
-    transition-delay: 0.16s;
+  [data-symbol].visible path {
+    transition: stroke-dashoffset 360ms linear 180ms;
+  }
+  [data-symbol].visible path:nth-child(2) {
+    transition-delay: 290ms;
+  }
+  [data-symbol].visible path:nth-child(n + 3) {
+    transition-delay: 380ms;
+  }
+  @starting-style {
+    [data-symbol].visible path {
+      stroke-dashoffset: 105;
+    }
+  }
+  .deploying .signals {
+    display: block;
+    animation: transmit 650ms linear infinite;
+  }
+  @keyframes transmit {
+    to { stroke-dashoffset: -54; }
   }
   .deploying [data-symbol='upload'] {
     animation: lift 1.2s ease-in-out infinite alternate;
@@ -656,5 +683,73 @@ footer a:hover {
     to {
       transform: translateX(240%);
     }
+  }
+}
+
+#steps i::after {
+  content: '';
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+#steps i.complete::after {
+  transform: scaleX(1);
+}
+.published #steps i::after {
+  background: #12834e;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #steps i::after {
+    transition: transform 420ms linear;
+  }
+}
+#summary:not(.permissions) strong {
+  display: none;
+}
+.permissions strong {
+  background: var(--surface-100);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+#destination {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+#destination .key {
+  cursor: auto;
+  padding: 8px 10px 8px 14px;
+}
+#open,
+#retry {
+  min-height: 46px;
+  width: 100%;
+  font-size: 15px;
+}
+#retry {
+  margin-top: 18px;
+}
+@media (max-width: 980px) {
+  .permissions .perm:not(:first-child) {
+    flex-wrap: wrap;
+  }
+  .permissions #worker,
+  .permissions #database {
+    order: 1;
+    width: 100%;
+    text-align: left;
+  }
+  .permissions strong {
+    margin-left: auto;
+  }
+}
+@media (max-width: 760px) {
+  .perm {
+    padding-bottom: 9px;
+    row-gap: 5px;
   }
 }

@@ -243,6 +243,10 @@ test('all five languages preserve wizard state and validation before PKCE consen
   get('next').click();
   assert.equal(get('target').textContent, 'd'.repeat(32));
   assert.equal(get('review').hidden, false);
+  assert.equal(get('summary').querySelectorAll('.perm').length, 3);
+  assert.equal(get('steps').querySelectorAll('i.complete').length, 2);
+  assert.equal(get('steps').querySelectorAll('[aria-current]').length, 1);
+  assert.equal(get('workerLabel').textContent, 'Workers Scripts');
   assert.equal(sessionStorage.length, 0);
   assert.equal(assign.mock.callCount(), 0);
   await get('authorize').onclick();
@@ -325,4 +329,32 @@ test('copy feedback stays on the button and deployment advances only on a verifi
   assert.equal(get('progress').hidden, true);
   assert.equal(symbol(), 'tick');
   assert.equal(get('open').hidden, false);
+  assert.equal(get('open').href, 'https://' + name + '.sample.workers.dev/');
+  await get('copyUrl').onclick();
+  assert.equal(writeText.mock.calls[1].arguments[0], 'https://' + name + '.sample.workers.dev');
+  assert.ok(get('copyUrl').classList.contains('copied'));
+  assert.equal(get('status').classList.contains('error'), false);
+});
+
+test('partial publication returns to account review in update mode without resubmitting', async t => {
+  const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    lang: 'en', upgrade: false, state: 'ok', expires: Date.now() + 60000 }));
+  const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : Response.json({ stage: 'publish' }, { status: 502 }));
+  await import('./wizard.js?retry');
+  get('saved').click();
+  await get('install').onclick();
+  assert.equal(get('retry').hidden, false);
+  assert.equal(get('destination').hidden, true);
+  get('retry').click();
+  assert.equal(get('details').hidden, false);
+  assert.equal(get('name').readOnly, false);
+  assert.equal(get('name').value, name);
+  assert.equal(get('account').value, account);
+  assert.equal(get('key').value, '');
+  get('next').click();
+  assert.equal(get('authorize').hidden, false);
+  assert.equal(calls.mock.callCount(), 2);
 });
