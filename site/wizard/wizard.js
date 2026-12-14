@@ -1,5 +1,5 @@
 import { messages } from './wizard-i18n.js';
-import { ico, plates } from './wizard-art.js';
+import { celebrate, ico, showStack } from './wizard-art.js';
 
 const params = new URLSearchParams(location.search);
 const callback = location.pathname === '/deploy/callback';
@@ -51,8 +51,39 @@ for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = ico(el
 function status(key) {
   message = key;
   $('status').textContent = messages[lang][key] || '';
-  $('status').classList.toggle('error', !!key && !['copied', 'busy', 'published'].includes(key));
+  $('status').classList.toggle('error', !!key && key !== 'published');
 }
+
+function showCopy(button, copied) {
+  const label = button.id === 'copy' ? 'copy' : 'copyUrl';
+  button.classList.toggle('copied', copied);
+  button.setAttribute('aria-label', messages[lang][copied ? 'copied' : label]);
+  button.innerHTML = ico(copied ? 'tick' : 'copy');
+}
+
+function bindCopy(button, source) {
+  let timer;
+  button.onclick = async () => {
+    try {
+      await browser.navigator.clipboard.writeText(source.value ?? source.textContent);
+      if (busy || button.closest('[hidden]')) return;
+      browser.clearTimeout(timer);
+      showCopy(button, true);
+      timer = browser.setTimeout(() => showCopy(button, false), 2000);
+    } catch {
+      if (busy || button.closest('[hidden]')) return;
+      showCopy(button, false);
+      if (source === $('key')) {
+        source.type = 'text';
+        source.select();
+      } else {
+        browser.getSelection().selectAllChildren(source);
+      }
+    }
+  };
+}
+bindCopy($('copy'), $('key'));
+bindCopy($('copyUrl'), $('address'));
 
 function render() {
   const t = messages[lang];
@@ -66,35 +97,48 @@ function render() {
   $('home').href = lang === 'en' ? '/' : '/' + lang + '/';
   $('restart').href = '/deploy/?lang=' + lang;
   $('theme').setAttribute('aria-label', t.theme);
-  $('copy').setAttribute('aria-label', t.copy);
+  for (const button of [$('copy'), $('copyUrl')]) showCopy(button, button.classList.contains('copied'));
   for (const el of document.querySelectorAll('[data-text]')) el.textContent = t[el.dataset.text];
 
   const failed = step === 4 && message !== 'published';
   const art = $('art');
-  art.querySelector('.figure').innerHTML = plates(step, upgrade, failed);
+  showStack(art.querySelector('.figure'), step, upgrade, failed, busy);
+  $('progress').hidden = !busy;
+  $('progress').setAttribute('aria-label', t.busy);
+  $('stage').classList.toggle('deploying', busy);
+  $('stage').classList.toggle('published', message === 'published');
   art.querySelector('.figlabel').textContent =
     'FIG. 0' +
     (step + 1) +
     '  /  ' +
-    ['STACK', 'ACCOUNT', 'OAUTH', upgrade ? 'UPDATE' : 'SECRET', failed ? 'RETRY' : 'PUSH'][step];
-  art.querySelector('.caption').textContent = failed
-    ? t.failed
-    : step === 3 && upgrade
-      ? t.updateHint
-      : t.captions[step];
-  $('steps').replaceChildren();
+    ['STACK', 'ACCOUNT', 'OAUTH', busy ? 'DEPLOY' : upgrade ? 'UPDATE' : 'SECRET', failed ? 'RETRY' : 'PUSH'][
+      step
+    ];
+  art.querySelector('.caption').textContent = busy
+    ? t.captions[0]
+    : failed
+      ? t.failed
+      : step === 3 && upgrade
+        ? t.updateHint
+        : t.captions[step];
+  const steps = $('steps');
   t.steps.forEach((label, i) => {
-    if (i) $('steps').append(document.createElement('i'));
-    const item = document.createElement('button');
+    let item = steps.children[i * 2];
+    if (!item) {
+      if (i) steps.append(document.createElement('i'));
+      item = document.createElement('button');
+      steps.append(item);
+      item.onclick = () => go(i);
+    }
+    if (i) item.previousElementSibling.classList.toggle('complete', i <= step);
     const past = i < step && !failed;
     item.className = 'step ' + (past ? 'past' : i === step ? 'active' : '');
     item.disabled = !past || step >= 3;
     item.setAttribute('aria-label', label);
     if (i === step) item.setAttribute('aria-current', 'step');
+    else item.removeAttribute('aria-current');
     item.innerHTML = '<em>' + (past ? ico('tick', 13) : i + 1) + '</em><span></span>';
     item.lastChild.textContent = label;
-    item.onclick = () => go(i);
-    $('steps').append(item);
   });
   $('steps').hidden = failed;
   $('heading').textContent = [
@@ -113,7 +157,7 @@ function render() {
   ][step];
   if (busy) {
     $('heading').textContent = t.busy;
-    $('intro').textContent = '';
+    $('intro').textContent = t.busyHint;
   }
   $('private').hidden = !config?.privateClient || step >= 3;
   $('mode').hidden = step !== 0;
@@ -123,6 +167,12 @@ function render() {
   $('hint').textContent = upgrade ? [t.existing, t.upgradeOnly, t.backup].join(' ') : t.generated;
   $('summary').hidden = step < 2 || !$('worker').textContent;
   $('review').hidden = step !== 2;
+  $('summary').classList.toggle('permissions', step === 2);
+  $('workerLabel').textContent = step === 2 ? 'Workers Scripts' : 'Worker';
+  $('destination').hidden = $('open').hidden = message !== 'published';
+  const partial = message === 'publish' || message === 'cron';
+  $('retry').hidden = !failed || (!partial && message !== 'domain');
+  $('retry').textContent = partial ? t.retryUpdate : t.reviewAccount;
   $('confirm').hidden = step !== 3 || busy;
   $('secret').hidden = upgrade || busy || step !== 3;
   $('save').textContent = upgrade ? t.backed : t.saved;
@@ -155,6 +205,14 @@ function selectMode(update) {
 $('new').onclick = () => selectMode(false);
 $('upgrade').onclick = () => selectMode(true);
 $('back').onclick = () => go(step - 1);
+$('retry').onclick = () => {
+  // A partial publish already created the Worker. Always review and reauthorize before updating it.
+  upgrade = upgrade || message === 'publish' || message === 'cron';
+  $('account').value = $('target').textContent;
+  $('name').value = $('worker').textContent;
+  $('name').readOnly = !upgrade;
+  go(1);
+};
 function showTarget(account, name) {
   $('target').textContent = account;
   $('worker').textContent = name;
@@ -247,18 +305,7 @@ function confirmInstall() {
   $('saved').onchange = () => {
     $('install').disabled = !$('saved').checked;
   };
-  if (!upgrade) {
-    $('key').value = random(32);
-    $('copy').onclick = async () => {
-      try {
-        await browser.navigator.clipboard.writeText($('key').value);
-        if (!busy) status('copied');
-      } catch {
-        $('key').type = 'text';
-        $('key').select();
-      }
-    };
-  }
+  if (!upgrade) $('key').value = random(32);
   go(3);
   $('install').onclick = async () => {
     if (busy || !$('saved').checked || step !== 3) return;
@@ -309,13 +356,13 @@ function confirmInstall() {
         !url.hostname.endsWith('.workers.dev')
       )
         return go(4, 'unknown');
-      $('open').href = $('open').textContent = url.origin;
-      $('open').hidden = false;
+      $('open').href = $('address').textContent = url.origin;
       go(4, 'published');
     } catch {
       busy = false;
-      go(4, 'unknown');
+      return go(4, 'unknown');
     }
+    celebrate();
   };
 }
 try {

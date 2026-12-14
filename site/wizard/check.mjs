@@ -243,6 +243,10 @@ test('all five languages preserve wizard state and validation before PKCE consen
   get('next').click();
   assert.equal(get('target').textContent, 'd'.repeat(32));
   assert.equal(get('review').hidden, false);
+  assert.equal(get('summary').querySelectorAll('.perm').length, 3);
+  assert.equal(get('steps').querySelectorAll('i.complete').length, 2);
+  assert.equal(get('steps').querySelectorAll('[aria-current]').length, 1);
+  assert.equal(get('workerLabel').textContent, 'Workers Scripts');
   assert.equal(sessionStorage.length, 0);
   assert.equal(assign.mock.callCount(), 0);
   await get('authorize').onclick();
@@ -293,4 +297,64 @@ test('unconfigured installer offers localized recovery without an authorization 
   assert.equal(get('mode').hidden, true);
   assert.equal(get('manual').hidden, false);
   assert.equal(get('open').hidden, true);
+});
+
+test('copy feedback stays on the button and deployment advances only on a verified result', async t => {
+  const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    lang: 'en', upgrade: false, state: 'ok', expires: Date.now() + 60000 }));
+  const install = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : install.promise);
+  const writeText = t.mock.fn();
+  document.defaultView.navigator.clipboard = { writeText };
+  await import('./wizard.js?feedback');
+  const stack = get('art').querySelector('svg');
+  const symbol = () => stack.querySelector('.visible').dataset.symbol;
+  assert.equal(symbol(), 'key');
+  await get('copy').onclick();
+  assert.equal(writeText.mock.calls[0].arguments[0], get('key').value);
+  assert.equal(get('copy').getAttribute('aria-label'), 'Copied');
+  assert.ok(get('copy').classList.contains('copied'));
+  assert.equal(get('status').textContent, '');
+  assert.equal(get('install').disabled, true);
+  get('saved').click();
+  const request = get('install').onclick();
+  assert.equal(get('progress').hidden, false);
+  assert.equal(symbol(), 'upload');
+  assert.equal(get('open').hidden, true);
+  install.resolve(Response.json({ address: 'https://' + name + '.sample.workers.dev' }));
+  await request;
+  assert.equal(get('progress').hidden, true);
+  assert.equal(symbol(), 'tick');
+  assert.equal(get('open').hidden, false);
+  assert.equal(get('open').href, 'https://' + name + '.sample.workers.dev/');
+  await get('copyUrl').onclick();
+  assert.equal(writeText.mock.calls[1].arguments[0], 'https://' + name + '.sample.workers.dev');
+  assert.ok(get('copyUrl').classList.contains('copied'));
+  assert.equal(get('status').classList.contains('error'), false);
+});
+
+test('partial publication returns to account review in update mode without resubmitting', async t => {
+  const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    lang: 'en', upgrade: false, state: 'ok', expires: Date.now() + 60000 }));
+  const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : Response.json({ stage: 'publish' }, { status: 502 }));
+  await import('./wizard.js?retry');
+  get('saved').click();
+  await get('install').onclick();
+  assert.equal(get('retry').hidden, false);
+  assert.equal(get('destination').hidden, true);
+  get('retry').click();
+  assert.equal(get('details').hidden, false);
+  assert.equal(get('name').readOnly, false);
+  assert.equal(get('name').value, name);
+  assert.equal(get('account').value, account);
+  assert.equal(get('key').value, '');
+  get('next').click();
+  assert.equal(get('authorize').hidden, false);
+  assert.equal(calls.mock.callCount(), 2);
 });
