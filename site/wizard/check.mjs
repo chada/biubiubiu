@@ -136,7 +136,7 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   const uuid = '12345678-1234-1234-1234-123456789abc';
   const script = '/workers/scripts/' + input.name;
   const jwt = 'header.e30.signature';
-  let current, fail, duringUpload, writes = 0;
+  let current, fail, duringUpload, writes = 0, rejectInheritance = false;
   const metadata = [];
   const ok = result => Response.json({ success: true, result });
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -166,11 +166,14 @@ test('install, collision, upgrade, migration guard and partial publish failure',
       const results = sql.startsWith('SELECT') ? db.prepare(sql).all() : (db.exec(sql), []);
       return ok([{ success: true, results }]);
     }
-    if (path === script) {
+    if (path === script || path === script + '?bindings_inherit=strict') {
+      assert.equal(path, current ? script + '?bindings_inherit=strict' : script);
       const meta = JSON.parse(opts.body.get('metadata'));
       assert.equal(meta.assets.jwt, 'complete');
       assert.equal(meta.bindings.filter(b => b.type === 'ratelimit').length, 4);
       assert.ok(opts.body.has('index.js'));
+      if (rejectInheritance)
+        return Response.json({ success: false, errors: [{ code: 10057 }] }, { status: 400 });
       metadata.push(meta);
       current ||= meta;
       return ok({ id: input.name });
@@ -183,6 +186,7 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   assert.deepEqual(await result.json(), { address: 'https://' + input.name + '.sample.workers.dev', authMode: 'master' });
   assert.equal(db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n, bundle.migrations.length);
   assert.equal(metadata[0].bindings.find(b => b.name === 'MASTER_KEY').text, input.key);
+  assert.ok(!Object.hasOwn(metadata[0], 'bindings_inherit'));
   assert.deepEqual(metadata[0].migrations.steps[0].new_sqlite_classes, ['QuestionWaiter']);
   writes = 0;
   assert.equal((await install()).status, 502);
@@ -200,6 +204,11 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   }
   assert.equal(writes, 0);
   current = original;
+  // The key disappears after the final settings read, while Cloudflare resolves the upload.
+  rejectInheritance = true;
+  assert.deepEqual(await (await install(upgrade)).json(), { stage: 'changed' });
+  assert.equal(metadata.length, 1);
+  rejectInheritance = false;
   fail = script + '/schedules';
   assert.deepEqual(await (await install(upgrade)).json(), { stage: 'cron' });
   assert.deepEqual(metadata[1].bindings.find(b => b.name === 'MASTER_KEY'), { name: 'MASTER_KEY', type: 'inherit' });
@@ -380,7 +389,11 @@ test('upgrade requires backup confirmation, never sends a key and rejects unrela
   get('language').onchange();
   assert.equal(get('saved').checked, true);
   assert.equal(location.search, '?lang=ko');
-  await Promise.all([get('install').onclick(), get('install').onclick()]);
+  const { messages } = await import('./wizard-i18n.js');
+  assert.ok(get('intro').textContent.includes(messages.ko.avoidChanges));
+  const request = get('install').onclick();
+  assert.equal(get('intro').textContent, messages.ko.busyHint + ' ' + messages.ko.avoidChanges);
+  await Promise.all([request, get('install').onclick()]);
   assert.equal(calls.mock.callCount(), 2);
   assert.equal(Object.hasOwn(JSON.parse(calls.mock.calls[1].arguments[1].body), 'key'), false);
   assert.equal(get('open').hidden, true);

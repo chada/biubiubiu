@@ -161,6 +161,7 @@ function render() {
     $('heading').textContent = t.busy;
     $('intro').textContent = t.busyHint;
   }
+  if (step === 3 && upgrade) $('intro').textContent += ' ' + t.avoidChanges;
   $('private').hidden = !config?.privateClient || step >= 3;
   $('mode').hidden = step !== 0;
   $('new').setAttribute('aria-pressed', String(!upgrade));

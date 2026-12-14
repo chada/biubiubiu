@@ -65,6 +65,8 @@ async function migrate(api, id, migrations, upgrade) {
 
 export async function deploy({ account, name, upgrade, key, authMode }, token, bundle, progress) {
   const script = '/workers/scripts/' + name;
+  // Without strict inheritance, an unresolved MASTER_KEY can be silently omitted at upload.
+  const uploadPath = upgrade ? script + '?bindings_inherit=strict' : script;
   async function api(path, method = 'GET', data, auth = token) {
     const headers = { Authorization: 'Bearer ' + auth };
     let body = data;
@@ -77,6 +79,8 @@ export async function deploy({ account, name, upgrade, key, authMode }, token, b
     check(res.status < 300 || res.status >= 400);
     const response = await res.json();
     if (path === script + '/settings' && res.status === 404 && response.errors?.[0]?.code === 10007) return null;
+    if (upgrade && path === uploadPath && method === 'PUT' && response.errors?.[0]?.code === 10057)
+      progress('changed');
     check(res.ok && response.success === true);
     return response.result;
   }
@@ -149,7 +153,7 @@ export async function deploy({ account, name, upgrade, key, authMode }, token, b
     check(latest && bindingSnapshot(latest.bindings) === bindingSnapshot(current.bindings));
     progress('worker');
   }
-  check(await api(script, 'PUT', form));
+  check(await api(uploadPath, 'PUT', form));
   progress('cron');
   const { schedules } = await api(script + '/schedules', 'PUT', bundle.crons.map(cron => ({ cron })));
   check(bundle.crons.every(cron => schedules.some(item => item.cron === cron)));
