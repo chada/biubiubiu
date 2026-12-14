@@ -73,6 +73,11 @@ test('rejects cross-origin, oversized, malformed and path injection before netwo
   assert.equal((await install({}, 'https://example.org')).status, 403);
   for (const fields of [{ name: '../other' }, { account: '../' }, { key: 'short' }, { upgrade: true }, { code: 'a'.repeat(5000) }])
     assert.ok((await install(fields)).status >= 400);
+  for (const authMode of [null, '', false, ['accounts'], {}, 'ACCOUNTS', 'accounts '])
+    assert.equal((await install({ authMode })).status, 400);
+  for (const authMode of ['master', 'accounts', null])
+    assert.equal((await install({ upgrade: true, key: undefined, authMode })).status, 400);
+  assert.equal((await install({ AUTH_MODE: 'accounts' })).status, 400);
   assert.equal(calls.mock.callCount(), 0);
 });
 
@@ -92,7 +97,7 @@ test('rejected grant and upstream errors cannot leak credentials', async t => {
 });
 
 test('install, collision, upgrade, migration guard and partial publish failure', async t => {
-  const db = new DatabaseSync(':memory:');
+  let db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   const uuid = '12345678-1234-1234-1234-123456789abc';
   const script = '/workers/scripts/' + input.name;
@@ -140,7 +145,7 @@ test('install, collision, upgrade, migration guard and partial publish failure',
     throw Error('Unexpected request');
   });
   const result = await install();
-  assert.deepEqual(await result.json(), { address: 'https://' + input.name + '.sample.workers.dev' });
+  assert.deepEqual(await result.json(), { address: 'https://' + input.name + '.sample.workers.dev', authMode: 'master' });
   assert.equal(db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n, bundle.migrations.length);
   assert.equal(metadata[0].bindings.find(b => b.name === 'MASTER_KEY').text, input.key);
   assert.deepEqual(metadata[0].migrations.steps[0].new_sqlite_classes, ['QuestionWaiter']);
@@ -152,15 +157,43 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   assert.equal((await install(upgrade)).status, 502);
   current = { bindings: [...original.bindings, { name: 'OTHER_SECRET', type: 'secret_text' }] };
   assert.equal((await install(upgrade)).status, 502);
+  const binding = (text, type = 'plain_text') => ({ name: 'AUTH_MODE', type, text });
+  for (const extra of [[binding('other')], [binding('accounts', 'secret_text')], [binding(['master'])],
+    [binding('master'), binding('accounts')], [binding('accounts'), { name: 'CUSTOM', type: 'plain_text' }]]) {
+    current = { bindings: [...original.bindings, ...extra] };
+    assert.deepEqual(await (await install(upgrade)).json(), { stage: 'identity' });
+  }
   assert.equal(writes, 0);
   current = original;
   fail = script + '/schedules';
   assert.deepEqual(await (await install(upgrade)).json(), { stage: 'cron' });
   assert.deepEqual(metadata[1].bindings.find(b => b.name === 'MASTER_KEY'), { name: 'MASTER_KEY', type: 'inherit' });
   assert.ok(!metadata[1].migrations);
+  fail = undefined;
+  db.exec("CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('kept')");
+  for (const mode of [undefined, 'master', 'accounts']) {
+    current = { bindings: mode ? [...original.bindings, binding(mode)] : original.bindings };
+    assert.equal((await (await install(upgrade)).json()).authMode, mode ?? 'master');
+    const { bindings } = metadata.at(-1);
+    assert.deepEqual(bindings.find(b => b.name === 'AUTH_MODE'), mode && binding(mode));
+    assert.deepEqual(bindings.find(b => b.name === 'DB'), { name: 'DB', type: 'd1', id: uuid });
+    assert.deepEqual(bindings.find(b => b.name === 'MASTER_KEY'), { name: 'MASTER_KEY', type: 'inherit' });
+    assert.equal(db.prepare('SELECT value FROM sentinel').get().value, 'kept');
+  }
+  const before = metadata.length;
   db.exec("INSERT INTO d1_migrations (name) VALUES ('future.sql')");
   assert.deepEqual(await (await install(upgrade)).json(), { stage: 'schema' });
-  assert.equal(metadata.length, 2);
+  assert.equal(metadata.length, before);
+
+  for (const authMode of ['master', 'accounts']) {
+    db.close();
+    db = new DatabaseSync(':memory:');
+    current = null;
+    assert.equal((await (await install({ authMode })).json()).authMode, authMode);
+    assert.equal(current.bindings.find(b => b.name === 'MASTER_KEY').text, input.key);
+    assert.deepEqual(current.bindings.find(b => b.name === 'AUTH_MODE'),
+      authMode === 'accounts' ? binding(authMode) : undefined);
+  }
 });
 
 test('valid callback requires saving a fresh key and clears it even on failure', async t => {
@@ -197,6 +230,8 @@ test('valid callback requires saving a fresh key and clears it even on failure',
 
 function wizardPage(t, path) {
   const dom = new JSDOM(readFileSync('site/dist/wizard-shell.txt'), { url: origin + path });
+  // Exercise the reduced-motion path without requiring a canvas implementation.
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {} });
   for (const k of ['location', 'history', 'document', 'sessionStorage']) {
     globalThis[k] = dom.window[k];
     t.after(() => { delete globalThis[k]; });
@@ -254,6 +289,7 @@ test('all five languages preserve wizard state and validation before PKCE consen
   const pending = JSON.parse(sessionStorage.getItem('biubiubiu:oauth'));
   assert.equal(pending.lang, 'es');
   assert.equal(pending.upgrade, true);
+  assert.ok(!Object.hasOwn(pending, 'authMode'));
   assert.equal(pending.account, get('target').textContent);
   assert.equal(url.searchParams.get('scope'), config.scopes.join(' '));
   assert.equal(url.searchParams.get('state'), pending.state);
@@ -268,7 +304,7 @@ test('upgrade requires backup confirmation, never sends a key and rejects unrela
   sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
     lang: 'ja', upgrade: true, state: 'ok', expires: Date.now() + 60000 }));
   const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
-    ? Response.json({ version }) : Response.json({ address: 'https://example.org' }));
+    ? Response.json({ version }) : Response.json({ authMode: 'accounts', address: 'https://example.org' }));
   await import('./wizard.js?update');
   assert.equal(document.documentElement.lang, 'ja');
   assert.equal(get('secret').hidden, true);
@@ -324,7 +360,7 @@ test('copy feedback stays on the button and deployment advances only on a verifi
   assert.equal(get('progress').hidden, false);
   assert.equal(symbol(), 'upload');
   assert.equal(get('open').hidden, true);
-  install.resolve(Response.json({ address: 'https://' + name + '.sample.workers.dev' }));
+  install.resolve(Response.json({ authMode: 'master', address: 'https://' + name + '.sample.workers.dev' }));
   await request;
   assert.equal(get('progress').hidden, true);
   assert.equal(symbol(), 'tick');
@@ -340,7 +376,7 @@ test('partial publication returns to account review in update mode without resub
   const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
   const { account, name, version, verifier } = input;
   sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
-    lang: 'en', upgrade: false, state: 'ok', expires: Date.now() + 60000 }));
+    lang: 'en', upgrade: false, authMode: 'accounts', state: 'ok', expires: Date.now() + 60000 }));
   const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
     ? Response.json({ version }) : Response.json({ stage: 'publish' }, { status: 502 }));
   await import('./wizard.js?retry');
@@ -349,6 +385,7 @@ test('partial publication returns to account review in update mode without resub
   assert.equal(get('retry').hidden, false);
   assert.equal(get('destination').hidden, true);
   get('retry').click();
+  assert.equal(get('authChoice').hidden, true);
   assert.equal(get('details').hidden, false);
   assert.equal(get('name').readOnly, false);
   assert.equal(get('name').value, name);
@@ -357,4 +394,116 @@ test('partial publication returns to account review in update mode without resub
   get('next').click();
   assert.equal(get('authorize').hidden, false);
   assert.equal(calls.mock.callCount(), 2);
+});
+
+test('multi-user selection survives language changes, account review and the OAuth round trip', async t => {
+  const { messages } = await import('./wizard-i18n.js');
+  const config = { ...JSON.parse(env.WIZARD_OAUTH), version: bundle.version };
+  const assign = t.mock.fn();
+  let get = wizardPage(t, '/deploy/?lang=zh');
+  globalThis.location = { origin, pathname: '/deploy/', search: '?lang=zh', assign };
+  const calls = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path === '/deploy/config') return Response.json(config);
+    const body = JSON.parse(options.body);
+    return Response.json({ authMode: 'accounts', address: 'https://' + body.name + '.sample.workers.dev' });
+  });
+  await import('./wizard.js?choose');
+  get('next').click();
+  assert.equal(get('authChoice').hidden, false);
+  assert.equal(get('authMode').value, 'master');
+  get('authMode').value = 'accounts';
+  get('authMode').onchange();
+  get('account').value = input.account;
+  get('next').click();
+  get('back').click();
+  for (const [lang, t] of Object.entries(messages)) {
+    get('language').value = lang;
+    get('language').onchange();
+    assert.equal(get('authMode').selectedOptions[0].textContent, t.accounts);
+    assert.match(get('paid').textContent, /Workers Paid/);
+  }
+  get('next').click();
+  assert.match(get('authSummary').textContent, /Workers Paid/);
+  await get('authorize').onclick();
+  const pending = sessionStorage.getItem('biubiubiu:oauth');
+  assert.equal(JSON.parse(pending).authMode, 'accounts');
+  const state = new URL(assign.mock.calls[0].arguments[0]).searchParams.get('state');
+  get = wizardPage(t, '/deploy/callback?code=private-code&state=' + state);
+  sessionStorage.setItem('biubiubiu:oauth', pending);
+  await import('./wizard.js?accounts');
+  assert.equal(get('install').disabled, true);
+  assert.match(get('authSummary').textContent, /Workers Paid/);
+  assert.ok(get('intro').textContent.includes(messages.es.accountsHint));
+  const key = get('key').value;
+  assert.match(key, /^[a-f0-9]{64}$/);
+  get('saved').click();
+  await get('install').onclick();
+  const body = JSON.parse(calls.mock.calls.at(-1).arguments[1].body);
+  assert.equal(body.authMode, 'accounts');
+  assert.equal(body.key, key);
+  assert.equal(get('key').value, '');
+  assert.equal(get('open').href, 'https://' + body.name + '.sample.workers.dev/admin');
+  for (const [lang, t] of Object.entries(messages)) {
+    get('language').value = lang;
+    get('language').onchange();
+    assert.equal(get('status').textContent, t.publishedAccounts);
+    assert.match(get('status').textContent, /\/admin/);
+    assert.equal(get('visit').textContent, t.admin);
+  }
+});
+
+test('an update uses only the server mode and offers setup if publication was interrupted', async t => {
+  const get = wizardPage(t, '/deploy/callback?code=private-code&state=ok');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    lang: 'zh', upgrade: true, state: 'ok', expires: Date.now() + 60000 }));
+  const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json({ version }) : Response.json({ address: 'https://' + name + '.sample.workers.dev', authMode: 'accounts' }));
+  await import('./wizard.js?accountsUpgrade');
+  assert.match(get('authSummary').textContent, /不能切换/);
+  assert.equal(get('authChoice').hidden, true);
+  get('saved').click();
+  await get('install').onclick();
+  const body = JSON.parse(calls.mock.calls.at(-1).arguments[1].body);
+  assert.ok(!Object.hasOwn(body, 'authMode') && !Object.hasOwn(body, 'key'));
+  assert.match(get('status').textContent, /原主密钥/);
+  assert.match(get('open').href, /\/admin$/);
+});
+
+test('invalid or injected callback modes cannot reach confirmation', async t => {
+  const { account, name, version, verifier } = input;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ version }));
+  for (const [upgrade, authMode] of [[false, null], [true, 'accounts']]) {
+    const get = wizardPage(t, '/deploy/callback?code=private-code&state=ok');
+    sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+      upgrade, authMode, state: 'ok', expires: Date.now() + 60000 }));
+    await import('./wizard.js?badMode=' + upgrade);
+    assert.equal(get('confirm').hidden, true);
+    assert.equal(get('key').value, '');
+    assert.match(get('status').textContent, /invalid/);
+  }
+});
+
+test('account review after a domain failure keeps the selected mode without reusing the key', async t => {
+  const get = wizardPage(t, '/deploy/callback?code=private-code&state=ok');
+  const { account, name, version, verifier } = input;
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
+    upgrade: false, authMode: 'accounts', state: 'ok', expires: Date.now() + 60000 }));
+  const config = { ...JSON.parse(env.WIZARD_OAUTH), version };
+  t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
+    ? Response.json(config) : Response.json({ stage: 'domain' }, { status: 502 }));
+  await import('./wizard.js?domainRetry');
+  get('saved').click();
+  await get('install').onclick();
+  get('retry').click();
+  assert.equal(get('authChoice').hidden, false);
+  assert.equal(get('authMode').value, 'accounts');
+  assert.equal(get('key').value, '');
+  get('next').click();
+  globalThis.location = { origin, assign: t.mock.fn() };
+  await get('authorize').onclick();
+  const pending = JSON.parse(sessionStorage.getItem('biubiubiu:oauth'));
+  assert.equal(pending.authMode, 'accounts');
+  assert.equal(pending.upgrade, false);
+  assert.ok(!Object.hasOwn(pending, 'key'));
 });

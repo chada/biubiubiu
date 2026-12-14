@@ -65,6 +65,14 @@
               </button>
             </div>
             <div id="details" class="fields" hidden>
+              <div id="authChoice" class="formgroup" hidden>
+                <label for="authMode" data-text="authLabel"></label>
+                <select id="authMode" aria-describedby="paid">
+                  <option value="master" data-text="master"></option>
+                  <option value="accounts" data-text="accounts"></option>
+                </select>
+                <small id="paid" data-text="paid"></small>
+              </div>
               <div class="formgroup">
                 <div class="line">
                   <label for="account">Account ID</label
@@ -101,6 +109,7 @@
                 <span data-icon="db"></span>D1<span id="database"></span>
                 <strong data-text="write"></strong>
               </div>
+              <div id="authSummary"></div>
             </div>
             <div id="review" class="fields" hidden>
               <div class="tip" data-text="warning"></div>
@@ -138,7 +147,7 @@
                 <button id="copyUrl" aria-live="polite"></button>
               </div>
               <a id="open" class="btn btn-primary" hidden rel="noreferrer">
-                <span data-text="visit"></span><span data-icon="link"></span>
+                <span id="visit"></span><span data-icon="link"></span>
               </a>
             </div>
             <button id="retry" class="btn btn-primary" hidden></button>

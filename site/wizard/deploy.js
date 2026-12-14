@@ -1,5 +1,5 @@
 // Every URL, script, binding and SQL statement comes from this site build.
-// Caller input selects only a Cloudflare account and a wizard instance.
+// Only new installations can select an authentication mode.
 const marker = 'BIUBIUBIU_WIZARD';
 function check(value) {
   if (!value) throw Error('Unexpected Cloudflare response');
@@ -55,7 +55,7 @@ async function migrate(api, id, migrations, upgrade) {
   check(last.total === migrations.length);
 }
 
-export async function deploy({ account, name, upgrade, key }, token, bundle, progress) {
+export async function deploy({ account, name, upgrade, key, authMode }, token, bundle, progress) {
   const script = '/workers/scripts/' + name;
   async function api(path, method = 'GET', data, auth = token) {
     const headers = { Authorization: 'Bearer ' + auth };
@@ -79,20 +79,28 @@ export async function deploy({ account, name, upgrade, key }, token, bundle, pro
   progress('identity');
   const current = await api(script + '/settings');
   let id;
+  let mode;
   if (upgrade) {
     const binding = name => current.bindings.find(b => b.name === name);
-    check(binding(marker)?.text === name && binding('MASTER_KEY')?.type === 'secret_text');
+    check(binding(marker)?.type === 'plain_text' && binding(marker).text === name &&
+      binding('MASTER_KEY')?.type === 'secret_text');
+    const existing = binding('AUTH_MODE');
+    if (existing) {
+      check(existing.type === 'plain_text' && ['master', 'accounts'].includes(existing.text));
+      mode = existing.text;
+    }
     // A customized installation needs a manual upgrade. Never silently drop
-    // extra secrets, account-mode settings or bindings.
-    const known = new Set([marker, 'MASTER_KEY', 'DB', ...bundle.ratelimits.map(b => b.name),
+    // extra secrets or bindings. Reject duplicate names as ambiguous.
+    const known = new Set([marker, 'MASTER_KEY', 'AUTH_MODE', 'DB', ...bundle.ratelimits.map(b => b.name),
       ...bundle.objects.map(b => b.name)]);
-    check(current.bindings.every(b => known.has(b.name)));
+    check(current.bindings.every(b => known.delete(b.name)));
     const db = binding('DB');
     check(db?.type === 'd1' && /^[a-f0-9-]{36}$/.test(db.id));
     id = db.id;
     check((await api('/d1/database/' + id)).name === name + '-db');
   } else {
     check(current === null);
+    if (authMode === 'accounts') mode = authMode;
   }
 
   progress('assets');
@@ -115,6 +123,7 @@ export async function deploy({ account, name, upgrade, key }, token, bundle, pro
     bindings: [
       { name: 'DB', type: 'd1', id },
       { name: marker, type: 'plain_text', text: name },
+      ...(mode ? [{ name: 'AUTH_MODE', type: 'plain_text', text: mode }] : []),
       upgrade ? { name: 'MASTER_KEY', type: 'inherit' } : { name: 'MASTER_KEY', type: 'secret_text', text: key },
       ...bundle.ratelimits.map(limit => ({ ...limit, type: 'ratelimit' })),
       ...bundle.objects.map(object => ({ ...object, type: 'durable_object_namespace' })),
@@ -132,5 +141,5 @@ export async function deploy({ account, name, upgrade, key }, token, bundle, pro
   progress('publish');
   const published = await api(script + '/subdomain', 'POST', { enabled: true, previews_enabled: false });
   check(published.enabled === true);
-  return 'https://' + name + '.' + subdomain + '.workers.dev';
+  return { address: 'https://' + name + '.' + subdomain + '.workers.dev', authMode: mode ?? 'master' };
 }
