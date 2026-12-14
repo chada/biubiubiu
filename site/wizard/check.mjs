@@ -23,6 +23,11 @@ function install(fields = {}, from = origin) {
 test('package contains production modules and assets without build paths or maps', () => {
   assert.ok(bundle.modules['index.js'].includes('QuestionWaiter'));
   assert.ok(bundle.manifest['/sw.js']);
+  assert.deepEqual(bundle.migration, { tag: 'v1', new_sqlite_classes: ['QuestionWaiter'] });
+  assert.deepEqual(bundle.objects, [{ name: 'QUESTION_WAITER', class_name: 'QuestionWaiter' }]);
+  assert.equal(bundle.ratelimits.length, 4);
+  assert.deepEqual(bundle.crons, ['* * * * *', '17 * * * *']);
+  assert.doesNotMatch(JSON.stringify(bundle), /fixture@example\.com|biu-fixture|00000000-0000-4000-8000-000000000067/);
   assert.ok(bundle.manifest['/manifest.json']);
   assert.ok(!JSON.stringify(bundle).includes(process.cwd()));
   for (const path of Object.keys({ ...bundle.modules, ...bundle.manifest })) assert.doesNotMatch(path, /\.map$|\.dev\.vars/);

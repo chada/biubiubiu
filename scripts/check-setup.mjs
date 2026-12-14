@@ -26,6 +26,7 @@ test('setup preserves existing settings and never prints key assignments', (t) =
 
 test('secret and D1 commands use explicit, local, then default config', (t) => {
   const cwd = sandbox(t, 'wrangler.mjs');
+  copyFileSync(new URL('config-path.mjs', import.meta.url), join(cwd, 'scripts/config-path.mjs'));
   // Record arguments without calling Cloudflare.
   const stub = join(cwd, 'node_modules', 'wrangler');
   mkdirSync(stub, { recursive: true });

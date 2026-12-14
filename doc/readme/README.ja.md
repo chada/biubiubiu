@@ -34,11 +34,11 @@
 ## Cloudflare にデプロイ
 
 - 標準構成なら [ウェブ版インストーラー](https://biubiubiu.app/deploy/?lang=ja) を使います。Cloudflare アカウントだけで始められます。確定前に生成された `MASTER_KEY` を保存してください。
-- カスタマイズや開発への参加には [リポジトリをフォーク](https://github.com/chada/biubiubiu/fork) し、手元にクローンして Node.js 22.22 以上で [デプロイ手順](../deployment.md#manually) に従ってください。
+- カスタマイズや開発への参加には [リポジトリをフォーク](https://github.com/chada/biubiubiu/fork) し、手元にクローンして Node.js 24.22 以上で [デプロイ手順](../deployment.md#manually) に従ってください。
 
 [導入と復旧](../web-installer.md) · [開発に参加](../../CONTRIBUTING.md)
 
-## ローカル開発 (Node.js >= 22.22)
+## ローカル開発 (Node.js >= 24.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev

@@ -11,6 +11,8 @@ on:
       - migrations/**
       - scripts/build-info.mjs
       - wrangler.jsonc
+      - scripts/config-path.mjs
+      - cloudflare.config.ts
       - vite.config.ts
       - react-router.config.ts
       - tsconfig*.json

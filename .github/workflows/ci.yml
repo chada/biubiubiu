@@ -35,6 +35,7 @@ jobs:
           fi
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      - name: Check personal and generic builds with cf deploy --dry-run
+        run: node scripts/check-deploy.mjs
       - run: npm run site:build
       - run: npm run site:package && node --test site/wizard/check.mjs

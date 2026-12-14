@@ -34,11 +34,11 @@ Envía notificaciones desde scripts, cron, CI/CD o agentes de IA con una sola pe
 ## Despliegue en Cloudflare
 
 - [Usa el instalador web](https://biubiubiu.app/deploy/?lang=es) para la configuración estándar. Solo necesitas una cuenta de Cloudflare. Guarda la `MASTER_KEY` generada antes de confirmar.
-- [Crea un fork](https://github.com/chada/biubiubiu/fork) para personalizar el código o contribuir al proyecto. Clónalo y sigue la [guía de despliegue](../deployment.md#manually) con Node.js 22.22 o posterior.
+- [Crea un fork](https://github.com/chada/biubiubiu/fork) para personalizar el código o contribuir al proyecto. Clónalo y sigue la [guía de despliegue](../deployment.md#manually) con Node.js 24.22 o posterior.
 
 [Instalación y recuperación](../web-installer.md) · [Contribuir](../../CONTRIBUTING.md)
 
-## Desarrollo local (Node.js >= 22.22)
+## Desarrollo local (Node.js >= 24.22)
 
 ```bash
 npm install && npm run setup && npm run db:migrate:local && npm run dev

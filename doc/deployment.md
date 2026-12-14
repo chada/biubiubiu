@@ -7,7 +7,7 @@
 Both options run biubiubiu in your own Cloudflare account on Workers and D1.
 
 - **Standard setup** — [Open the web installer](https://biubiubiu.app/deploy/). No Git account or local Node.js required.
-- **Custom code or contributions** — [Deploy from a GitHub fork](#manually) with Git and Node.js 22.22+. This also works if the installer is private or unavailable.
+- **Custom code or contributions** — [Deploy from a GitHub fork](#manually) with Git and Node.js 24.22+ (24.x). This also works if the installer is private or unavailable.
 
 ### Web installer
 
@@ -24,6 +24,7 @@ git clone https://github.com/YOUR-USERNAME/biubiubiu.git
 cd biubiubiu
 npm ci
 npx wrangler login
+npx cf login
 npx wrangler d1 create biubiubiu-db
 ```
 
@@ -37,11 +38,31 @@ node scripts/wrangler.mjs secret put MASTER_KEY
 npm run deploy
 ```
 
-Open the Worker URL printed by Wrangler and sign in at `/admin` with your key. For updates, [back up D1](#versions-and-updating), sync your fork with upstream, pull the changes locally and redeploy. See [Contributing](../CONTRIBUTING.md) to send changes upstream.
+Open the Worker URL printed by cf and sign in at `/admin` with your key. For updates, [back up D1](#versions-and-updating), sync your fork with upstream, pull the changes locally and redeploy. See [Contributing](../CONTRIBUTING.md) to send changes upstream.
 
 ### Keeping your settings out of git
 
 `wrangler.local.jsonc` is gitignored and used automatically by `dev`, `build`, `db:migrate` and `deploy`. For extra environments, copy to e.g. `wrangler.demo.local.jsonc` and pass `BIUBIUBIU_CONFIG=wrangler.demo.local.jsonc`.
+
+### Cloudflare Vite plugin 2
+
+Use Node.js 24.22 or later in the 24.x line. The other supported ranges are in `package.json`.
+For existing checkouts, run `npm ci` and `npx cf login` before the first upgrade.
+Check that both CLIs target the same Cloudflare account. In CI, set
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for both commands.
+
+Keep your Wrangler JSONC file. `cloudflare.config.ts` translates its Worker settings for Vite.
+An explicit `BIUBIUBIU_CONFIG` takes priority over `wrangler.local.jsonc`, then `wrangler.jsonc`.
+The adapter accepts the project template, routes, domains, variables, email restrictions and
+the QuestionWaiter v1 migration. It rejects unknown fields so you can review custom settings
+before deploying. Restart the dev server after editing JSONC.
+
+To check a build without applying migrations or uploading code, run
+`npm run build` followed by `npx cf deploy --prebuilt --dry-run`.
+`npm run deploy` builds into `.cloudflare/output`, applies D1 migrations with Wrangler and
+publishes the prebuilt Worker with cf. Keep using `node scripts/wrangler.mjs` for D1 and secrets.
+The separate marketing site still uses Wrangler. Its installer only packages a production
+build made from the checked-in `wrangler.jsonc` via `npm run site:prepare`.
 
 ### Versions and updating
 
@@ -68,7 +89,7 @@ run `npm ci` and deploy with `npm run deploy`.
 
 ## Local development
 
-Requires Node.js 22.22+.
+Requires Node.js 24.22+ (24.x).
 
 ```bash
 npm install

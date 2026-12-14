@@ -9,6 +9,7 @@
 # Cloudflare
 .mf
 .wrangler
+/.cloudflare/
 
 # Local environment files and credentials
 .env
