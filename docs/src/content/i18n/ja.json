@@ -1,0 +1,9 @@
+{
+  "pagefind.clear_search": "クリア",
+  "pagefind.load_more": "さらに表示",
+  "pagefind.search_label": "ドキュメントを検索",
+  "pagefind.zero_results": "「[SEARCH_TERM]」に一致する結果はありません",
+  "pagefind.many_results": "「[SEARCH_TERM]」の検索結果は [COUNT] 件です",
+  "pagefind.one_result": "「[SEARCH_TERM]」の検索結果は 1 件です",
+  "pagefind.searching": "「[SEARCH_TERM]」を検索中…"
+}

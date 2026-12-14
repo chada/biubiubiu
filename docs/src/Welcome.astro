@@ -1,0 +1,76 @@
+---
+import { welcome } from './welcome.mjs';
+const { locale, entry } = Astro.locals.starlightRoute;
+const base = locale ? `/${locale}/docs/` : '/docs/';
+const t = welcome[locale ?? 'en'];
+const entries = [
+  ['devices', 'M6 3h12v18H6z M10 17h4'],
+  ['integrations', 'M4 6l6 6-6 6 M13 18h7'],
+  ['agents', 'M3 4h18v13H9l-6 4z M8 10h.5 M12 10h.5 M16 10h.5'],
+  ['api', 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16'],
+  ['deployment', 'M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1'],
+  ['troubleshooting', 'M3 12h4l3-8 4 16 3-8h4'],
+];
+---
+<div class="welcome">
+  <div class="intro">
+    <div>
+      <h1 id="_top">{entry.data.title}</h1>
+      <p>{t.intro}</p>
+      <div class="links">
+        <a href={base + 'start/'}>{t.start} <span>→</span></a>
+        <a href={locale ? `/deploy/?lang=${locale}` : '/deploy/'}>{t.deploy}</a>
+      </div>
+    </div>
+    <div class="preview" aria-hidden="true">
+      <div class="note">
+        <img width="44" height="44" src="/apple-touch-icon.png" alt="" />
+        <div><b>{t.notification[0]}</b><br/>{t.notification[1]}</div>
+        <small>{t.notification[2]}</small>
+      </div>
+    </div>
+  </div>
+  <div class="topics">
+    {entries.map(([slug, path]) =>
+      <a href={base + slug + '/'}>
+        <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7" aria-hidden="true"><path d={path}/></svg>
+        <strong>{t[slug][0]} <span>↗</span></strong>
+        {t[slug][1]}
+      </a>
+    )}
+  </div>
+  <section class="recipes">
+    <h2>{t.tasks}</h2>
+    {['console', 'inbox', 'ci', 'questions', 'accounts'].map(slug => <a href={base + slug + '/'}>{t[slug]}<span aria-hidden="true">→</span></a>)}
+  </section>
+</div>
+<style>
+  .recipes { margin-top:3rem; }
+  .recipes h2 { font-size:1.4rem; margin-bottom:1rem; color:var(--sl-color-white); }
+  .recipes a { display:flex; justify-content:space-between; gap:1em; padding:.85rem 0; border-top:1px solid var(--sl-color-hairline); }
+  .recipes a:hover { color:var(--sl-color-text-accent); }
+
+  :where(.welcome *) { margin:0; }
+  .welcome { color:var(--sl-color-gray-2); padding-block:clamp(1rem,5vw,4rem); }
+  .intro { display:grid; grid-template-columns: 1.25fr 1fr; gap:3rem; align-items:center; }
+  h1 { overflow-wrap:anywhere; color:var(--sl-color-white); font-size:clamp(2rem,4.3vw,3.65rem); line-height:1.14; }
+  p { font-size:1.12rem; margin-block:1.3rem 1.7rem; max-width:46ch; }
+  a { color:inherit; text-decoration:none; }
+  .links { display:flex; flex-wrap:wrap; gap:.65rem; }
+  .links a { font-size:.94rem; font-weight:560; border:1px solid var(--sl-color-gray-5); padding:.6rem 1rem; border-radius:.55rem; }
+  .links a:first-child { color:var(--sl-color-bg); background:var(--sl-color-white); border-color:transparent; }
+  .links span { margin-inline-start:.7rem; }
+  .links a:hover { opacity:.8; }
+  .preview { display:grid; place-items:center; min-height:15rem; background:radial-gradient(var(--sl-color-gray-4) .7px,transparent 1px) center / 13px 13px; mask-image:radial-gradient(ellipse,black 44%, transparent 73%); }
+  .note { display:flex; align-items:center; gap:.8rem; width:78%; padding:1rem; border-radius:1.25rem; background:var(--sl-color-bg); box-shadow:0 8px 28px #18182820; border:1px solid var(--sl-color-hairline); font-size:.93rem; line-height:1.5; }
+  .note img { border-radius:11px; }
+  small { margin-left:auto; align-self:start; }
+  .topics { margin-top:clamp(2.5rem,5vw,4rem); display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; }
+  .topics a { padding:1.45rem; border-radius:.8rem; border:1px solid var(--sl-color-hairline); font-size:.94rem; }
+  .topics a:hover { border-color:var(--sl-color-gray-3); background:var(--sl-color-gray-6); }
+  svg { color:var(--sl-color-text-accent); }
+  strong { display:block; margin:.8rem 0 .25rem; font-size:1.17rem; color:var(--sl-color-white); }
+  strong span { float:right; font-weight:400; color:var(--sl-color-gray-3); }
+  @media(max-width:52rem) { .intro { display:block; } .preview { display:none; } .topics { grid-template-columns:repeat(2,1fr); } }
+  @media(max-width:34rem) { .topics { grid-template-columns:1fr; } .topics a { padding:1rem; } }
+</style>

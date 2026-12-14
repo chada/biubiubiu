@@ -85,3 +85,18 @@ The marketing site uses pre-rendered videos from `site/src/video/`. You can buil
 and self-host the Worker without rendering videos. If you plan to run `npm run video:studio`
 or `npm run video:render`, check the [Remotion license](https://github.com/remotion-dev/remotion/blob/v4.0.547/LICENSE.md)
 for your organization first.
+
+## Preview the website and docs
+
+After the root dependencies are installed, run `npm ci --prefix docs` once and
+`npm run site:dev` from the repository root. Open `/docs/`, `/es/docs/`, `/ja/docs/`, `/ko/docs/` or `/zh/docs/` on
+the printed local URL. Restart `npm run site:dev` after edits to refresh the asset list.
+The local installer shows its unavailable state and cannot deploy an instance.
+
+Edit English reference pages in `doc/*.md`, new guides in
+`docs/src/content/docs/` and translations in its `es/`, `ja/`, `ko/` and `zh/` directories.
+`docs/prepare.mjs` assembles all five language trees before Astro builds the
+search index. Keep translations in sync and register new pages in
+`docs/astro.config.mjs`. The site build checks for missing translations, canonical URLs,
+language alternates and internal links, including translated heading fragments.
+Keep the site and documentation URL prefixes in sync in `site/locales.mjs`.

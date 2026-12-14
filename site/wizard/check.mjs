@@ -228,6 +228,9 @@ test('all five languages preserve wizard state and validation before PKCE consen
     get('language').onchange();
     assert.deepEqual(Object.keys(messages[lang]).sort(), Object.keys(messages.en).sort());
     assert.equal(document.documentElement.lang, lang);
+    const docs = (lang === 'en' ? '/' : '/' + lang + '/') + 'docs/';
+    assert.equal(get('guide').getAttribute('href'), docs + 'web-installer/');
+    assert.ok(get('manual').getAttribute('href').startsWith(docs + 'deployment/#'));
     assert.equal(get('status').textContent, messages[lang].invalidAccount);
     assert.equal(get('account').value, 'invalid');
     assert.equal(get('steps').querySelectorAll('button').length, 4);

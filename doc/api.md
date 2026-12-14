@@ -16,7 +16,7 @@ Examples use `https://push.example.com`; replace with your domain.
 | **Device key** | Issued at subscribe time | Send-only to that single device (URL path, `/push` `device_key`) |
 | **Device secret** | Issued once at subscribe, stored hashed | Re-bind endpoint (`POST /api/subscribe`) & device inbox (`/api/me/*`, `Authorization: Device <secret>`) |
 | **Account session** | Accounts mode: `bb.session_token` cookie | App (90d) or dashboard (12h); see [User accounts](#user-accounts) |
-| **Personal token** | Accounts mode: Settings → Send tokens | `send` only, scoped to that member's devices |
+| **Personal token** | Accounts mode: Settings → Account → Send tokens | `send` only, scoped to that member's devices |
 
 Pass API tokens / `MASTER_KEY` as `Authorization: Bearer <token>` or `X-API-Key: <token>`. Device keys cannot re-register or take over devices.
 
@@ -99,7 +99,7 @@ Query message params (`title`, `body`, `group`, `level`, `url`, `id`, …) overr
 Point [ntfy](https://ntfy.sh) integrations (`*arr`, Watchtower, Uptime Kuma, Home Assistant, Apprise) to your URL with topic = device key (publishing only):
 
 ```bash
-curl -H "Title: Backup" -H "Priority: high" -H "Tags: warning" -d "nightly backup failed" https://push.example.com/<deviceKey>
+curl -H "Title: Backup" -H "Priority: high" -H "Tags: warning" -d "nightly backup failed" "https://push.example.com/<deviceKey>"
 curl -X POST https://push.example.com/ -H "Content-Type: application/json" -d '{"topic":"<deviceKey>","title":"Backup","message":"failed","priority":4,"tags":["warning"]}'
 ```
 
@@ -107,7 +107,7 @@ Maps: body/`Message` → `body` (empty → `"triggered"`); `Title`/`X-Title` (RF
 
 ## JSON API
 
-Requires API token / admin session with listed scope:
+See the table for required scopes. The example omits a target and broadcasts to all enabled devices with an instance token. To test one device, add `"deviceKeys":["<deviceKey>"]` to the JSON.
 
 ```bash
 curl -X POST https://push.example.com/api/send \
@@ -117,7 +117,7 @@ curl -X POST https://push.example.com/api/send \
 
 | Endpoint | Scope | Description |
 | --- | --- | --- |
-| `POST /api/send` · `POST /api/schedule` | `send` | Deliver now (or queue if `scheduledAt` is future; required on `/api/schedule`). Needs `title`, `subtitle`, `body`, `markdown`, or `ciphertext` (or `delete:true, id`); also accepts [event metadata](events.md) |
+| `POST /api/send` · `POST /api/schedule` | `send` | Deliver now or queue for later. See [Targets and timing](#targets-and-timing). Needs `title`, `subtitle`, `body`, `markdown`, or `ciphertext` (or `delete:true, id`); also accepts [event metadata](events.md) |
 | `GET /api/questions/:id` (`?wait=0..60`) | `send` | Read/long-poll question state (`choices`, `answer`, `answeredAt`, `answeredBy`, `deadlineAt`, `expired`, `verified`). Only asker or `admin` token may read (`404` otherwise) |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes (latest first) / cancel `pending` |
 | `GET /api/devices` | `read` | List devices (`groups`, `group`, `approval: active\|pending\|disabled`, legacy `pending`/`disabled`) |
@@ -130,6 +130,13 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/logs` (`?status=&device=&since=&until=&limit=&cursor=`) | `read` | Delivery logs (max `limit` 500, default 100) |
 | `GET /api/admin/stats` | `read` | Device counts, 24h delivery stats, `questionClosures` aggregates |
 | `GET /api/vapid-key` · `POST /api/subscribe` · `GET /api/version` | public | VAPID key, device registration, `{version, commit}` |
+
+### Targets and timing
+
+- The first applicable target wins in this order: nonempty `deviceKeys` array, `toGroup` device group name, then `userId` (a device registration label distinct from account `ownerId`). Targets do not intersect. `group` only categorizes the message.
+- **Omitting all targets sends to every enabled device in scope.** An empty `deviceKeys: []` falls through to the next option. A personal token always restricts delivery to its owner’s devices.
+- Use an ISO 8601 timestamp with a time zone, Unix seconds or milliseconds for `scheduledAt`. The `/api/send` endpoint queues only times more than one second ahead. Invalid times can send immediately. Use `/api/schedule` to require a schedule. Past times run at the next Cron check.
+- Immediate responses count matched devices in `total`, push service acceptances in `sent`, failures in `failed` and skips in `skipped`. Queued requests return `scheduled: true` and a task `id` for canceling a pending task.
 
 ### Device API
 
@@ -146,6 +153,8 @@ Uses `Authorization: Device <deviceSecret>` (never tokens/master/admin session).
 
 Pending/disabled devices get empty inboxes; use `approval` (`active`/`pending`/`disabled`) to distinguish states.
 
+In multi-user mode, `/api/me/summary`, `/api/me/messages` and its subpaths also require the device owner’s app session. Sign in on `401 sign_in_required` and check device ownership on `403 claim_required`. The device secret alone is sufficient for `GET /api/me`.
+
 ### Questions
 
 Include `choices` (2–4 labels, array or CSV) and/or `"allowText": true` (max 1000 chars) on any send (`answerWithin`: 60–604800 s, default 24h). Answering or expiring sets `closed_at` in D1 and enqueues durable `question_closures` tasks for other eligible recipients (passive `question-closed` tag `q-<messageId>`, 120-char preview, excluding answering device, without adding inbox/unread/sent logs). Eligibility requires both a visible `sent` inbox row and a current-subscription `sent`/`realert` receipt under the same identity.
@@ -153,6 +162,8 @@ Include `choices` (2–4 labels, array or CSV) and/or `"allowText": true` (max 1
 #### High-risk answers (passkeys)
 
 Set `requirePasskey` (`true` or list of protected choices): protected answers require `POST /api/me/messages/:id/answer/challenge` → WebAuthn assertion → `POST /api/me/messages/:id/answer` (`403 passkey_required` otherwise). Fails with `409 passkey_not_enrolled` if no target owner has a passkey. `GET /api/questions/:id` reports `verified: true`.
+
+The dashboard lists passkeys with `GET /api/admin/passkeys` and removes one with `DELETE /api/admin/passkeys/:id`. Enroll with `POST /api/admin/passkeys/register/options` followed by `POST /api/admin/passkeys/register`. API tokens cannot enroll passkeys. In multi-user mode, sign in with an administrator account.
 
 ### Closure diagnostics
 
@@ -170,11 +181,11 @@ On `level: "critical"`, `retry` (≥60 s) + `expire` (default 3600 s, max 10800 
 
 ### Device groups
 
-New devices join `default` (id 1); client-sent `group`/`tags` on `/api/subscribe` are ignored. `toGroup` targets a group by name. `GET/POST/PATCH/DELETE /api/groups` manage groups (`default` can be renamed, not deleted); `PATCH /api/devices/:id` sets `groups: [...]` (or legacy `group`). Responses expose sorted `groups` + `group: groups[0] ?? ""`.
+New devices join `default` (id 1); client-sent `group`/`tags` on `/api/subscribe` are ignored. `toGroup` targets a group by name. `GET/POST /api/groups` and `PATCH/DELETE /api/groups/:id` manage groups (`default` can be renamed, not deleted); `PATCH /api/devices/:id` sets `groups: [...]` (or legacy `group`). Responses expose sorted `groups` + `group: groups[0] ?? ""`.
 
 ### Device registration
 
-`POST /api/subscribe` (`{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?}`) matches by `endpoint`, `deviceSecret`, or `bb.install` cookie—never by `deviceKey` or `userId`. Approved immediately if first device, `OPEN_REGISTRATION=true`, or valid `admin` credential; otherwise `pending` (invalid credentials count against `AUTH_LIMITER`). Returns `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`.
+`POST /api/subscribe` (`{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?}`) matches by `endpoint`, `deviceSecret`, or `bb.install` cookie—never by `deviceKey` or `userId`. A new device is approved immediately if the app user is signed in, it is the first device, `OPEN_REGISTRATION=true`, or valid `admin` credentials are supplied; otherwise `pending` (invalid credentials count against `AUTH_LIMITER`). Returns `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`.
 
 ## User accounts
 
@@ -193,10 +204,13 @@ Streamable HTTP at `POST /mcp` with Bearer token (`Authorization: Bearer <token>
 
 ## End-to-end encryption
 
-Encrypt JSON (`{"title":…,"body":…}`) with AES-128-CBC (16-char key & IV), send base64 `ciphertext` + `iv` (<~2.8 KB base64), and configure the same key in **Settings → End-to-end encryption key**:
+Save the shared key under **Settings → Encryption key** on the receiving device. This AES-128-CBC example needs a 16-byte UTF-8 key. Set `BIUBIUBIU_KEY` to that same text and `DEVICE_KEY` to the receiving device key. Replace the example host. The script uses OpenSSL and xxd. It generates a fresh 16-byte IV per message and sends it as 32 hexadecimal characters. Only the ciphertext is Base64-encoded.
 
 ```bash
-key='1234567890123456'; iv='1234567890123456'
-ciphertext=$(echo -n '{"body":"secret"}' | openssl enc -aes-128-cbc -K $(printf $key | xxd -ps -c 200) -iv $(printf $iv | xxd -ps -c 200) | base64)
-curl --data-urlencode "ciphertext=$ciphertext" --data-urlencode "iv=$iv" https://push.example.com/<deviceKey>
+iv=$(openssl rand -hex 16)
+ciphertext=$(printf '%s' '{"body":"secret"}' |
+  openssl enc -aes-128-cbc -K "$(printf '%s' "${BIUBIUBIU_KEY:?}" | xxd -p -c 32)" -iv "$iv" -a -A)
+curl --fail-with-body https://push.example.com/push \
+  --data-urlencode "device_key=${DEVICE_KEY:?}" \
+  --data-urlencode "ciphertext=$ciphertext" --data-urlencode "iv=$iv"
 ```

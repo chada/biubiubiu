@@ -138,7 +138,6 @@ export default {
       { key: 'platforms', t: 'Platform notes', d: 'iOS setup and the limits of Web Push.' },
     ],
     readme: 'Read the README',
-    note: 'The detailed docs are in English.',
   },
   faq: {
     eyebrow: 'FAQ',
@@ -151,7 +150,7 @@ export default {
       { q: 'Can I use it as a Bark alternative, including on Android?', a: 'Yes. biubiubiu follows the URL and JSON API style of Bark, so existing Bark scripts and iOS Shortcuts keep working after you change the server address and device key, and the same messages now reach Android and desktop. A few Bark options, such as custom sounds and alarm-style critical alerts, are not possible with Web Push, but a critical message can re-alert until you open it.' },
       { q: 'How do AI agents like Claude Code notify me?', a: 'Add the MCP server at <code>/mcp</code> to any MCP client (one command for Claude Code) and the agent gets a <code>send_notification</code> tool and an <code>ask_human</code> tool that pushes a question with answer buttons or a reply box and returns your answer the moment you give it; risky answers can require a passkey (Face ID or Touch ID). An Agent Skill (install it with <code>npx skills add chada/biubiubiu</code>) and Claude Code hooks are also included.' },
       { q: 'How is it different from ntfy, Gotify or Pushover?', a: 'Pushover is a paid hosted service, and a self-hosted ntfy or Gotify needs a server you keep running. biubiubiu runs serverless on your own Cloudflare account, so there is nothing to patch or keep online; it delivers through standard Web Push without a native app, and it includes an MCP server for AI agents. Tools with built-in ntfy support can publish to it with a device key as the topic, and critical messages re-alert until acknowledged, like Pushover\'s emergency priority.' },
-      { q: 'Who can read my notifications?', a: 'Only you. Messages are stored in the D1 database in your own Cloudflare account. With end-to-end encryption turned on, payloads are encrypted before they are sent and decrypted on the device, so the server only ever sees ciphertext.' },
+      { q: 'Who can read my notifications?', a: 'By default, the instance administrator can read messages archived in D1. Senders can encrypt content before sending so the receiving device decrypts it locally. The server still sees routing information, unencrypted fields and answers to questions.' },
     ],
   },
   closing: { title: 'Your phone, one request away.', lede: 'Deploy your own push server in about a minute. Free, open source, and yours.', notif: 'Your server is live. This is your first push.' },

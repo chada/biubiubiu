@@ -29,7 +29,7 @@
           <button id="theme" aria-label="Theme"></button
           ><a
             class="btn btn-ghost"
-            href="https://github.com/chada/biubiubiu/blob/main/doc/deployment.md"
+            href="/docs/web-installer/"
             rel="noreferrer"
             target="_blank"
             id="guide"
@@ -159,7 +159,7 @@
       ></a>
       <a
         id="manual"
-        href="https://github.com/chada/biubiubiu/blob/main/doc/deployment.md#manually"
+        href="/docs/deployment/#manually"
         rel="noreferrer"
         target="_blank"
         data-text="manual"

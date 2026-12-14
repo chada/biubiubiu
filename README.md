@@ -33,7 +33,7 @@ Send notifications from any script, cron, CI pipeline, or AI agent with one HTTP
 
 ## Deploy to Cloudflare
 
-- [Use the web installer](https://biubiubiu.app/deploy/?lang=en) for a standard setup. You only need a Cloudflare account. Save the generated `MASTER_KEY` before confirming.
+- [Use the web installer](https://biubiubiu.app/deploy/?lang=en) and select **Personal** (default, free plan supported) or **Multi-user** (Workers Paid). Save the generated `MASTER_KEY` before confirming.
 - [Fork the repository](https://github.com/chada/biubiubiu/fork) to customize the code or contribute changes. Clone your fork and [deploy to Cloudflare](doc/deployment.md#manually) using Node.js 24.22+.
 
 [Setup and recovery](doc/web-installer.md) · [Contributing](CONTRIBUTING.md)
@@ -61,6 +61,8 @@ curl -X POST https://push.example.com/api/send \
 - [Bark](https://github.com/Finb/Bark)-compatible URL & `/push` endpoints ([API reference](doc/api.md#bark-compatible-endpoints)).
 
 ## Documentation
+
+[Browse the docs](https://biubiubiu.app/docs/) · [Quick start](https://biubiubiu.app/docs/start/) · [Troubleshooting](https://biubiubiu.app/docs/troubleshooting/)
 
 - [API reference](doc/api.md) · [Deployment](doc/deployment.md) · [AI agents](doc/agents.md) · [Developer events](doc/events.md) · [Platform notes](doc/platforms.md) · [Privacy](doc/privacy.md) · [Changelog](CHANGELOG.md)
 

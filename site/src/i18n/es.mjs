@@ -133,7 +133,6 @@ export default {
       { key: 'platforms', t: 'Notas por plataforma', d: 'Configuración en iOS y los límites de Web Push.' },
     ],
     readme: 'Leer el README en español',
-    note: 'La documentación detallada está en inglés.',
   },
   faq: {
     eyebrow: 'Preguntas frecuentes',
@@ -146,7 +145,7 @@ export default {
       { q: '¿Puedo usarlo como alternativa a Bark, también en Android?', a: 'Sí. biubiubiu sigue el estilo de URL y API JSON de Bark, así que tus scripts y Atajos de iOS para Bark siguen funcionando al cambiar la dirección del servidor y la clave del dispositivo, y los mensajes ahora llegan también a Android y al escritorio. Algunas opciones de Bark, como sonidos personalizados y alertas críticas con alarma, no son posibles con Web Push, pero un mensaje crítico puede repetirse hasta que lo abras.' },
       { q: '¿Cómo me avisan agentes de IA como Claude Code?', a: 'Añade el servidor MCP en <code>/mcp</code> a cualquier cliente MCP (un solo comando en Claude Code) y el agente obtiene la herramienta <code>send_notification</code> y la herramienta <code>ask_human</code>, que envía una pregunta con botones o un cuadro de respuesta y devuelve tu respuesta en cuanto contestas; las respuestas de riesgo pueden exigir una passkey (Face ID o Touch ID). También incluye una Agent Skill (se instala con <code>npx skills add chada/biubiubiu</code>) y hooks para Claude Code.' },
       { q: '¿En qué se diferencia de ntfy, Gotify o Pushover?', a: 'Pushover es un servicio alojado de pago, y ntfy o Gotify autoalojados necesitan un servidor que mantengas en marcha. biubiubiu funciona sin servidores en tu propia cuenta de Cloudflare, así que no hay nada que parchear ni mantener en línea; entrega mediante Web Push estándar sin app nativa e incluye un servidor MCP para agentes de IA. Las herramientas con soporte integrado para ntfy pueden publicar en él usando una clave de dispositivo como tema, y los mensajes críticos se repiten hasta que los confirmas, como la prioridad de emergencia de Pushover.' },
-      { q: '¿Quién puede leer mis notificaciones?', a: 'Solo tú. Los mensajes se guardan en la base de datos D1 de tu propia cuenta de Cloudflare. Con el cifrado de extremo a extremo activado, el contenido se cifra antes de enviarse y se descifra en el dispositivo, así que el servidor solo ve texto cifrado.' },
+      { q: '¿Quién puede leer mis notificaciones?', a: 'De forma predeterminada, quien administra la instancia puede leer los mensajes archivados en D1. El remitente puede cifrar el contenido antes de enviarlo para que se descifre en el dispositivo receptor. El servidor sigue viendo los datos de enrutamiento, los campos sin cifrar y las respuestas a las preguntas.' },
     ],
   },
   closing: { title: 'Tu móvil, a una petición de distancia.', lede: 'Despliega tu propio servidor push en un minuto. Gratis, de código abierto y tuyo.', notif: 'Tu servidor ya está en marcha. Esta es tu primera notificación.' },

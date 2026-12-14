@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { build } from 'vite';
 import { INDEXNOW_KEY } from './indexnow.mjs';
+import { locales } from './locales.mjs';
+import { includeDocs } from './docs.mjs';
 import { renderPage } from './src/page.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -36,17 +38,9 @@ const VERIFY = {
   'baidu-site-verification': '', // Baidu Search Resource Platform
 };
 
-const locales = [
-  { code: 'en', og: 'en_US', tag: 'en', name: 'English', short: 'EN', path: '/', readme: '' },
-  { code: 'es', og: 'es_ES', tag: 'es', name: 'Español', short: 'ES', path: '/es/', readme: 'doc/readme/README.es.md' },
-  { code: 'ja', og: 'ja_JP', tag: 'ja', name: '日本語', short: 'JA', path: '/ja/', readme: 'doc/readme/README.ja.md' },
-  { code: 'ko', og: 'ko_KR', tag: 'ko', name: '한국어', short: 'KO', path: '/ko/', readme: 'doc/readme/README.ko.md' },
-  { code: 'zh', og: 'zh_CN', tag: 'zh-Hans', name: '简体中文', short: '中文', path: '/zh/', readme: 'doc/readme/README.zh.md' },
-];
-
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'fonts'), { recursive: true });
-for (const file of ['wizard-shell.txt', 'wizard.css', 'wizard.js', 'wizard-art.js', 'wizard-i18n.js']) cpSync(join(here, 'wizard', file), join(dist, file));
+for (const file of ['wizard-shell.txt', 'wizard.css', 'wizard.js', 'wizard-art.js', 'wizard-i18n.js', 'docs-links.js']) cpSync(join(here, 'wizard', file), join(dist, file));
 
 // The app screens: the client's components rendered on the server (src/app/shots.tsx),
 // and the client's Tailwind stylesheet for the shadow roots they live in.
@@ -96,7 +90,8 @@ if (GA_ID || GTM_ID) {
     .replace(/(connect-src [^;]+)/, `$1 ${google}`)
     .replace(/(img-src [^;]+)/, `$1 ${google}`);
 }
-writeFileSync(join(dist, '_headers'), headers);
+const documentation = includeDocs(root, dist, origin);
+writeFileSync(join(dist, '_headers'), headers + documentation.headers);
 // IndexNow (Bing, Yandex, Naver, Seznam…) checks this file before accepting a submission.
 writeFileSync(join(dist, `${INDEXNOW_KEY}.txt`), INDEXNOW_KEY);
 const siteCss = readFileSync(join(src, 'styles.css'), 'utf8');
@@ -147,7 +142,7 @@ writeFileSync(
 // Every locale lists every other as an alternate, so search engines treat them as one page.
 let lastmod;
 try {
-  lastmod = execFileSync('git', ['log', '-1', '--format=%cs', '--', 'site', 'README.md', 'doc'], { cwd: root, encoding: 'utf8' }).trim();
+  lastmod = execFileSync('git', ['log', '-1', '--format=%cs', '--', 'site', 'README.md', 'doc/readme'], { cwd: root, encoding: 'utf8' }).trim();
 } catch {}
 lastmod ||= new Date().toISOString().slice(0, 10);
 const alternates = locales.map((l) => `    <xhtml:link rel="alternate" hreflang="${l.tag}" href="${origin}${l.path}"/>`);
@@ -156,7 +151,7 @@ writeFileSync(
   join(dist, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${locales
     .map((l) => `  <url>\n    <loc>${origin}${l.path}</loc>\n    <lastmod>${lastmod}</lastmod>\n${alternates.join('\n')}\n  </url>`)
-    .join('\n')}\n</urlset>\n`
+    .join('\n')}\n${documentation.sitemap}\n</urlset>\n`
 );
 
 // llms.txt (https://llmstxt.org): a map of the project for AI assistants, and llms-full.txt with
@@ -164,6 +159,9 @@ writeFileSync(
 const REPO = 'https://github.com/chada/biubiubiu';
 const RAW = 'https://raw.githubusercontent.com/chada/biubiubiu/main/';
 const docs = [
+  ['doc/events.md', 'Developer events', 'event aggregation, severity, silences'],
+  ['doc/privacy.md', 'Privacy', 'data flow, retention and deletion'],
+  ['doc/web-installer.md', 'Web installer', 'installation, upgrades and recovery'],
   ['doc/api.md', 'API reference', 'authentication, every endpoint and parameter, Bark-compatible endpoints, webhook templates, ntfy-style publishing, re-alerts, MCP, end-to-end encryption'],
   ['doc/deployment.md', 'Deployment', 'web installer and manual deployment, secrets, D1, custom domains, rate limits, accounts mode'],
   ['doc/agents.md', 'AI agents', 'MCP server setup, ask_human (typed replies, passkeys for risky answers), the notify Agent Skill, Claude Code hooks'],
@@ -180,6 +178,11 @@ biubiubiu is a free, open-source (MIT) Web Push notification server you deploy t
 
 ## Docs
 
+${locales.map(l => `[${l.name}](${origin}${l.path}docs/)`).join(' · ')}
+
+- [Documentation](${origin}/docs/): [Quick start](${origin}/docs/start/), [Integrations](${origin}/docs/integrations/), [Troubleshooting](${origin}/docs/troubleshooting/)
+- [Dashboard](${origin}/docs/console/), [Inbox](${origin}/docs/inbox/), [User accounts](${origin}/docs/accounts/)
+- [GitHub Actions alerts](${origin}/docs/ci/), [Interactive questions](${origin}/docs/questions/)
 - [README](${RAW}README.md): overview, features, quick start, sending notifications
 ${docs.map(([file, title, desc]) => `- [${title}](${RAW}${file}): ${desc}`).join('\n')}
 
