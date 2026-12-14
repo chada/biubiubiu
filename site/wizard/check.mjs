@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { readD1Migrations } from '@cloudflare/vitest-plugin';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { JSDOM } from 'jsdom';
 import { wizard } from './handler.js';
 import site from '../worker.js';
@@ -25,12 +27,44 @@ test('package contains production modules and assets without build paths or maps
   assert.ok(bundle.manifest['/sw.js']);
   assert.deepEqual(bundle.migration, { tag: 'v1', new_sqlite_classes: ['QuestionWaiter'] });
   assert.deepEqual(bundle.objects, [{ name: 'QUESTION_WAITER', class_name: 'QuestionWaiter' }]);
-  assert.equal(bundle.ratelimits.length, 4);
+  assert.deepEqual(bundle.ratelimits.map(limit => limit.name).sort(),
+    ['ACCOUNT_LIMITER', 'AUTH_LIMITER', 'RECOVERY_LIMITER', 'SEND_LIMITER']);
   assert.deepEqual(bundle.crons, ['* * * * *', '17 * * * *']);
   assert.doesNotMatch(JSON.stringify(bundle), /fixture@example\.com|biu-fixture|00000000-0000-4000-8000-000000000067/);
   assert.ok(bundle.manifest['/manifest.json']);
   assert.ok(!JSON.stringify(bundle).includes(process.cwd()));
   for (const path of Object.keys({ ...bundle.modules, ...bundle.manifest })) assert.doesNotMatch(path, /\.map$|\.dev\.vars/);
+});
+
+test('the packaged accounts Worker initializes exactly one administrator with the wizard key', async t => {
+  const instance = 'https://' + input.name + '.sample.workers.dev';
+  const worker = new Miniflare(convertV4MiniflareOptions({
+    port: 0,
+    compatibilityDate: bundle.compatibility_date,
+    compatibilityFlags: bundle.compatibility_flags,
+    modules: Object.entries(bundle.modules).map(([path, contents]) => ({ type: 'ESModule', path, contents })),
+    bindings: { AUTH_MODE: 'accounts', MASTER_KEY: input.key },
+    ratelimits: Object.fromEntries(bundle.ratelimits.map(({ name, ...limit }) => [name, limit])),
+    d1Databases: ['DB'],
+    durableObjects: { QUESTION_WAITER: { className: 'QuestionWaiter', useSQLite: true } },
+  }));
+  t.after(() => worker.dispose());
+  const db = await worker.getD1Database('DB');
+  const migrations = await readD1Migrations('migrations');
+  assert.deepEqual(bundle.migrations.map(m => m.name), migrations.map(m => m.name));
+  for (const { queries } of migrations) await db.batch(queries.map(sql => db.prepare(sql)));
+  const mode = async () => (await worker.dispatchFetch(instance + '/api/account/mode')).json();
+  const bootstrap = masterKey => worker.dispatchFetch(instance + '/api/account/bootstrap', {
+    method: 'POST', headers: { Origin: instance, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ masterKey, email: 'admin@example.com', name: 'Admin', password: 'local-test-password' }),
+  });
+  assert.equal((await mode()).hasUsers, false);
+  assert.equal((await bootstrap('wrong')).status, 401);
+  const created = await bootstrap(input.key);
+  assert.equal(created.status, 200);
+  assert.equal((await created.json()).user.role, 'admin');
+  assert.equal((await mode()).hasUsers, true);
+  assert.equal((await bootstrap(input.key)).status, 409);
 });
 
 test('short installer URL preserves language and private testing is the default', async () => {
@@ -102,7 +136,7 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   const uuid = '12345678-1234-1234-1234-123456789abc';
   const script = '/workers/scripts/' + input.name;
   const jwt = 'header.e30.signature';
-  let current, fail, writes = 0;
+  let current, fail, duringUpload, writes = 0;
   const metadata = [];
   const ok = result => Response.json({ success: true, result });
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
@@ -122,6 +156,7 @@ test('install, collision, upgrade, migration guard and partial publish failure',
     if (path === script + '/assets-upload-session') return ok({ jwt, buckets: [Object.keys(bundle.assets)] });
     if (path === '/workers/assets/upload?base64=true') {
       assert.equal([...opts.body.keys()].length, Object.keys(bundle.assets).length);
+      duringUpload?.();
       return ok({ jwt: 'complete' });
     }
     if (path === '/d1/database') return ok({ uuid });
@@ -170,7 +205,19 @@ test('install, collision, upgrade, migration guard and partial publish failure',
   assert.deepEqual(metadata[1].bindings.find(b => b.name === 'MASTER_KEY'), { name: 'MASTER_KEY', type: 'inherit' });
   assert.ok(!metadata[1].migrations);
   fail = undefined;
-  db.exec("CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('kept')");
+  db.exec(`
+    INSERT INTO users (id, name, email, role) VALUES ('u1', 'Admin', 'admin@example.com', 'admin');
+    INSERT INTO accounts (id, account_id, provider_id, user_id, password, updated_at)
+      VALUES ('a1', 'u1', 'credential', 'u1', 'stored-hash', 1);
+  `);
+  const readAdmin = () => db.prepare(`
+    SELECT users.email, users.role, accounts.password FROM users JOIN accounts ON users.id = accounts.user_id
+    WHERE users.id = 'u1'
+  `).get();
+  const admin = readAdmin();
+  assert.equal(admin.role, 'admin');
+  // The settings API may return the same bindings in a different order.
+  duringUpload = () => { current = { bindings: [...current.bindings].reverse() }; };
   for (const mode of [undefined, 'master', 'accounts']) {
     current = { bindings: mode ? [...original.bindings, binding(mode)] : original.bindings };
     assert.equal((await (await install(upgrade)).json()).authMode, mode ?? 'master');
@@ -178,9 +225,23 @@ test('install, collision, upgrade, migration guard and partial publish failure',
     assert.deepEqual(bindings.find(b => b.name === 'AUTH_MODE'), mode && binding(mode));
     assert.deepEqual(bindings.find(b => b.name === 'DB'), { name: 'DB', type: 'd1', id: uuid });
     assert.deepEqual(bindings.find(b => b.name === 'MASTER_KEY'), { name: 'MASTER_KEY', type: 'inherit' });
-    assert.equal(db.prepare('SELECT value FROM sentinel').get().value, 'kept');
+    assert.deepEqual(readAdmin(), admin);
   }
   const before = metadata.length;
+  for (const latest of [
+    [...original.bindings, binding('master')],
+    original.bindings,
+    [...original.bindings, binding('accounts'), { name: 'NEW_SECRET', type: 'secret_text' }],
+    current.bindings.map(b => b.name === 'DB' ? { ...b, id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } : b),
+  ]) {
+    current = { bindings: [...original.bindings, binding('accounts')] };
+    duringUpload = () => { current = { bindings: latest }; };
+    assert.deepEqual(await (await install(upgrade)).json(), { stage: 'changed' });
+    assert.equal(metadata.length, before);
+    assert.deepEqual(readAdmin(), admin);
+  }
+  duringUpload = undefined;
+  current = original;
   db.exec("INSERT INTO d1_migrations (name) VALUES ('future.sql')");
   assert.deepEqual(await (await install(upgrade)).json(), { stage: 'schema' });
   assert.equal(metadata.length, before);
@@ -205,6 +266,8 @@ test('valid callback requires saving a fresh key and clears it even on failure',
     ? Response.json({ version }) : Response.json({ stage: 'worker' }, { status: 502 }));
   await import('./wizard.js?confirm');
   assert.equal(get('confirm').hidden, false);
+  assert.equal(get('authSelection').textContent, 'Sign-in mode · Personal');
+  assert.equal(get('authCost').hidden, true);
   assert.equal(get('install').disabled, true);
   assert.equal(sessionStorage.length, 0);
   assert.equal(calls.mock.callCount(), 1);
@@ -373,12 +436,16 @@ test('copy feedback stays on the button and deployment advances only on a verifi
 });
 
 test('partial publication returns to account review in update mode without resubmitting', async t => {
-  const get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
+  let get = wizardPage(t, '/deploy/callback?state=ok&code=private-code');
   const { account, name, version, verifier } = input;
   sessionStorage.setItem('biubiubiu:oauth', JSON.stringify({ account, name, version, verifier,
     lang: 'en', upgrade: false, authMode: 'accounts', state: 'ok', expires: Date.now() + 60000 }));
-  const calls = t.mock.method(globalThis, 'fetch', async path => path === '/deploy/config'
-    ? Response.json({ version }) : Response.json({ stage: 'publish' }, { status: 502 }));
+  const config = { ...JSON.parse(env.WIZARD_OAUTH), version };
+  const calls = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path === '/deploy/config') return Response.json(config);
+    if (!JSON.parse(options.body).upgrade) return Response.json({ stage: 'publish' }, { status: 502 });
+    return Response.json({ address: 'https://' + name + '.sample.workers.dev', authMode: 'accounts' });
+  });
   await import('./wizard.js?retry');
   get('saved').click();
   await get('install').onclick();
@@ -394,6 +461,27 @@ test('partial publication returns to account review in update mode without resub
   get('next').click();
   assert.equal(get('authorize').hidden, false);
   assert.equal(calls.mock.callCount(), 2);
+  const assign = t.mock.fn();
+  globalThis.location = { origin, assign };
+  await get('authorize').onclick();
+  const pending = JSON.parse(sessionStorage.getItem('biubiubiu:oauth'));
+  assert.equal(pending.upgrade, true);
+  assert.ok(!Object.hasOwn(pending, 'authMode') && !Object.hasOwn(pending, 'key'));
+  const state = new URL(assign.mock.calls[0].arguments[0]).searchParams.get('state');
+  get = wizardPage(t, '/deploy/callback?code=fresh-code&state=' + state);
+  sessionStorage.setItem('biubiubiu:oauth', JSON.stringify(pending));
+  await import('./wizard.js?retryCallback');
+  assert.equal(get('secret').hidden, true);
+  assert.equal(get('saved').checked, false);
+  get('saved').click();
+  await get('install').onclick();
+  const body = JSON.parse(calls.mock.calls.at(-1).arguments[1].body);
+  assert.equal(body.upgrade, true);
+  assert.equal(body.code, 'fresh-code');
+  assert.equal(body.name, name);
+  assert.equal(body.account, account);
+  assert.ok(!Object.hasOwn(body, 'authMode') && !Object.hasOwn(body, 'key'));
+  assert.equal(get('open').href, 'https://' + name + '.sample.workers.dev/admin');
 });
 
 test('multi-user selection survives language changes, account review and the OAuth round trip', async t => {
@@ -421,9 +509,15 @@ test('multi-user selection survives language changes, account review and the OAu
     get('language').onchange();
     assert.equal(get('authMode').selectedOptions[0].textContent, t.accounts);
     assert.match(get('paid').textContent, /Workers Paid/);
+    get('next').click();
+    assert.equal(get('authSelection').textContent, t.authLabel + ' · ' + t.accounts);
+    assert.equal(get('authCost').hidden, false);
+    get('back').click();
   }
   get('next').click();
-  assert.match(get('authSummary').textContent, /Workers Paid/);
+  assert.equal(get('authSelection').textContent, messages.es.authLabel + ' · ' + messages.es.accounts);
+  assert.equal(get('authCost').hidden, false);
+  assert.match(get('authCost').textContent, /Workers Paid/);
   await get('authorize').onclick();
   const pending = sessionStorage.getItem('biubiubiu:oauth');
   assert.equal(JSON.parse(pending).authMode, 'accounts');
@@ -432,7 +526,9 @@ test('multi-user selection survives language changes, account review and the OAu
   sessionStorage.setItem('biubiubiu:oauth', pending);
   await import('./wizard.js?accounts');
   assert.equal(get('install').disabled, true);
-  assert.match(get('authSummary').textContent, /Workers Paid/);
+  assert.equal(get('authSelection').textContent, messages.es.authLabel + ' · ' + messages.es.accounts);
+  assert.equal(get('authCost').hidden, false);
+  assert.match(get('authCost').textContent, /Workers Paid/);
   assert.ok(get('intro').textContent.includes(messages.es.accountsHint));
   const key = get('key').value;
   assert.match(key, /^[a-f0-9]{64}$/);

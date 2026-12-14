@@ -109,7 +109,10 @@
                 <span data-icon="db"></span>D1<span id="database"></span>
                 <strong data-text="write"></strong>
               </div>
-              <div id="authSummary"></div>
+              <div id="authSummary">
+                <div id="authSelection"></div>
+                <small id="authCost" data-text="paid" hidden></small>
+              </div>
             </div>
             <div id="review" class="fields" hidden>
               <div class="tip" data-text="warning"></div>

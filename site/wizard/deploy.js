@@ -5,6 +5,14 @@ function check(value) {
   if (!value) throw Error('Unexpected Cloudflare response');
 }
 
+// Compare settings without depending on binding order or JSON key order.
+function bindingSnapshot(bindings) {
+  return JSON.stringify([...bindings].sort((a, b) => a.name.localeCompare(b.name)), (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
+}
+
 async function uploadAssets(api, script, bundle) {
   const { buckets, jwt } = await api(script + '/assets-upload-session', 'POST', { manifest: bundle.manifest });
   check(jwt && Array.isArray(buckets));
@@ -134,6 +142,13 @@ export async function deploy({ account, name, upgrade, key, authMode }, token, b
   form.set('metadata', JSON.stringify(metadata));
   for (const [path, code] of Object.entries(bundle.modules))
     form.set(path, new Blob([code], { type: 'application/javascript+module' }), path);
+  if (upgrade) {
+    // Uploads and migrations can take time. Recheck immediately before replacing the Worker.
+    progress('changed');
+    const latest = await api(script + '/settings');
+    check(latest && bindingSnapshot(latest.bindings) === bindingSnapshot(current.bindings));
+    progress('worker');
+  }
   check(await api(script, 'PUT', form));
   progress('cron');
   const { schedules } = await api(script + '/schedules', 'PUT', bundle.crons.map(cron => ({ cron })));

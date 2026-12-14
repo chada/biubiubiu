@@ -168,12 +168,9 @@ function render() {
   $('details').hidden = step !== 1;
   $('authChoice').hidden = upgrade;
   $('authMode').value = authMode;
-  $('authSummary').textContent =
-    upgrade && message !== 'published'
-      ? t.updateHint
-      : authMode === 'accounts' && message !== 'published'
-        ? t.paid
-        : t[authMode];
+  $('authSelection').textContent =
+    upgrade && message !== 'published' ? t.updateHint : t.authLabel + ' · ' + t[authMode];
+  $('authCost').hidden = upgrade || authMode !== 'accounts' || message === 'published';
   $('visit').textContent = authMode === 'accounts' ? t.admin : t.visit;
   $('hint').textContent = upgrade ? [t.existing, t.upgradeOnly, t.backup].join(' ') : t.generated;
   $('summary').hidden = step < 2 || !$('worker').textContent;
@@ -362,6 +359,7 @@ function confirmInstall() {
         'package',
         'domain',
         'identity',
+        'changed',
         'assets',
         'database',
         'schema',
