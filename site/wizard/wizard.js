@@ -25,12 +25,13 @@ let lang = Object.hasOwn(messages, preference) ? preference : 'en';
 let config,
   step = 0,
   upgrade = false,
+  authMode = 'master',
   message = '',
   busy = false;
 const generated = 'biu-' + random(6);
 const code = params.get('code');
-const validAccount = (value) => /^[a-f0-9]{32}$/.test(value);
-const validName = (value) => /^biu-[a-f0-9]{12}$/.test(value);
+const validAccount = (value) => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const validName = (value) => typeof value === 'string' && /^biu-[a-f0-9]{12}$/.test(value);
 const systemDark = browser.matchMedia?.('(prefers-color-scheme: dark)');
 const dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : systemDark?.matches);
 function showTheme() {
@@ -50,7 +51,8 @@ for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = ico(el
 
 function status(key) {
   message = key;
-  $('status').textContent = messages[lang][key] || '';
+  const success = authMode === 'accounts' ? (upgrade ? 'updatedAccounts' : 'publishedAccounts') : 'published';
+  $('status').textContent = messages[lang][key === 'published' ? success : key] || '';
   $('status').classList.toggle('error', !!key && key !== 'published');
 }
 
@@ -152,18 +154,25 @@ function render() {
     t.startHint,
     t.connectHint,
     t.accessHint,
-    upgrade ? t.replace : t.secureHint + ' ' + t.forward,
+    upgrade ? t.replace : (authMode === 'accounts' ? t.accountsHint : t.secureHint) + ' ' + t.forward,
     '',
   ][step];
   if (busy) {
     $('heading').textContent = t.busy;
     $('intro').textContent = t.busyHint;
   }
+  if (step === 3 && upgrade) $('intro').textContent += ' ' + t.avoidChanges;
   $('private').hidden = !config?.privateClient || step >= 3;
   $('mode').hidden = step !== 0;
   $('new').setAttribute('aria-pressed', String(!upgrade));
   $('upgrade').setAttribute('aria-pressed', String(upgrade));
   $('details').hidden = step !== 1;
+  $('authChoice').hidden = upgrade;
+  $('authMode').value = authMode;
+  $('authSelection').textContent =
+    upgrade && message !== 'published' ? t.updateHint : t.authLabel + ' · ' + t[authMode];
+  $('authCost').hidden = upgrade || authMode !== 'accounts' || message === 'published';
+  $('visit').textContent = authMode === 'accounts' ? t.admin : t.visit;
   $('hint').textContent = upgrade ? [t.existing, t.upgradeOnly, t.backup].join(' ') : t.generated;
   $('summary').hidden = step < 2 || !$('worker').textContent;
   $('review').hidden = step !== 2;
@@ -199,9 +208,13 @@ $('language').onchange = () => {
 function selectMode(update) {
   if (upgrade !== update || !$('name').value) $('name').value = update ? '' : generated;
   upgrade = update;
+  if (upgrade) authMode = 'master';
   $('name').readOnly = !upgrade;
   render();
 }
+$('authMode').onchange = () => {
+  authMode = $('authMode').value;
+};
 $('new').onclick = () => selectMode(false);
 $('upgrade').onclick = () => selectMode(true);
 $('back').onclick = () => go(step - 1);
@@ -259,6 +272,7 @@ $('authorize').onclick = async () => {
         account,
         name,
         upgrade,
+        authMode: upgrade ? undefined : authMode,
         verifier,
         state,
         lang,
@@ -295,11 +309,16 @@ function confirmInstall() {
     !validAccount(pending.account) ||
     !validName(pending.name) ||
     typeof pending.upgrade !== 'boolean' ||
+    (pending.upgrade
+      ? pending.authMode !== undefined
+      : ![undefined, 'master', 'accounts'].includes(pending.authMode)) ||
+    typeof pending.verifier !== 'string' ||
     !/^[a-f0-9]{64}$/.test(pending.verifier)
   )
     return go(4, 'oauth');
   const { account, name, verifier, version } = pending;
   upgrade = pending.upgrade;
+  authMode = pending.authMode ?? 'master';
   showTarget(account, name);
   $('saved').checked = false;
   $('saved').onchange = () => {
@@ -318,6 +337,7 @@ function confirmInstall() {
       verifier,
       code,
       version,
+      authMode: upgrade ? undefined : authMode,
       key: upgrade ? undefined : $('key').value,
     });
     $('key').value = '';
@@ -340,6 +360,7 @@ function confirmInstall() {
         'package',
         'domain',
         'identity',
+        'changed',
         'assets',
         'database',
         'schema',
@@ -351,12 +372,16 @@ function confirmInstall() {
       if (!response.ok) return go(4, errors.includes(result.stage) ? result.stage : 'unknown');
       const url = new URL(result.address);
       if (
+        !['master', 'accounts'].includes(result.authMode) ||
+        (!upgrade && result.authMode !== authMode) ||
         url.protocol !== 'https:' ||
         !url.hostname.startsWith(name + '.') ||
         !url.hostname.endsWith('.workers.dev')
       )
         return go(4, 'unknown');
-      $('open').href = $('address').textContent = url.origin;
+      authMode = result.authMode;
+      $('address').textContent = url.origin;
+      $('open').href = url.origin + (authMode === 'accounts' ? '/admin' : '/');
       go(4, 'published');
     } catch {
       busy = false;
