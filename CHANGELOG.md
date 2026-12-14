@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/chada/biubiubiu/compare/v0.2.2...v0.2.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* recover missing push subscriptions for verified devices ([#62](https://github.com/chada/biubiubiu/issues/62)) ([e225cf9](https://github.com/chada/biubiubiu/commit/e225cf90ba545e4aab971327ac14a657946a3993))
+
 ## [0.2.2](https://github.com/chada/biubiubiu/compare/v0.2.1...v0.2.2) (2026-12-12)
 
 
