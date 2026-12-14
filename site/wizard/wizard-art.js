@@ -107,6 +107,15 @@ export function celebrate() {
 
   const colors = ['#435bff', '#27c5ec', '#ffb52e', '#19bd83', '#ff668c', '#9772ff'];
   const random = (min, max) => min + Math.random() * (max - min);
+  // Share centered outlines across frames, with more paper strips than accents.
+  const strip = new Path2D('M-3 -7H3V7H-3Z');
+  const square = new Path2D('M-5 -5H5V5H-5Z');
+  const disc = new Path2D();
+  disc.arc(0, 0, 5, 0, 2 * Math.PI);
+  const triangle = new Path2D('M0 -7L6 4H-6Z');
+  const sparkle = new Path2D('M0 -9Q1 -1 8 0Q1 1 0 9Q-1 1 -8 0Q-1 -1 0 -9Z');
+  const ribbon = new Path2D('M-4 -11C8 -4 -8 4 4 11L0 12C-12 5 4 -3 -8 -10Z');
+  const shapes = [strip, strip, strip, square, square, disc, disc, triangle, sparkle, ribbon];
   const count = Math.min(154, Math.round(60 + width / 14));
   const pieces = Array.from({ length: count }, (_, i) => ({
     side: i % 2,
@@ -118,8 +127,8 @@ export function celebrate() {
     phase: random(0, Math.PI * 2),
     spin: random(-5, 5),
     flutter: random(5, 11),
-    size: random(4, 9) * Math.min(1, width / 560 + 0.25),
-    length: random(1, 2.6),
+    shape: shapes[Math.floor(Math.random() * shapes.length)],
+    size: random(0.45, 1.55) * Math.min(1, width / 560 + 0.25),
     color: colors[Math.floor(Math.random() * colors.length)],
   }));
 
@@ -142,10 +151,10 @@ export function celebrate() {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(p.phase + p.spin * (travel + t * 0.45) + 0.45 * Math.sin(wave));
-      ctx.scale(Math.cos(wave + travel * 5), 1);
+      ctx.scale(p.size * Math.cos(wave + travel * 5), p.size);
       ctx.fillStyle = p.color;
       ctx.globalAlpha = Math.min(1, (4.5 - elapsed) / 0.8, (1.04 - y / height) * 6);
-      ctx.fillRect(-p.size / 2, (-p.size * p.length) / 2, p.size, p.size * p.length);
+      ctx.fill(p.shape);
       ctx.restore();
     }
     requestAnimationFrame(draw);
