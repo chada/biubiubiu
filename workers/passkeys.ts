@@ -98,7 +98,9 @@ export async function registrationOptions(env: Env, request: Request, owner: str
   return options;
 }
 
-export async function verifyRegistration(env: Env, request: Request, owner: string, body: { response?: RegistrationResponseJSON; name?: unknown } | null): Promise<{ credential: CredentialRow } | { error: string }> {
+export type RegistrationBody = { response?: RegistrationResponseJSON; name?: unknown };
+
+export async function verifyRegistration(env: Env, request: Request, owner: string, body: RegistrationBody | null): Promise<{ credential: CredentialRow } | { error: string }> {
   const response = body?.response;
   const challenge = signedChallenge(response?.response?.clientDataJSON);
   const row = challenge ? await takeChallenge(env.DB, challenge) : null;
@@ -198,7 +200,7 @@ passkeyAdminApi.post('/api/admin/passkeys/register/options', requireScope('admin
 passkeyAdminApi.post('/api/admin/passkeys/register', requireScope('admin'), async (c) => {
   const result = adminOwner(c.env, c.get('principal'));
   if (!('owner' in result)) return ownerError(result);
-  const verified = await verifyRegistration(c.env, c.req.raw, result.owner, await c.req.json().catch(() => null));
+  const verified = await verifyRegistration(c.env, c.req.raw, result.owner, await c.req.json<RegistrationBody>().catch(() => null));
   return 'error' in verified ? errorResponse(400, verified.error) : c.json({ success: true, passkey: publicCredential(verified.credential) });
 });
 
