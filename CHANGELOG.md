@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/chada/biubiubiu/compare/v0.3.0...v0.3.1) (2026-12-14)
+
+
+### Features
+
+* **deploy:** The web installer now shows copy and deployment progress, offers a direct link to the published instance, and helps you retry a partial deployment in update mode ([#70](https://github.com/chada/biubiubiu/pull/70)). Existing instances do not need an update for these changes.
+
 ## [0.3.0](https://github.com/chada/biubiubiu/compare/v0.2.3...v0.3.0) (2026-12-14)
 
 
