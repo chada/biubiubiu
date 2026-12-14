@@ -91,35 +91,64 @@ export function showStack(figure, step, upgrade, failed, busy) {
 }
 
 export function celebrate() {
-  if (
-    !document.body.animate ||
-    !document.defaultView.matchMedia('(prefers-reduced-motion: no-preference)').matches
-  )
-    return;
-  const burst = document.createElement('div');
-  burst.className = 'confetti';
-  burst.setAttribute('aria-hidden', 'true');
-  document.body.append(burst);
-  const colors = ['#5365ff', '#22d3ee', '#ffb82e', '#19bd83', '#ff668c'];
-  for (let i = 0; i < 80; i++) {
-    const piece = document.createElement('i');
-    piece.style.background = colors[i % colors.length];
-    burst.append(piece);
-    const side = i % 2 ? 1 : -1;
-    const x = side * (46 - Math.random() * 55);
-    const y = -15 - Math.random() * 42;
-    piece.animate(
-      [
-        { transform: `translate(${side * 50}vw, 15vh)`, easing: 'ease-out' },
-        {
-          transform: `translate(${x}vw, ${y}vh) rotate(360deg) rotateX(240deg)`,
-          offset: 0.36,
-          easing: 'ease-in',
-        },
-        { transform: `translate(${x - side * 15}vw, 55vh) rotate(810deg) rotateX(700deg)` },
-      ],
-      { duration: 1500 + Math.random() * 850, delay: Math.random() * 280, fill: 'both' },
-    );
+  const motion = document.defaultView.matchMedia?.('(prefers-reduced-motion: no-preference)');
+  if (!motion?.matches) return;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'confetti';
+  canvas.setAttribute('aria-hidden', 'true');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  document.body.append(canvas);
+  const { clientWidth: width, clientHeight: height } = canvas;
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  ctx.scale(scale, scale);
+
+  const colors = ['#435bff', '#27c5ec', '#ffb52e', '#19bd83', '#ff668c', '#9772ff'];
+  const random = (min, max) => min + Math.random() * (max - min);
+  const count = Math.min(154, Math.round(60 + width / 14));
+  const pieces = Array.from({ length: count }, (_, i) => ({
+    side: i % 2,
+    delay: random(0, 0.12) + (i % 2) * 0.08 + (i % 3 === 0 ? 0.21 : 0),
+    reach: random(0.1, 0.81),
+    lift: random(0.73, 1.27),
+    fall: random(0.24, 0.43),
+    drag: random(3.2, 5),
+    phase: random(0, Math.PI * 2),
+    spin: random(-5, 5),
+    flutter: random(5, 11),
+    size: random(4, 9) * Math.min(1, width / 560 + 0.25),
+    length: random(1, 2.6),
+    color: colors[Math.floor(Math.random() * colors.length)],
+  }));
+
+  const start = performance.now();
+  function draw(now) {
+    const elapsed = (now - start) / 1000;
+    if (!motion.matches || elapsed >= 4.5 || !canvas.isConnected) return canvas.remove();
+    ctx.clearRect(0, 0, width, height);
+    for (const p of pieces) {
+      const t = elapsed - p.delay;
+      if (t < 0) continue;
+      // Drag dissipates the launch impulse, leaving a slow, steady fall.
+      const travel = 1 - Math.exp(-p.drag * t);
+      const wave = p.phase + t * p.flutter;
+      const drift = Math.sin(wave * 0.55) * travel * Math.min(width * 0.055, 38);
+      const x = width * (p.side + (p.side ? -1 : 1) * (p.reach * travel - 0.02)) + drift;
+      const y = height * (0.82 - p.lift * travel + p.fall * t) + 8 * Math.sin(wave);
+      if (y > height + 25) continue;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(p.phase + p.spin * (travel + t * 0.45) + 0.45 * Math.sin(wave));
+      ctx.scale(Math.cos(wave + travel * 5), 1);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = Math.min(1, (4.5 - elapsed) / 0.8, (1.04 - y / height) * 6);
+      ctx.fillRect(-p.size / 2, (-p.size * p.length) / 2, p.size, p.size * p.length);
+      ctx.restore();
+    }
+    requestAnimationFrame(draw);
   }
-  setTimeout(() => burst.remove(), 2700);
+  requestAnimationFrame(draw);
 }
