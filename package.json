@@ -17,8 +17,8 @@
     "build": "react-router build",
     "dev": "react-router dev",
     "deploy": "npm run build && npm run db:migrate && cf deploy --prebuilt",
-    "db:migrate": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
-    "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
+    "db:migrate": "node scripts/migrate.mjs --remote",
+    "db:migrate:local": "node scripts/migrate.mjs --local",
     "db:generate": "drizzle-kit generate",
     "typecheck": "react-router typegen && tsc -b",
     "setup": "node scripts/setup.mjs",
@@ -28,11 +28,12 @@
     "test:client": "vitest run --config vitest.client.config.ts",
     "test:watch": "vitest",
     "site:build": "node site/build.mjs",
-    "site:dev": "node site/build.mjs && wrangler dev -c site/wrangler.jsonc",
+    "site:dev": "node site/build.mjs && cd site && vite",
     "site:package": "node site/wizard/package.mjs",
-    "site:prepare": "BIUBIUBIU_CONFIG=wrangler.jsonc npm run build && npm run site:build && npm run site:package && node --test site/wizard/check.mjs",
+    "site:prepare": "BIUBIUBIU_GENERIC=1 npm run build && npm run site:build && npm run site:package && node --test site/wizard/check.mjs && npm run site:bundle",
+    "site:bundle": "cd site && vite build",
     "site:deploy": "npm run site:prepare && npm run site:publish",
-    "site:publish": "wrangler deploy -c site/wrangler.jsonc && node site/indexnow.mjs",
+    "site:publish": "cd site && cf deploy --prebuilt && node indexnow.mjs",
     "site:indexnow": "node site/indexnow.mjs",
     "video:render": "node site/video/render.mjs",
     "video:studio": "remotion studio site/video/index.ts --config site/video/remotion.config.ts"
@@ -85,15 +86,13 @@
     "cf": "^1.1.0",
     "drizzle-kit": "0.31.11",
     "jsdom": "^31.2.0",
-    "jsonc-parser": "^3.3.1",
     "remotion": "4.0.549",
     "shadcn": "^4.24.1",
     "sharp": "^0.35.6",
     "tailwindcss": "^4.2.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.173.1"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "@esbuild-kit/core-utils": {

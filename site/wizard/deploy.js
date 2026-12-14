@@ -10,7 +10,7 @@ async function uploadAssets(api, script, bundle) {
   check(jwt && Array.isArray(buckets));
   if (!buckets.flat().length) return jwt;
   let completion;
-  // As in Wrangler, newer upload sessions may request one raw file per request.
+  // Newer upload sessions may request one raw file per request.
   const payload = jwt.split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
   const single = JSON.parse(atob(payload)).wrangler_single_asset_uploads === true;
   const groups = single ? buckets.flat().map(hash => [hash]) : buckets;

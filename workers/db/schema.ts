@@ -1,6 +1,6 @@
 /**
  * The whole D1 schema. Drizzle Kit diffs this file to write migrations/*.sql, which
- * `wrangler d1 migrations apply` runs; never use drizzle-kit migrate or push.
+ * `cf d1 migrations apply` runs; never use drizzle-kit migrate or push.
  *
  * Tables up to 0005 are the hand-written baseline and must match those migrations exactly.
  * The Better Auth tables follow `npx @better-auth/cli generate --config auth.cli.ts`.

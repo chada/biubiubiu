@@ -34,6 +34,6 @@ The feature fails closed without configuration. Do not put a Cloudflare API toke
 
 ## Local verification
 
-Run `npm ci`, then `npm run site:prepare` from the repository root. This builds with the generic config, assembles the public package, and exercises the handler against stub HTTP responses and actual migrations in local SQLite. Run `npx wrangler dev --local -c site/wrangler.jsonc` to inspect the unavailable state. The installer accepts installation requests only on the production origin. Offline tests do not establish live OAuth or Cloudflare compatibility.
+Run `npm ci`, then `npm run site:prepare` from the repository root. This builds with the generic config, assembles the public package, and exercises the handler against stub HTTP responses and actual migrations in local SQLite. Run `npm run site:dev` to inspect the unavailable state. The installer accepts installation requests only on the production origin. Offline tests do not establish live OAuth or Cloudflare compatibility.
 
 The site workflow builds without deploy credentials. The app package includes Worker modules, public assets, SQL and an allowlist of runtime settings. Review new bindings, asset types and Durable Object migrations before changing the app. The installer only implements the v1 QuestionWaiter migration.

@@ -50,9 +50,7 @@ async function createDevVars() {
   console.log('Wrote .dev.vars with a new master key and VAPID key pair (values are in that file).');
 }
 
-console.log('\nFor production, set the master key as a Worker secret (use a separate production key):\n');
-console.log('  node scripts/wrangler.mjs secret put MASTER_KEY');
-console.log('\nThe VAPID keys are optional in production: without them the Worker generates a pair');
-console.log('on first use and keeps it in D1. To bring your own, also run:\n');
-console.log('  node scripts/wrangler.mjs secret put VAPID_PUBLIC_KEY');
-console.log('  node scripts/wrangler.mjs secret put VAPID_PRIVATE_KEY');
+console.log('Use a separate production MASTER_KEY in .env.deploy.');
+console.log('To supply your own production VAPID pair, include VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY there.');
+console.log('Otherwise the Worker generates a pair on first use and keeps it in D1.');
+console.log('Deploy with npm run deploy -- --secrets-file .env.deploy');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -24,24 +24,10 @@ test('setup preserves existing settings and never prints key assignments', (t) =
   assert.ok(readFileSync(file, 'utf8') === original);
 });
 
-test('secret and D1 commands use explicit, local, then default config', (t) => {
-  const cwd = sandbox(t, 'wrangler.mjs');
-  copyFileSync(new URL('config-path.mjs', import.meta.url), join(cwd, 'scripts/config-path.mjs'));
-  // Record arguments without calling Cloudflare.
-  const stub = join(cwd, 'node_modules', 'wrangler');
-  mkdirSync(stub, { recursive: true });
-  writeFileSync(join(stub, 'package.json'), JSON.stringify({ bin: { wrangler: 'cli.cjs' } }));
-  writeFileSync(join(stub, 'cli.cjs'), 'console.log(JSON.stringify(process.argv.slice(2)))');
-  function check(args, expected, override = '') {
-    const result = execFileSync(process.execPath, ['scripts/wrangler.mjs', ...args], {
-      cwd, encoding: 'utf8', env: { ...process.env, BIUBIUBIU_CONFIG: override },
-    });
-    assert.deepEqual(JSON.parse(result), [...args, '--config', join(cwd, expected)]);
-  }
-  const secret = ['secret', 'put', 'MASTER_KEY'];
-  check(secret, 'wrangler.jsonc');
-  writeFileSync(join(cwd, 'wrangler.local.jsonc'), '{}');
-  check(secret, 'wrangler.local.jsonc');
-  check(['d1', 'migrations', 'apply', 'DB', '--local'], 'wrangler.local.jsonc');
-  check(secret, 'demo config.jsonc', 'demo config.jsonc');
+test('remote migrations fail closed without personal settings', () => {
+  const result = spawnSync(process.execPath, ['scripts/migrate.mjs', '--remote'], {
+    encoding: 'utf8', env: { ...process.env, BIUBIUBIU_GENERIC: '1' },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Set databaseId/);
 });

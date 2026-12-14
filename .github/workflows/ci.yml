@@ -34,8 +34,10 @@ jobs:
             exit 1
           fi
       - run: npm run typecheck
+      - run: npm run db:migrate:local
       - run: npm test
       - name: Check personal and generic builds with cf deploy --dry-run
         run: node scripts/check-deploy.mjs
       - run: npm run site:build
       - run: npm run site:package && node --test site/wizard/check.mjs
+      - run: npm run site:bundle && cd site && npx cf deploy --prebuilt --dry-run

@@ -1,8 +1,6 @@
 name: Deploy app
 
 # Deploys the project's own instance (push.biubiubiu.app) when the app changes on main.
-# Its personal wrangler config lives in the WRANGLER_LOCAL_JSONC secret, as wrangler.local.jsonc
-# does on a laptop. Forks skip this; see doc/deployment.md for self-hosting options.
 on:
   push:
     branches: [main]
@@ -11,13 +9,11 @@ on:
       - workers/**
       - migrations/**
       - public/**
-      # Compiled into the build (version, commit) and used to pick the wrangler config.
       - scripts/build-info.mjs
-      - scripts/wrangler.mjs
+      - scripts/migrate.mjs
       - package.json
       - package-lock.json
-      - wrangler.jsonc
-      - scripts/config-path.mjs
+      - scripts/settings.mjs
       - cloudflare.config.ts
       - vite.config.ts
       - react-router.config.ts
@@ -47,18 +43,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Write wrangler.local.jsonc
-        env:
-          WRANGLER_LOCAL_JSONC: ${{ secrets.WRANGLER_LOCAL_JSONC }}
-        run: |
-          test -n "$WRANGLER_LOCAL_JSONC" || { echo "::error::Set the WRANGLER_LOCAL_JSONC secret"; exit 1; }
-          printf '%s\n' "$WRANGLER_LOCAL_JSONC" > wrangler.local.jsonc
-      # Applies pending D1 migrations, builds, and deploys.
       - name: Deploy app
         env:
+          BIUBIUBIU_SETTINGS: ${{ secrets.BIUBIUBIU_SETTINGS }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          test -n "$BIUBIUBIU_SETTINGS" || { echo "::error::Set BIUBIUBIU_SETTINGS"; exit 1; }
           if [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           fi

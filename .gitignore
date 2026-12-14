@@ -8,8 +8,9 @@
 
 # Cloudflare
 .mf
-.wrangler
-/.cloudflare/
+.cloudflare/
+# cf CLI cache
+**/.wrangler/cache/
 
 # Local environment files and credentials
 .env
@@ -37,9 +38,8 @@ backup*.sql.*
 *.db
 *.db-*
 
-# Personal deployment settings (see wrangler.jsonc)
-wrangler.local.jsonc
-wrangler.*.local.jsonc
+# Personal deployment settings
+/cloudflare.local.json
 
 # Marketing site build (site/build.mjs)
 /site/dist/
