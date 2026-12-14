@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/chada/biubiubiu/compare/v0.2.3...v0.3.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** Use the cf CLI and cloudflare.local.json for self-hosting. Replace Wrangler JSONC settings with the Worker name and D1 databaseId, run npm ci and npx cf login, and review doc/deployment.md before deploying. Use Node.js 24.22 or later in the 24.x line. The web installer requires no local CLI.
+
+### Features
+
+* **deploy:** switch self-hosting to Cloudflare Vite 2 and cf ([#68](https://github.com/chada/biubiubiu/issues/68)) ([8420339](https://github.com/chada/biubiubiu/commit/8420339229a7b0e8ecb0c6ec3687b1df4bda5210)), closes [#67](https://github.com/chada/biubiubiu/issues/67)
+
 ## [0.2.3](https://github.com/chada/biubiubiu/compare/v0.2.2...v0.2.3) (2026-12-14)
 
 
