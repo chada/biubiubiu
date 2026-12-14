@@ -65,6 +65,7 @@ import {
   listCredentials,
   publicCredential,
   registrationOptions,
+  type RegistrationBody,
   verifyRegistration,
 } from './passkeys';
 import type { ApiTokenRow, DeviceRow, Env, MessageInput } from './types';
@@ -575,7 +576,7 @@ accountApi.post('/api/account/passkeys/register/options', async (c) => {
 accountApi.post('/api/account/passkeys/register', async (c) => {
   const user = requireFreshUser(c);
   if (user instanceof Response) return user;
-  const verified = await verifyRegistration(c.env, c.req.raw, user.userId, await c.req.json().catch(() => null));
+  const verified = await verifyRegistration(c.env, c.req.raw, user.userId, await c.req.json<RegistrationBody>().catch(() => null));
   if ('error' in verified) return errorResponse(400, verified.error);
   return c.json({ success: true, passkey: publicCredential(verified.credential) });
 });
