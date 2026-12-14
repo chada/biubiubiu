@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/chada/biubiubiu/compare/v0.3.1...v0.3.2) (2026-12-14)
+
+
+### Features
+
+* **deploy:** support multi-user installations and preserve auth mode on updates ([#72](https://github.com/chada/biubiubiu/issues/72)) ([fa82cf7](https://github.com/chada/biubiubiu/commit/fa82cf7bd466fa9213b04869ec42b024740ed67d))
+
 ## [0.3.1](https://github.com/chada/biubiubiu/compare/v0.3.0...v0.3.1) (2026-12-14)
 
 
