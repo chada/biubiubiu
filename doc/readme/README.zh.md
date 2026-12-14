@@ -33,7 +33,7 @@
 
 ## 部署到 Cloudflare
 
-- **快速部署** — 只需 Cloudflare 账号。打开[官网部署向导](https://biubiubiu.app/deploy/?lang=zh)，授权后保存生成的 `MASTER_KEY`，再确认部署。
+- **快速部署** — 打开[官网部署向导](https://biubiubiu.app/deploy/?lang=zh)，选择个人模式（默认，支持免费套餐）或多用户模式（需要 Workers Paid）。授权后保存生成的 `MASTER_KEY`，再确认部署。
 - **自行部署** — 想定制代码、同步上游或提交 PR？[Fork 仓库](https://github.com/chada/biubiubiu/fork)并克隆到本机，安装 Node.js 24.22+，再[部署到 Cloudflare](../deployment.md#manually)。
 
 [安装、升级和故障恢复](../web-installer.md) · [参与贡献](../../CONTRIBUTING.md)
@@ -60,7 +60,11 @@ curl -X POST https://push.example.com/api/send \
 - Agent Skill：`npx skills add chada/biubiubiu --skill biubiubiu-notify` · MCP 端点：`/mcp`（[AI 智能体](../agents.md)）。
 - 兼容 [Bark](https://github.com/Finb/Bark) URL 与 `/push` 接口（[Bark 兼容端点](../api.md#bark-compatible-endpoints)）。
 
-## 文档（英文）
+## 文档
+
+[中文文档](https://biubiubiu.app/zh/docs/) · [快速开始](https://biubiubiu.app/zh/docs/start/) · [故障排查](https://biubiubiu.app/zh/docs/troubleshooting/)
+
+仓库中的英文参考资料
 
 - [API 文档](../api.md) · [部署](../deployment.md) · [AI 智能体](../agents.md) · [开发者事件](../events.md) · [平台说明](../platforms.md) · [隐私说明](../privacy.md) · [更新日志](../../CHANGELOG.md)
 

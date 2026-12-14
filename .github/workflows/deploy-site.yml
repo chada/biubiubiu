@@ -16,7 +16,8 @@ on:
       - react-router.config.ts
       - tsconfig*.json
       - public/**
-      - doc/readme/**
+      - doc/**
+      - docs/**
       - README.md
       - package.json
       - package-lock.json
@@ -45,6 +46,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix docs
       - run: npm run site:prepare
         env:
           GA_ID: ${{ vars.GA_ID }}

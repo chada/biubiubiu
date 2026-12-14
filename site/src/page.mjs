@@ -1,17 +1,10 @@
 // Renders one locale of the landing page. Strings come from i18n/<lang>.mjs and are trusted HTML.
 
+import { docsLinks } from '../wizard/docs-links.js';
+
 const REPO = 'https://github.com/chada/biubiubiu';
 const installerPath = lang => '/deploy/?lang=' + lang;
 const BLOB = REPO + '/blob/main/';
-const DOCS = {
-  api: BLOB + 'doc/api.md',
-  deployment: BLOB + 'doc/deployment.md',
-  agents: BLOB + 'doc/agents.md',
-  platforms: BLOB + 'doc/platforms.md',
-  accounts: BLOB + 'doc/deployment.md#user-accounts-workers-paid',
-  manual: BLOB + 'doc/deployment.md#manually',
-};
-
 const ICONS = {
   devices: '<rect x="2" y="4" width="14" height="10" rx="2"/><path d="M5 18h8"/><rect x="17" y="8" width="5" height="12" rx="1.5"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2"/><path d="m16 7 3 3"/><path d="m14 9 2 2"/>',
@@ -228,7 +221,7 @@ function jsonLd({ t, self, locales, origin }) {
       applicationCategory: 'DeveloperApplication',
       applicationSubCategory: 'Push notification server',
       operatingSystem: 'Cloudflare Workers; iOS 16.4+, Android, Windows, macOS, Linux (web app)',
-      softwareHelp: DOCS.api,
+      softwareHelp: origin + self.path + 'docs/api/',
       downloadUrl: REPO,
       installUrl: origin + installerPath(self.code),
       license: REPO + '/blob/main/LICENSE',
@@ -264,6 +257,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
   const self = locales.find((l) => l.code === lang);
   const prefix = self.path;
   const asset = (p) => '/' + p;
+  const { docs, manual } = docsLinks(lang);
   const readme = self.readme ? BLOB + self.readme : REPO + '#readme';
   const alternates = locales
     .map((l) => `<link rel="alternate" hreflang="${l.tag}" href="${origin}${l.path}">`)
@@ -328,7 +322,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <a href="#features">${t.nav.features}</a>
           <a href="#agents">${t.nav.agents}</a>
           <a href="#faq">${t.nav.faq}</a>
-          <a href="#docs">${t.nav.docs}</a>
+          <a href="${docs}">${t.nav.docs}</a>
         </nav>
         <div class="actions">
           <details class="dropdown header-lang">
@@ -404,7 +398,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
               </div>
               ${codeBlock('Claude Code', SNIPPETS.mcp, t)}
               ${codeBlock('Agent Skill', SNIPPETS.skill, t)}
-              <a class="more" href="${DOCS.agents}">${t.agents.cta}${icon('arrow')}</a>
+              <a class="more" href="${docs}agents/">${t.agents.cta}${icon('arrow')}</a>
             </div>
             <figure class="shot frame">
               ${appShot(shots.reply, t.agents.shot_alt, asset('app.css'))}
@@ -421,7 +415,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
             <p class="lede">${t.accounts.body}</p>
             <ul class="ticks">${t.accounts.items.map((i) => `<li>${icon('check')}${i}</li>`).join('')}</ul>
             <p class="muted">${t.accounts.note}</p>
-            <a class="more" href="${DOCS.accounts}">${t.accounts.link}${icon('arrow')}</a>
+            <a class="more" href="${docs}accounts/">${t.accounts.link}${icon('arrow')}</a>
           </div>
           ${membersArt(t.accounts.panel)}
         </div>
@@ -453,7 +447,7 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <div class="cta">
             <a class="btn btn-primary" href="${installerPath(lang)}">${t.deploy.wizard}</a>
           </div>
-          <p class="muted">${t.deploy.manual.replace('{deployment}', DOCS.manual)}</p>
+          <p class="muted">${t.deploy.manual.replace('{deployment}', manual)}</p>
         </div>
       </section>
 
@@ -478,10 +472,10 @@ export function renderPage({ t, lang, locales, origin, shots, gaId, gtmId, verif
           <h2>${t.docs.title}</h2>
           <div class="link-cards">
             ${t.docs.items
-              .map((d) => `<a class="link-card" href="${DOCS[d.key]}"><h3>${d.t}${icon('arrow')}</h3><p>${d.d}</p></a>`)
+              .map((d) => `<a class="link-card" href="${docs}${d.key}/"><h3>${d.t}${icon('arrow')}</h3><p>${d.d}</p></a>`)
               .join('\n            ')}
           </div>
-          <p class="muted">${lang === 'en' ? '' : t.docs.note + ' '}<a href="${readme}">${t.docs.readme}</a></p>
+          <p class="muted"><a href="${readme}">${t.docs.readme}</a></p>
         </div>
       </section>
 

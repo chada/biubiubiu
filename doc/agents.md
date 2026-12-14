@@ -8,7 +8,7 @@ All examples use `https://push.example.com`; replace with your domain.
 
 ## Credentials
 
-Create a `send`-scoped API token (**API tokens**, or **Settings → Send tokens** in accounts mode) and store it in `~/.config/biubiubiu/env` (desktop GUI agents don't load `~/.zshrc`):
+Create a `send`-scoped API token (**API tokens**, or **Settings → Account → Send tokens** in accounts mode) and store it in `~/.config/biubiubiu/env` (desktop GUI agents don't load `~/.zshrc`):
 
 ```bash
 mkdir -p ~/.config/biubiubiu
@@ -23,16 +23,17 @@ chmod 600 ~/.config/biubiubiu/env
 
 ## MCP server
 
-Endpoint: `/mcp` (Streamable HTTP, [API reference](api.md#mcp)). Add `read` scope if the agent also lists/searches devices or messages:
+Endpoint: `/mcp` (Streamable HTTP, [API reference](api.md#mcp)). To list or search devices or messages, use an instance API token with `read` access. Personal send tokens cannot be granted this scope.
 
 ```bash
-claude mcp add --transport http biubiubiu https://push.example.com/mcp \
+source ~/.config/biubiubiu/env
+claude mcp add --transport http biubiubiu "${BIUBIUBIU_URL%/}/mcp" \
   --header "Authorization: Bearer $BIUBIUBIU_TOKEN"
 ```
 
 ### Asking you from your phone
 
-`ask_human` pushes choices (and optional `allow_text` free-text replies) and waits for your response (`get_answer` continues waiting). On iOS, tap the notification to answer in-app. Add `require_passkey` (list of choices or `true`) so destructive approvals require Face ID / Touch ID (enroll under **Settings → Passkeys**). Expired or unanswered questions are never treated as approved.
+`ask_human` pushes choices (and optional `allow_text` free-text replies) and waits for your response (`get_answer` continues waiting). On iOS, tap the notification to answer in-app. Add `require_passkey` (list of choices or `true`) so destructive approvals require Face ID / Touch ID (enroll in **Settings → Passkeys** in the app for multi-user mode or in the dashboard for personal mode). Expired or unanswered questions are never treated as approved.
 
 ## Agent skill
 
