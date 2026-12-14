@@ -35,14 +35,18 @@ export async function wizard(request, env) {
         !(Number(request.headers.get('Content-Length')) > 0 && Number(request.headers.get('Content-Length')) <= 4096))
       return json({ stage: 'input' }, 403);
     stage = 'input';
-    const input = await request.json();
-    const { account, name, upgrade, key, code, verifier, version } = input;
+    const input = await request.json().catch(() => null);
+    const allowed = ['account', 'name', 'upgrade', 'key', 'authMode', 'code', 'verifier', 'version'];
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => !allowed.includes(key))) return json({ stage }, 400);
+    const { account, name, upgrade, key, authMode, code, verifier, version } = input;
     const matches = (value, re) => typeof value === 'string' && re.test(value);
     if (!matches(account, /^[a-f0-9]{32}$/) || !matches(name, /^biu-[a-f0-9]{12}$/) ||
-        typeof upgrade !== 'boolean' || !(upgrade ? key === undefined : matches(key, /^[a-f0-9]{64}$/)) ||
+        typeof upgrade !== 'boolean' || !matches(version, /^\S{1,128}$/) ||
+        !(upgrade ? key === undefined && authMode === undefined :
+          matches(key, /^[a-f0-9]{64}$/) && [undefined, 'master', 'accounts'].includes(authMode)) ||
         !matches(verifier, /^[a-f0-9]{64}$/) || !matches(code, /^\S{1,2048}$/)) return json({ stage }, 400);
 
-    stage = 'oauth';
     stage = 'exchange';
     const response = await fetch('https://dash.cloudflare.com/oauth2/token', {
       headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -62,8 +66,8 @@ export async function wizard(request, env) {
     stage = 'package';
     const bundle = await (await asset(env, 'wizard-package.json')).json();
     if (!version || version !== bundle.version) return json({ stage }, 409);
-    const address = await deploy(input, auth.access_token, bundle, next => { stage = next; });
-    return json({ address });
+    const result = await deploy(input, auth.access_token, bundle, next => { stage = next; });
+    return json(result);
   } catch {
     // Never log or reflect upstream bodies, request parameters or exception messages.
     return json({ stage }, 502);
