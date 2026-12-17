@@ -57,6 +57,27 @@ async function adminReset(admin: string, email: string) {
 }
 
 describe("self-service reset", () => {
+  it("requires a matching active device and session for reset notification links", async () => {
+    const admin = await bootstrap();
+    const bob = await member(admin, "bob@example.com");
+    const res = await post("/api/subscribe", { endpoint: "https://push.test/reset", keys: FIXTURES }, bob);
+    const { deviceSecret } = await res.json() as { deviceSecret: string };
+    await post("/api/account/password-reset/request", { email: "bob@example.com" });
+    const token = "device:" + await env.DB.prepare("SELECT id FROM invites WHERE purpose = 'reset'").first("id");
+    const lookup = (cookie: string) => call("/api/account/password-reset/lookup", {
+      method: "POST", headers: { Origin: "https://pwa.test", Cookie: cookie, Authorization: "Device " + deviceSecret,
+        "Content-Type": "application/json" }, body: JSON.stringify({ token }),
+    });
+    expect((await lookup(bob)).status).toBe(200);
+    expect((await lookup(admin)).status).toBe(401);
+    expect((await post("/api/account/password-reset/lookup", { token }, bob)).status).toBe(401);
+    await post("/api/auth/sign-out", {}, bob);
+    expect((await lookup(bob)).status).toBe(401);
+    pushed.length = 0;
+    await post("/api/account/password-reset/request", { email: "bob@example.com" });
+    expect(pushed).toEqual([]);
+  });
+
   it("pushes a link to the account's own devices without archiving it, and answers the same for unknown emails", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");

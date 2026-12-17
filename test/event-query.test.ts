@@ -32,8 +32,8 @@ async function device(id: string) {
 }
 
 async function log(id: string, deviceId: string, status = 'sent', error: string | null = null, hidden = 0) {
-  await db.prepare(`INSERT INTO push_logs (message_id,device_id,status,error,created_at,hidden)
-    VALUES (?,?,?,?,?,?)`).bind(id, deviceId, status, error, now, hidden).run();
+  await db.prepare(`INSERT INTO push_logs (message_id,device_id,status,error,created_at,hidden,device_identity)
+    VALUES (?,?,?,?,?,?,(SELECT notification_identity FROM devices WHERE id = ?))`).bind(id, deviceId, status, error, now, hidden, deviceId).run();
 }
 
 async function request(path: string, credential = path.startsWith('/api/me/') ? 'Device secret' : `Bearer ${MASTER_KEY}`) {

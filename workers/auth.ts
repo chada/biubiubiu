@@ -5,7 +5,7 @@ import { getActiveApiTokenByHash, getDeviceBySecretHash, touchApiToken, touchDev
 import { b64url, b64urlDecode, credentialsEqual, parseJsonArray, sha256Hex } from './util';
 
 export const RATE_LIMIT_PER_MINUTE = 60;
-export const SCOPES: readonly Scope[] = ['send', 'read', 'admin'];
+export const SCOPES: readonly Scope[] = ['notify', 'send', 'read', 'admin'];
 export const SESSION_COOKIE = 'bb_admin';
 export const SESSION_TTL_MS = 12 * 3600_000;
 const TOKEN_PREFIX = 'bb_';
@@ -24,7 +24,7 @@ export interface Principal {
 export type AppEnv = { Bindings: Env; Variables: { device: DeviceRow; principal: Principal; user: UserSession } };
 
 export const isScope = (value: unknown): value is Scope => typeof value === 'string' && (SCOPES as readonly string[]).includes(value);
-export const hasScope = (principal: Principal, scope: Scope) => principal.scopes.includes('admin') || principal.scopes.includes(scope);
+export const hasScope = (principal: Principal, scope: Scope) => principal.scopes.includes('admin') || principal.scopes.includes(scope) || (scope === 'notify' && principal.scopes.includes('send'));
 
 export function getCredential(request: Request): string {
   const auth = request.headers.get('Authorization') ?? '';
@@ -61,13 +61,21 @@ export async function isActiveUser(env: Env, userId: string): Promise<boolean> {
 }
 
 export const scopedTarget = (target: SendTarget, principal: Principal): SendTarget =>
-  principal.ownerScope ? { ...target, ownerScope: principal.ownerScope } : target;
+  principal.ownerScope ? { ...target, ownerScope: principal.ownerScope, sender: askerKey(principal) } : { ...target, sender: askerKey(principal) };
 
 export const askerKey = (principal: Principal) =>
   principal.tokenId ? `token:${principal.tokenId}` : principal.userId ? `user:${principal.userId}` : 'master';
 
 export const mayReadAnswer = (principal: Principal, askedBy: string | null) =>
   (askedBy !== null && askedBy === askerKey(principal)) || (hasScope(principal, 'admin') && !principal.ownerScope);
+
+/** Generic read access never grants a send capability or another agent's answers. */
+export function readableMessage<T extends import('./types').MessageRow>(principal: Principal, row: T) {
+  if (hasScope(principal, 'admin')) return row;
+  const own = row.asked_by && mayReadAnswer(principal, row.asked_by);
+  return { ...row, asked_by: null, closed_exclude_device_id: null, replacement_scope: undefined,
+    ...(own ? {} : { answer: null, answered_by: null, answered_at: null, answer_verified: 0 }) };
+}
 
 export type AuthResult = { status: 'ok'; principal: Principal } | { status: 'missing' } | { status: 'invalid' } | { status: 'csrf' } | { status: 'forbidden' };
 

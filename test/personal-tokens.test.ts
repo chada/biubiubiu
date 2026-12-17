@@ -24,6 +24,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 beforeEach(async () => {
   await resetAccounts();
+  await env.DB.prepare("DELETE FROM delivery_budgets").run();
   await env.DB.prepare("DELETE FROM scheduled").run();
   pushed.length = 0;
 });
@@ -117,6 +118,29 @@ describe("personal tokens", () => {
 });
 
 describe("sends with a personal token reach only the owner's devices", () => {
+  it("caps personal credentials and drops queued work after revocation", async () => {
+    const { bob } = await household();
+    const { token, id } = await personalToken(bob);
+    const at = Date.now() + 60000;
+    expect((await send(token, { body: "later", scheduledAt: at })).status).toBe(200);
+    for (let n = 1; n < 10; n++) await personalToken(bob);
+    expect((await post("/api/account/tokens", { name: "extra" }, bob)).status).toBe(429);
+    await post("/api/account/tokens/" + id, {}, bob, "DELETE");
+    expect(await runDueScheduled(env as unknown as Env, at + 1)).toEqual({ sent: 0, failed: 1 });
+    expect(pushed).toEqual([]);
+  });
+
+  it("binds approvals to the personal account and caps open questions across tokens", async () => {
+    const { bob } = await household();
+    const first = await personalToken(bob);
+    const second = await personalToken(bob);
+    for (let i = 0; i < 21; i++) {
+      const response = await send(i % 2 ? first.token : second.token, { body: "Review?", choices: ["Deny", "Approve"] });
+      expect(response.status).toBe(i < 20 ? 200 : 429);
+    }
+    expect(pushed).toEqual(Array(20).fill("https://push.test/bob"));
+  });
+
   it("with no target, a group, a userId label or another account's device keys", async () => {
     const { bob, bobs, carols } = await household();
     const { token } = await personalToken(bob);

@@ -125,8 +125,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id`（`?wait=0..60`） | `send` | 質問の状態を読み取るかロングポーリングする（`choices`、`answer`、`answeredAt`、`answeredBy`、`deadlineAt`、`expired`、`verified`）。質問者か `admin` トークンのみ取得可能。それ以外は `404` |
 | `GET /api/scheduled`（`?status=&limit=&cursor=`）· `DELETE /api/scheduled/:id` | `read` · `admin` | 予約送信を新しい順に一覧表示、または `pending` のタスクをキャンセル |
 | `GET /api/devices` | `read` | デバイスを一覧表示（`groups`、`group`、`approval: active\|pending\|disabled`、従来の `pending` / `disabled`） |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | デバイスを更新（`name`、`groups`、`mutedGroups`、`disabled`、`ownerId`）、削除、または `deviceKey` を再発行 |
-| `POST /api/devices/bulk` | `admin` | 最大 500 件の `ids` に `approve`、`disable`、`delete`、`addToGroup` と `group`、または `setOwner` と `ownerId` を適用し、`{changed, missing}` を返す |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | デバイスを更新（`name`、`groups`、`mutedGroups`、`disabled`）、削除、または `deviceKey` を再発行 |
+| `POST /api/devices/bulk` | `admin` | 最大 500 件の `ids` に `approve`、`disable`、`delete`、`addToGroup` と `group` を適用し、`{changed, missing}` を返す |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | デバイスグループを管理（`{id, name, isDefault, deviceCount, createdAt}`） |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | アーカイブ済みメッセージの一覧と詳細（`?group=&q=&since=&until=&limit=&cursor=` と[イベントのフィルター](/ja/docs/events/)） |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | 既読にする、または削除 |
@@ -138,7 +138,7 @@ curl -X POST https://push.example.com/api/send \
 ### 送信先とタイミング
 
 - 指定された送信先のうち、空でない `deviceKeys` 配列、デバイスグループ名の `toGroup`、`userId` の順で、最初に該当するものを使用します。`userId` はデバイス登録用のラベルで、アカウントの `ownerId` とは別です。複数の指定で絞り込みは行われません。`group` はメッセージの分類にのみ使います。
-- **送信先をすべて省略すると、トークンの対象範囲内にあるすべての有効なデバイスに送信されます。** `deviceKeys: []` は空のため、次の指定に進みます。個人用トークンの送信先は常に本人のデバイスに限られます。
+- 通常通知は宛先を省略すると一斉送信されます。空の宛先は無効です。質問には個人用トークンまたは単一のデバイスキーを使用してください。グループや複数のキーには `allowMultiple: true`（MCP では `allow_multiple: true`）が必要です。最初の有効な回答が採用されます。
 - `scheduledAt` には、タイムゾーン付きの ISO 8601 タイムスタンプ、Unix 時間の秒、またはミリ秒を指定します。`/api/send` は現在から 1 秒より後の時刻だけを予約します。無効な時刻を指定すると即時に送信される場合があります。時刻指定を必須にするには `/api/schedule` を使用します。過去の時刻は次回の Cron チェックで処理されます。
 - 即時送信のレスポンスは、一致したデバイス数を `total`、プッシュサービスが受理した件数を `sent`、失敗件数を `failed`、スキップ件数を `skipped` に格納します。予約した場合は `scheduled: true` とタスクの `id` を返します。`id` は保留中のタスクのキャンセルに使えます。
 
@@ -197,14 +197,14 @@ curl -X POST https://push.example.com/api/send \
 
 - **Better Auth（`/api/auth/*`）**では、`sign-in/email`、`get-session`、`sign-out`、`change-password`、`list-sessions`、`revoke-session(s)`、`revoke-other-sessions` を使用できます。
 - **アカウント**の操作は、`GET /api/account/mode`、`POST /api/account/bootstrap`（`masterKey`、`email`、`name`、`password`）、`POST /api/account/admin-session`、`POST /api/account/invite/{lookup,redeem}`、`POST /api/account/password-reset{/request,/lookup,}` です。パスワードは 10–256 文字です。リセットトークンは URL フラグメントに含まれ、パスワードの変更処理はアトミックに行われます。
-- **デバイスとトークンのセルフサービス管理**には、`GET /api/account/devices`、`POST /api/account/devices/claim`（`Authorization: Device <secret>` と `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion` が必須。`transfer: true` は任意で、不一致の場合は `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（本人のデバイスに限定した個人用 `send` トークン）、`GET/POST/DELETE /api/account/passkeys*` を使用します。
-- **管理者**は `GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset` を使用できます。`GET /api/devices` に `owner` が追加され、`PATCH /api/devices/:id` に `ownerId` を指定できます。
+- **デバイスとトークンのセルフサービス管理**には、`GET /api/account/devices`、`POST /api/account/devices/claim`（`Authorization: Device <secret>` と `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion` が必須。`releaseForReplacement: true` は任意で、不一致の場合は `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（本人のデバイスに限定した個人用 `send` トークン）、`GET/POST/DELETE /api/account/passkeys*` を使用します。
+- **管理者**は `GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset` を使用できます。`GET /api/devices` に `owner` が読み取り専用で追加されます。
 
 ## MCP
 
 `POST /mcp` で Streamable HTTP を使用し、Bearer トークン（`Authorization: Bearer <token>`）を渡します。
 
-- `send` スコープでは `send_notification`、`schedule_notification`、`ask_human`（デフォルトの選択肢は `Approve` / `Deny`。`wait_seconds` はデフォルト 120、最大 300、`deadline_seconds` はデフォルト 3600。`allow_text` と `require_passkey` も指定可能）、`get_answer` を使用できます。
+- `send` スコープでは `send_notification`、`schedule_notification`、`ask_human`（デフォルトの選択肢は `Deny` / `Approve`。`wait_seconds` はデフォルト 120、最大 300、`deadline_seconds` はデフォルト 3600。`allow_text` と `require_passkey` も指定可能）、`get_answer` を使用できます。
 - `read` スコープでは `list_scheduled`、`list_devices`、`list_messages`、`search_messages`、`get_message`、`get_message_group` を使用できます。
 
 ## エンドツーエンド暗号化

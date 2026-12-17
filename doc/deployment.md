@@ -69,6 +69,8 @@ Check out the release, run `npm ci` and deploy with `npm run deploy`.
 
 ### Upgrade notes
 
+- **`0021_registration_lifecycle.sql`** Back up D1, apply migrations and immediately deploy the matching Worker and client. In accounts mode, existing registrations pause until owners reopen the updated app with a valid session. Verify email or admin recovery before upgrading. Registrations cannot change owners. Account deletion removes registrations and preserves administrative blocks with credentials stripped.
+- **`0020_delivery_security.sql`** adds token expiry, replacement scopes, per-minute budgets, key rotation and approval audit triggers. Back up D1 and deploy the migration and Worker together. Replace pending schedules created before this upgrade if still needed. Old tasks without recipient snapshots fail closed. Device inboxes hide receipts without a matching identity, including after disabling and re-enabling a device or resetting its secret. Review `approval_audit` in D1 for question and closure events. It omits answer text and follows `RETENTION_DAYS`. Configure additional trusted HTTPS push hosts in `PUSH_ALLOWED_HOSTS` (comma-separated exact hostnames) before upgrading custom providers. Redirects are rejected.
 - **`0019_perf_indexes_fts.sql`**: adds `messages_fts` (FTS5 trigram + triggers + historical backfill) and partial index `idx_push_logs_inbox`.
 - **`0018_question_closure_outbox.sql`**: adds `question_closures`, `devices.notification_version` / `notification_identity`, `push_logs` snapshot columns, and closure triggers (preserve these and `0017` triggers when running `drizzle-kit generate`). No historical closed questions are backfilled. Back up, apply migrations, and deploy matching Worker together.
 - **`0017`**: adds `devices.claim_version` + trigger and requires confirmed `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion` on claims/transfers (`409` otherwise).
@@ -161,7 +163,7 @@ App sessions last 90 days (sliding); dashboard sessions last 12 hours and are se
 
 ### Password resets
 
-**Forgot password?** pushes a 30-minute reset link/code to the user's own devices (and emails if configured). Admins can issue a 24-hour reset under **Users → Reset password**. Resets revoke all sessions.
+**Forgot password?** sends a 30-minute prompt to signed-in devices. Open it in the app with the same account and device credentials. Email recovery is also available if configured. Admins can issue a 24-hour reset under **Users → Reset password**. Resets revoke all sessions.
 
 ### Email (optional)
 

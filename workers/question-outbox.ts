@@ -1,3 +1,4 @@
+import { LIVE_SESSION_SQL } from './store';
 import { isAccountsMode } from './accounts';
 import { sendQuestionClosure, type DeliverOptions } from './deliver';
 import { getQuestion } from './store';
@@ -102,14 +103,14 @@ export async function runQuestionClosures(
       // prove delivery on a rotated subscription, but never independently restores access.
       const currentDevice = () => env.DB.prepare(`SELECT d.* FROM devices d
         WHERE d.id = ? AND d.notification_version = ? AND d.disabled = 0
-          AND (? = 0 OR EXISTS (SELECT 1 FROM users u WHERE u.id = d.owner_id AND COALESCE(u.banned, 0) = 0))
+          AND (? = 0 OR ${LIVE_SESSION_SQL})
           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = ? AND m.closed_at = ?
             AND (m.expires_at IS NULL OR m.expires_at > ?))
           AND EXISTS (SELECT 1 FROM push_logs inbox WHERE inbox.message_id = ? AND inbox.device_id = d.id
-            AND inbox.status = 'sent' AND inbox.hidden = 0 AND inbox.device_identity = d.notification_identity)
+            AND inbox.status = 'sent' AND inbox.hidden = 0 AND inbox.device_identity = d.notification_identity AND inbox.recipient_owner IS d.owner_id)
           AND EXISTS (SELECT 1 FROM push_logs delivery WHERE delivery.message_id = ? AND delivery.device_id = d.id
             AND delivery.status IN ('sent', 'realert') AND delivery.hidden = 0
-            AND delivery.device_version = d.notification_version AND delivery.device_identity = d.notification_identity)
+            AND delivery.device_version = d.notification_version AND delivery.device_identity = d.notification_identity AND delivery.recipient_owner IS d.owner_id)
           AND EXISTS (SELECT 1 FROM question_closures WHERE ${LEASE_GUARD} AND created_at > ?)`)
         .bind(task.device_id, task.device_version, isAccountsMode(env) ? 1 : 0,
           task.message_id, task.created_at, clock(), task.message_id, task.message_id,

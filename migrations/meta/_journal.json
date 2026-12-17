@@ -141,6 +141,20 @@
       "when": 1796363635000,
       "tag": "0019_perf_indexes_fts",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797505315984,
+      "tag": "0020_delivery_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797507586679,
+      "tag": "0021_registration_lifecycle",
+      "breakpoints": true
     }
   ]
 }

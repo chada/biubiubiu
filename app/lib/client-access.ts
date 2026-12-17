@@ -5,13 +5,14 @@ export type ClientStatus = "loading" | "unsubscribed" | "pending" | "disabled" |
 
 /** Registration facts are independent of refresh progress and account gates. */
 export type ClientAccess = (
-  | { kind: "unknown" | "absent"; device: null }
+  | { kind: "unknown" | "absent" | "signin"; device: null }
   | { kind: "registered"; device: ApiMe }
 ) & { checking: boolean; denied: boolean; error: string };
 
 export type AccessEvent =
   | { type: "checking" }
   | { type: "missing" }
+  | { type: "signin" }
   | { type: "confirmed"; device: ApiMe; denied?: boolean }
   | { type: "denied"; signedOut?: boolean }
   | { type: "failed"; error: string };
@@ -21,6 +22,7 @@ export const initialAccess: ClientAccess = { kind: "unknown", device: null, chec
 export function accessReducer(state: ClientAccess, event: AccessEvent): ClientAccess {
   switch (event.type) {
     case "checking": return { ...state, checking: true };
+    case "signin": return { device: null, error: "", kind: "signin", checking: false, denied: true };
     case "missing": return { kind: "absent", device: null, checking: false, denied: false, error: "" };
     case "confirmed": return { kind: "registered", device: event.device, checking: false, denied: Boolean(event.denied), error: "" };
     case "failed": return { ...state, checking: false, error: event.error };
@@ -37,6 +39,7 @@ export function accessReducer(state: ClientAccess, event: AccessEvent): ClientAc
 /** No caller can independently set ready while retaining a missing/denied device. */
 export function accessStatus(state: ClientAccess): ClientStatus {
   if (state.kind !== "registered") {
+    if (state.kind === "signin") return "locked";
     if (state.error) return "error";
     return state.kind === "absent" ? "unsubscribed" : "loading";
   }

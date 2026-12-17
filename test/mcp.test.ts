@@ -190,6 +190,7 @@ describe("mcp scopes", () => {
     const list = (await (await toolCall("list_devices", {}, token)).json()) as ToolResult;
     expect(list.result?.isError).toBeFalsy();
     expect(JSON.parse(list.result?.content?.[0]?.text ?? "[]")).toHaveLength(1);
+    expect(list.result?.content?.[0]?.text).not.toContain("device_key");
 
     for (const [name, args] of [
       ["send_notification", { body: "nope" }],
@@ -197,7 +198,7 @@ describe("mcp scopes", () => {
     ] as const) {
       const body = (await (await toolCall(name, args, token)).json()) as ToolResult;
       expect(body.result?.isError).toBe(true);
-      expect(body.result?.content?.[0]?.text).toMatch(/missing scope: send/);
+      expect(body.result?.content?.[0]?.text).toMatch(/missing scope: notify/);
     }
     const messages = await env.DB.prepare("SELECT COUNT(*) AS count FROM messages").first<{ count: number }>();
     expect(messages?.count).toBe(0);

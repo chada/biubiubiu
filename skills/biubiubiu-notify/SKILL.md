@@ -80,8 +80,9 @@ that sent it.
   deleting accounts), set `require_passkey` to the risky choices, e.g.
   `["Drop them"]` (`"requirePasskey"` over HTTP). Those answers then need Face ID
   or Touch ID and come back with `verified: true`; the safe choice stays one tap.
-  If the call fails with "No recipient has a passkey enrolled", ask without it
-  and say in the question that you would have asked for a passkey.
+  Stop if verification is unavailable or the answer lacks `verified: true`.
+  Never retry with weaker verification. Use one intended device key or a
+  personal token. Never infer the approver from a device name or display group.
 - If it comes back `answered: false`, keep waiting with `get_answer`. If it comes
   back `expired: true`, take the safe path. Never treat silence as approval.
 - Act on the answer, then send one notification with the outcome.

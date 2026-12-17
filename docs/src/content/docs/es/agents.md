@@ -32,6 +32,8 @@ claude mcp add --transport http biubiubiu "${BIUBIUBIU_URL%/}/mcp" \
 
 ### Responder a un agente desde el teléfono
 
+Las notificaciones normales sin destino se difunden a todos los dispositivos autorizados. Se rechazan los destinos vacíos. Para preguntas usa un token personal o una clave de dispositivo. Los grupos y las listas de varias claves requieren `allowMultiple: true` (`allow_multiple: true` en MCP). Cuenta la primera respuesta válida.
+
 `ask_human` envía opciones al teléfono y espera tu respuesta. Puedes usar `allow_text` para aceptar respuestas de texto libre. `get_answer` permite seguir esperando. En iOS, toca la notificación para responder dentro de la aplicación. Configura `require_passkey` con una lista de opciones o con `true` para que las aprobaciones de acciones destructivas requieran Face ID o Touch ID. Registra primero la llave en **Ajustes → Llaves de acceso**. Las preguntas que caducan o quedan sin respuesta nunca se consideran aprobadas.
 
 ## Habilidad para agentes

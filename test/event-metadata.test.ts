@@ -75,12 +75,12 @@ describe('silenced delivery', () => {
   it('does not silence questions and never stores plaintext ciphertext metadata', async () => {
     await db.prepare(`INSERT INTO event_silences (id, field, value, created_at) VALUES ('rule-1', 'source', 'ci', ?)`).bind(Date.now()).run();
     const noPush = async () => { throw new Error('no devices to push'); };
-    const question = await deliverMessage(workerEnv, normalizeMessage({ source: 'ci', choices: ['Yes'] }), {}, { fetchImpl: noPush as typeof fetch });
+    const question = await deliverMessage(workerEnv, normalizeMessage({ source: 'ci', choices: ['Yes'] }), { deviceKeys: ['phone'] }, { fetchImpl: noPush as typeof fetch });
     expect(question.skipped).toBe(0);
     expect((await db.prepare('SELECT silenced FROM messages WHERE id = ?').bind(question.messageId).first<{ silenced: number }>())?.silenced).toBe(0);
     const ciphertext = await deliverMessage(workerEnv, { ...normalizeMessage({ ciphertext: 'opaque', iv: 'nonce' }), source: 'ci', data: '{"token":"oops"}' }, {});
     expect((await db.prepare('SELECT silenced, source, data FROM messages WHERE id = ?').bind(ciphertext.messageId).first())).toEqual({ silenced: 0, source: null, data: null });
-    const textOnly = await deliverMessage(workerEnv, normalizeMessage({ source: 'ci', title: 'Tell me', allowText: true }), {});
+    const textOnly = await deliverMessage(workerEnv, normalizeMessage({ source: 'ci', title: 'Tell me', allowText: true }), { deviceKeys: ['phone'] });
     expect((await db.prepare('SELECT silenced, choices, allow_text FROM messages WHERE id = ?').bind(textOnly.messageId).first()))
       .toEqual({ silenced: 0, choices: '[]', allow_text: 1 });
   });
@@ -123,6 +123,10 @@ describe('silenced delivery', () => {
              ('silenced', 'other', 'skipped', 'silence:rule-1', ?),
              ('ordinary', 'phone', 'realert', NULL, ?)`)
       .bind(now - 1000, now - 2000, now - 1000, now - 2000).run();
+    for (const id of ['phone', 'other']) {
+      await db.prepare('INSERT INTO devices (id,device_key,endpoint,p256dh,auth,created_at,updated_at) VALUES (?,?,?,?,?,1,1)').bind(id,id,id,'p','a').run();
+    }
+    await db.prepare('UPDATE push_logs SET device_identity = (SELECT notification_identity FROM devices WHERE id = push_logs.device_id)').run();
     expect((await listDeviceEventMessages(db, 'phone')).messages.map((m) => m.id)).toEqual(['silenced']);
     expect(await countDeviceUnread(db, 'phone')).toBe(1);
     expect((await getDeviceMessage(db, 'phone', 'ordinary'))).toBeNull();
@@ -144,11 +148,11 @@ describe('silenced delivery', () => {
     const noPush = async () => new Response(null, { status: 201 });
     await db.prepare(`INSERT INTO event_silences (id, field, value, created_at) VALUES ('rule-1', 'source', 'ci', ?)`).bind(now).run();
     const critical = normalizeMessage({ body: 'Failure', level: 'critical', retry: 60, source: 'ci' });
-    const silenced = await deliverMessage(workerEnv, critical, {}, { fetchImpl: noPush as typeof fetch });
+    const silenced = await deliverMessage(workerEnv, critical, { sender: "master" }, { fetchImpl: noPush as typeof fetch });
     expect(silenced).toMatchObject({ sent: 0, skipped: 1 });
     expect((await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(silenced.messageId).first())).toBeNull();
     await db.prepare('DELETE FROM event_silences').run();
-    const initial = await deliverMessage(workerEnv, critical, {}, { fetchImpl: noPush as typeof fetch });
+    const initial = await deliverMessage(workerEnv, critical, { sender: "master" }, { fetchImpl: noPush as typeof fetch });
     expect(initial.sent).toBe(1);
     expect((await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(initial.messageId).first())).toBeTruthy();
     await db.prepare(`INSERT INTO event_silences (id, field, value, created_at) VALUES ('rule-2', 'source', 'ci', ?)`).bind(now).run();

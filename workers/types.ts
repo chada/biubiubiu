@@ -15,6 +15,7 @@ export interface Env {
   PASSWORD_ITERATIONS?: string;
   /** "true" lets new devices receive pushes without approval. */
   OPEN_REGISTRATION?: string;
+  PUSH_ALLOWED_HOSTS?: string;
   /** Days to keep delivery logs and finished scheduled pushes; default 30, "0" keeps them forever. */
   RETENTION_DAYS?: string;
   /** Days without activity after which a device is deleted; default 30, "0" keeps them forever. */
@@ -35,7 +36,7 @@ export interface Env {
   EMAIL_FROM?: string;
 }
 
-export type Scope = 'send' | 'read' | 'admin';
+export type Scope = 'notify' | 'send' | 'read' | 'admin';
 
 export interface ApiTokenRow {
   id: string;
@@ -46,6 +47,7 @@ export interface ApiTokenRow {
   scopes: string;
   created_at: number;
   last_used_at: number | null;
+  expires_at?: number | null;
   revoked_at: number | null;
   /** Null for an instance token; the owning account for a personal (send-only) token. */
   owner_id: string | null;
@@ -75,6 +77,7 @@ export interface DeviceRow {
   owner_id: string | null;
   /** sha256 hex of the browser's install cookie (see workers/install.ts); never leaves the server. */
   install_hash: string | null;
+  push_session_id?: string | null;
 }
 
 /** An admin-managed device group (the target of `toGroup`). */
@@ -86,6 +89,7 @@ export interface GroupRow {
 
 export interface MessageRow {
   id: string;
+  replacement_scope?: string | null;
   notif_id: string | null;
   source: string | null;
   severity: string | null;
@@ -185,6 +189,8 @@ export interface MessageInput {
   action?: string;
   /** Bark `id`: replaces previous notification/history entry with the same id. */
   notifId?: string;
+  /** Scoped browser notification tag, persisted across retries. */
+  wireId?: string;
   isArchive: boolean;
   /** History retention in seconds. */
   ttl?: number;
@@ -214,6 +220,10 @@ export interface MessageInput {
 
 /** Who should receive a message. */
 export interface SendTarget {
+  /** Server-only authorization and frozen membership for deferred work. */
+  sender?: string;
+  identities?: string[];
+  allowMultiple?: boolean;
   /** Specific device keys. */
   deviceKeys?: string[];
   /** Devices in this device group (by name). */

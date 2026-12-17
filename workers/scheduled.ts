@@ -26,6 +26,20 @@ export interface ScheduledPayload {
   target: SendTarget;
 }
 
+async function authorizedTarget(db: D1Database, target: SendTarget) {
+  if (!Array.isArray(target.identities)) return false;
+  if (target.sender === 'master') return true;
+  if (target.sender === 'device') return target.deviceKeys?.length === 1;
+  if (target.sender?.startsWith('user:')) {
+    return Boolean(await db.prepare("SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND coalesce(banned,0) = 0")
+      .bind(target.sender.slice(5)).first());
+  }
+  if (!target.sender?.startsWith('token:')) return false;
+  return Boolean(await db.prepare(`SELECT 1 FROM api_tokens WHERE id = ? AND revoked_at IS NULL
+    AND (expires_at IS NULL OR expires_at > ?) AND owner_id IS ?`)
+    .bind(target.sender.slice(6), Date.now(), target.ownerScope ?? null).first());
+}
+
 /** A row still 'sending' after this long belongs to a crashed run. */
 export const STALE_SENDING_MS = 10 * 60_000;
 
@@ -52,6 +66,10 @@ export async function runDueScheduled(
       // A personal token's push goes out only while its account is still active.
       if (payload.target.ownerScope && !(await isActiveUser(env, payload.target.ownerScope))) {
         if (await completeScheduled(env.DB, row.id, 'failed', 'account no longer active')) failed++;
+        continue;
+      }
+      if (!await authorizedTarget(env.DB, payload.target)) {
+        if (await completeScheduled(env.DB, row.id, 'failed', 'missing recipient snapshot or inactive sender')) failed++;
         continue;
       }
       const result = await deliverMessage(env, payload.input, payload.target, options);
@@ -86,7 +104,7 @@ export async function runDueRealerts(
     if (raw === null) continue;
     try {
       const { input, target } = JSON.parse(raw) as ScheduledPayload;
-      if (target.ownerScope && !(await isActiveUser(env, target.ownerScope))) {
+      if (!await authorizedTarget(env.DB, target) || (target.ownerScope && !(await isActiveUser(env, target.ownerScope)))) {
         await ackRealert(env.DB, row.message_id);
         continue;
       }
@@ -147,12 +165,14 @@ export function deviceInactiveDays(env: Pick<Env, 'DEVICE_INACTIVE_DAYS'>): numb
 export async function runCleanup(
   env: Env
 ): Promise<{ messages: number; logs: number; scheduled: number; devices: number }> {
+  await env.DB.prepare('DELETE FROM delivery_budgets WHERE minute < ?').bind(Math.floor(Date.now()/60000) - 1).run();
   const messages = await deleteExpiredMessages(env.DB);
   const days = retentionDays(env);
   let logs = 0;
   let scheduled = 0;
   if (days !== null) {
     const before = Date.now() - days * 24 * 3600_000;
+    await env.DB.prepare('DELETE FROM approval_audit WHERE created_at < ?').bind(before).run();
     logs = await pruneDeliveryLogs(env.DB, before);
     scheduled = await pruneScheduled(env.DB, before);
   }

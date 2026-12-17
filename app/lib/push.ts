@@ -1,4 +1,5 @@
 import { ApiError, getDeviceSecret, setDeviceSecret } from "./api";
+import { clearEncryptionKey } from "./crypto";
 import { I18nError } from "./i18n";
 import { idbGet, idbSet, idbUpdate } from "./idb";
 import { storageKey } from "./storage";
@@ -54,7 +55,7 @@ export function matchesRegistration(device: { id: string; deviceKey: string }) {
 }
 
 export async function syncRegistration(device: { id: string; deviceKey: string }, current: () => boolean) {
-  if (!current() || !matchesRegistration(device)) return;
+  if (!current() || !device.deviceKey || !matchesRegistration(device)) return;
   const deviceSecret = getDeviceSecret();
   if (!deviceSecret) return;
   const oldKey = getDeviceKey();
@@ -100,7 +101,7 @@ function rememberRegistration(
 
 async function registerOnServer(
   subscription: PushSubscription,
-  userId: string
+  userId: string, expectedAccountId?: string
 ): Promise<Registration> {
   // A browser signed in to the admin dashboard sends its session cookie, and the
   // server approves the device right away.
@@ -109,7 +110,7 @@ async function registerOnServer(
     headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
     body: JSON.stringify({
-      ...subscription.toJSON(),
+      ...subscription.toJSON(), expectedAccountId,
       userId,
       deviceSecret: getDeviceSecret() || undefined,
       name: deviceName(),
@@ -121,8 +122,10 @@ async function registerOnServer(
     deviceSecret?: string;
     pending?: boolean;
     error?: string;
+    reason?: string;
   };
   if (!res.ok || !data.deviceKey) {
+    if (data.reason) throw new ApiError(data.error ?? data.reason, res.status, data.reason);
     throw data.error ? new Error(data.error) : new I18nError("push.registerFailed");
   }
   // The server only returns a secret when it issues a new one; keep the old one otherwise.
@@ -131,6 +134,22 @@ async function registerOnServer(
   localStorage.removeItem(DEVICE_ID_KEY);
   rememberRegistration(userId, data.deviceKey, deviceSecret, pending);
   return { deviceKey: data.deviceKey, pending };
+}
+
+/** Called only after the server has permanently retired the old registration. */
+export async function replaceRegistration(accountId: string, oldSecret: string) {
+  if (getDeviceSecret() !== oldSecret) throw new I18nError("claim.changed");
+  setDeviceSecret("");
+  for (const key of [DEVICE_ID_KEY, DEVICE_KEY_KEY(), PENDING_KEY(), USER_ID_KEY()]) localStorage.removeItem(key);
+  await Promise.all([idbSet("registration", {}), clearEncryptionKey()]);
+  const registration = await navigator.serviceWorker.ready;
+  for (const notification of await registration.getNotifications?.().catch(() => []) ?? []) notification.close();
+  await syncAppBadge(0);
+  const old = await registration.pushManager.getSubscription();
+  if (old && !await old.unsubscribe()) throw new I18nError("push.registerFailed");
+  const fresh = await createBrowserSubscription(() => !getDeviceSecret());
+  if (fresh.endpoint === old?.endpoint || getDeviceSecret()) throw new I18nError("claim.changed");
+  await registerOnServer(fresh, getUserId(), accountId);
 }
 
 export async function subscribeToPush(

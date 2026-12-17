@@ -19,14 +19,18 @@ export function readInstallId(request: Request): string | null {
   return match && ID_PATTERN.test(match[1]) ? match[1] : null;
 }
 
+export function newInstallCookie(request: Request, id = randomDeviceSecret()) {
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return `${COOKIE}=${id}; Path=/; Max-Age=${MAX_AGE_S}; HttpOnly; SameSite=Lax${secure}`;
+}
+
 /** Sets (or refreshes) the install cookie on an HTML page response. */
 export function withInstallCookie(request: Request, response: Response): Response {
   if (request.method !== 'GET' || !response.headers.get('Content-Type')?.includes('text/html')) {
     return response;
   }
   const id = readInstallId(request) ?? randomDeviceSecret();
-  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
   const res = new Response(response.body, response);
-  res.headers.append('Set-Cookie', `${COOKIE}=${id}; Path=/; Max-Age=${MAX_AGE_S}; HttpOnly; SameSite=Lax${secure}`);
+  res.headers.append('Set-Cookie', newInstallCookie(request, id));
   return res;
 }

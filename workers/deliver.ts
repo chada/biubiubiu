@@ -1,4 +1,8 @@
+import { isAccountsMode } from './accounts';
+import { DeliveryLimitError, reserveDelivery } from './delivery-budget';
 import { buildPushHTTPRequest, type PushMessage } from '@pushforge/builder';
+import { trustedEndpoint } from './subscription-security';
+import { InvalidMetadataError } from './event-metadata';
 import { normalizeAnswerWithin } from './message';
 import { matchingSilence } from './silences';
 import type { DeliveryResult, DeviceRow, Env, MessageInput, PushPayload, SendTarget } from './types';
@@ -10,7 +14,7 @@ import {
   devicesWithMessage,
   insertMessageStatement,
   insertRealertStatement,
-  listDevicesForTarget,
+  listDevicesForTarget, LIVE_SESSION_SQL,
   pushLogStatement,
   type QuestionState,
 } from './store';
@@ -19,6 +23,7 @@ import {
   parseJsonArray,
   parseRetryAfter,
   pushTtlSeconds,
+  sha256Hex,
   topicForId,
   truncate,
   urgencyForLevel,
@@ -92,7 +97,17 @@ function shrinkField(payload: PushPayload, field: 'body' | 'subtitle' | 'title')
  */
 export function assertPayloadFits(input: MessageInput): void {
   if (input.delete) return;
-  buildPayload(input, input.isArchive ? '00000000-0000-0000-0000-000000000000' : undefined);
+  buildPayload(input.notifId ? { ...input, wireId: '0'.repeat(input.choices ? 36 : 32) } : input, input.isArchive ? '00000000-0000-0000-0000-000000000000' : undefined);
+}
+
+// An OS notification can outlive a session. Never include the prompt, actions or
+// answer on a shared lock screen. The detail page authenticates both device and user.
+export function notificationPayload(env: Env, input: MessageInput, messageId?: string): PushPayload {
+  if (isAccountsMode(env) && input.choices && messageId) {
+    return { title: 'Review requested', body: 'Open the app to review.', messageId,
+      id: 'q-' + messageId, url: '/messages/' + messageId, level: input.level };
+  }
+  return buildPayload(input, messageId);
 }
 
 function addPasskeyFields(payload: PushPayload, input: MessageInput): void {
@@ -103,7 +118,7 @@ function addPasskeyFields(payload: PushPayload, input: MessageInput): void {
 
 export function buildPayload(input: MessageInput, messageId?: string): PushPayload {
   const shared = (base: PushPayload): PushPayload => {
-    if (input.notifId) base.id = input.notifId;
+    if (input.notifId) base.id = input.wireId ?? input.notifId;
     if (messageId) base.messageId = messageId;
     if (input.choices) base.choices = input.choices;
     if (input.allowText) base.allowText = true;
@@ -157,6 +172,7 @@ async function sendToDevice(
   const fail = (status: number | null, error: string, permanent: boolean, gone = false): SendOutcome =>
     ({ ok: false, status, error, permanent, gone });
 
+  if (!trustedEndpoint(env, device.endpoint)) return fail(null, 'Untrusted push provider', true);
   let status: number | null = null;
   let lastError = 'unknown error';
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -167,9 +183,12 @@ async function sendToDevice(
         subscription: { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
         message: { payload: payload as unknown as PushMessage['payload'], adminContact: env.ADMIN_CONTACT || 'mailto:admin@example.com', options: messageOptions },
       });
+      if (!singleAttempt && !await env.DB.prepare(`SELECT 1 FROM devices d WHERE d.id = ? AND d.notification_version = ? AND d.disabled = 0
+        ${isAccountsMode(env) ? 'AND ' + LIVE_SESSION_SQL : ''}`)
+        .bind(device.id, device.notification_version).first()) return { ok: false, status: null, permanent: false, gone: false, canceled: true };
       if (beforeSend && !(await beforeSend())) return { ok: false, status: null, permanent: false, gone: false, canceled: true };
       const res = await fetchImpl(request.endpoint, {
-        method: 'POST', headers: request.headers, body: request.body,
+        method: 'POST', redirect: 'error', headers: request.headers, body: request.body,
         ...(singleAttempt ? { signal: AbortSignal.timeout(20_000) } : {}),
       });
       status = res.status;
@@ -201,10 +220,11 @@ function recordOutcome(
   env: Env, result: DeliveryResult, statements: D1PreparedStatement[], device: DeviceRow,
   outcome: SendOutcome, title: string | null, now: number, sentStatus: 'sent' | 'realert' = 'sent',
 ): void {
+  if (outcome.canceled) { result.skipped++; return; }
   if (outcome.ok) result.sent++; else result.failed++;
   statements.push(pushLogStatement(env.DB, {
     message_id: result.messageId, device_id: device.id, device_version: device.notification_version,
-    device_identity: device.notification_identity, device_name: device.name, title,
+    device_identity: device.notification_identity, recipient_owner: device.owner_id, device_name: device.name, title,
     status: outcome.ok ? sentStatus : 'failed', http_status: outcome.status, error: outcome.error ?? null, created_at: now,
   }));
   // Never update last_seen_at on 201 (web.push.apple.com returns 201 for removed Home Screen apps).
@@ -212,6 +232,26 @@ function recordOutcome(
 }
 
 const runBatch = async (env: Env, statements: D1PreparedStatement[]) => { if (statements.length) await env.DB.batch(statements); };
+
+export function checkRecipients(input: MessageInput, target: SendTarget) {
+  if (!input.choices) return;
+  if (input.delete) throw new InvalidMetadataError('Cannot combine deletion and a question');
+  if (target.userId || (!target.ownerScope && !target.deviceKeys?.length && !target.toGroup))
+    throw new InvalidMetadataError('Questions need a device key, explicit group or personal token. userId is not an identity.');
+  if ((target.toGroup || (target.deviceKeys?.length ?? 0) > 1) && !target.allowMultiple)
+    throw new InvalidMetadataError('Multiple recipients require explicit permission');
+}
+
+export async function freezeTarget(env: Env, input: MessageInput, target: SendTarget) {
+  checkRecipients(input, target);
+  const devices = await listDevicesForTarget(env.DB, target, isAccountsMode(env));
+  return { ...target, identities: devices.map(d => d.notification_identity) };
+}
+
+function replacementScope(target: SendTarget, devices: DeviceRow[]) {
+  return sha256Hex(JSON.stringify([target.sender ?? 'device', target.ownerScope,
+    target.deviceKeys?.slice().sort(), target.toGroup, target.userId, devices.map(d => d.notification_identity).sort()]));
+}
 
 /**
  * Deliver a message to the devices matched by `target`.
@@ -225,16 +265,20 @@ export async function deliverMessage(
 ): Promise<DeliveryResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
+  checkRecipients(input, target);
   // Bark `delete=1`: remove history and ask devices to close the notification.
   if (input.delete && input.notifId) {
-    const [{ privateJWK }, devices, topic] = await Promise.all([
+    const [{ privateJWK }, devices] = await Promise.all([
       getVapidKeys(env),
-      options.resolvedDevices ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target),
-      topicForId(input.notifId),
+      options.resolvedDevices && !isAccountsMode(env) ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target, isAccountsMode(env)),
     ]);
+    const scope = await replacementScope(target, devices);
+    const wireId = await topicForId(scope + ':' + input.notifId);
+    const topic = await topicForId(wireId);
     const result: DeliveryResult = { messageId: null, sent: 0, failed: 0, skipped: 0, total: devices.length };
-    await deleteMessagesByNotifId(env.DB, input.notifId, target.ownerScope);
-    const deletePayload: PushPayload = { type: 'delete', id: input.notifId, title: '', body: '' };
+    await reserveDelivery(env.DB, target, devices);
+    await deleteMessagesByNotifId(env.DB, input.notifId, scope);
+    const deletePayload: PushPayload = { type: 'delete', id: wireId, title: '', body: '' };
     const deleteInput: MessageInput = { ...input, title: '', body: '', isArchive: false };
     const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
       sendToDevice(env, privateJWK, device, deletePayload, deleteInput, fetchImpl, sleep, false, undefined, topic)
@@ -248,34 +292,37 @@ export async function deliverMessage(
 
   const [silenceId, devices] = await Promise.all([
     matchingSilence(env.DB, input),
-    options.resolvedDevices ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target),
+    options.resolvedDevices && !isAccountsMode(env) ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target, isAccountsMode(env)),
   ]);
   // Silence forces an archive even for otherwise ephemeral messages.
   const messageId = input.isArchive || silenceId ? crypto.randomUUID() : null;
   // A re-alert replaces its notification, which needs an id; the message's own will do.
-  const sendInput = input.retry && messageId && !input.notifId ? { ...input, notifId: messageId } : input;
-  const payload = buildPayload(sendInput, messageId ?? undefined);
+  const scope = input.notifId && !input.choices ? await replacementScope(target, devices) : null;
+  const sendInput = { ...input, notifId: input.notifId ?? (input.retry ? messageId ?? undefined : undefined),
+    wireId: scope ? await topicForId(scope + ':' + input.notifId) : input.choices ? messageId ?? undefined : undefined };
+  const payload = notificationPayload(env, sendInput, messageId ?? undefined);
   // A silenced event never needs VAPID or a push request.
   const [vapid, topic] = await Promise.all([
     silenceId ? Promise.resolve(null) : getVapidKeys(env),
-    !silenceId && sendInput.notifId ? topicForId(sendInput.notifId) : Promise.resolve(undefined),
+    !silenceId && sendInput.notifId ? topicForId(sendInput.wireId ?? sendInput.notifId) : Promise.resolve(undefined),
   ]);
   const privateJWK = vapid?.privateJWK ?? null;
 
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
   // A high-risk question nobody could confirm would sit unanswerable until its deadline.
   if (input.passkeyChoices && devices.length > 0) {
-    const owners = devices.map((d) => deviceOwner(env, d)).filter((o): o is string => o !== null);
+    const owners = devices.filter(d => !parseJsonArray(d.muted_groups).includes(input.group)).map((d) => deviceOwner(env, d)).filter((o): o is string => o !== null);
     if (!(await anyOwnerEnrolled(env.DB, owners))) throw new PasskeyNotEnrolledError();
   }
 
+  await reserveDelivery(env.DB, target, devices);
   const now = Date.now();
   if (messageId) {
     const writeStmts: D1PreparedStatement[] = [];
-    if (input.notifId) writeStmts.push(deleteMessagesByNotifIdStatement(env.DB, input.notifId, target.ownerScope));
+    if (input.notifId && scope) writeStmts.push(deleteMessagesByNotifIdStatement(env.DB, input.notifId, scope));
     const encrypted = Boolean(input.ciphertext);
     writeStmts.push(insertMessageStatement(env.DB, {
-      id: messageId, notif_id: input.notifId ?? null,
+      id: messageId, replacement_scope: scope, notif_id: input.notifId ?? null,
       source: encrypted ? null : input.source ?? null, severity: encrypted ? null : input.severity ?? null,
       fingerprint: encrypted ? null : input.fingerprint ?? null, data: encrypted ? null : input.data ?? null,
       event_owner: target.ownerScope ?? '', silenced: silenceId ? 1 : 0,
@@ -296,18 +343,22 @@ export async function deliverMessage(
     if (!silenceId && input.retry && input.expire && devices.length > 0) {
       const expireAt = now + input.expire * 1000;
       writeStmts.push(insertRealertStatement(env.DB, {
-        message_id: messageId, payload: JSON.stringify({ input: sendInput, target }),
+        message_id: messageId, payload: JSON.stringify({ input: sendInput, target: { ...target, identities: devices.map(d => d.notification_identity) } }),
         retry_seconds: input.retry, next_alert_at: now + input.retry * 1000,
         expire_at: input.ttl ? Math.min(expireAt, now + input.ttl * 1000) : expireAt,
       }));
     }
-    await runBatch(env, writeStmts);
+    try { await runBatch(env, writeStmts); }
+    catch (err) {
+      if (err instanceof Error && err.message.includes('open_question_limit')) throw new DeliveryLimitError();
+      throw err;
+    }
   }
 
   if (silenceId) {
     await runBatch(env, devices.map((device) => pushLogStatement(env.DB, {
       message_id: messageId, device_id: device.id, device_version: device.notification_version,
-      device_identity: device.notification_identity, device_name: device.name,
+      device_identity: device.notification_identity, recipient_owner: device.owner_id, device_name: device.name,
       title: input.title || null, status: 'skipped', http_status: null,
       error: parseJsonArray(device.muted_groups).includes(input.group) ? `muted group "${input.group}"` : `silence:${silenceId}`,
       created_at: now,
@@ -329,7 +380,7 @@ export async function deliverMessage(
     result.skipped++;
     statements.push(pushLogStatement(env.DB, {
       message_id: messageId, device_id: device.id, device_version: device.notification_version,
-      device_identity: device.notification_identity, device_name: device.name, title: logTitle,
+      device_identity: device.notification_identity, recipient_owner: device.owner_id, device_name: device.name, title: logTitle,
       status: 'skipped', http_status: null, error: `muted group "${input.group}"`, created_at: doneAt,
     }));
   });
@@ -353,7 +404,7 @@ export async function realertMessage(
     WHERE m.id = ? AND m.closed_at IS NULL AND (m.deadline_at IS NULL OR m.deadline_at > ?)
       AND (m.expires_at IS NULL OR m.expires_at > ?)`)
     .bind(messageId, Date.now(), Date.now()).first());
-  const devices = (await listDevicesForTarget(env.DB, target)).filter(
+  const devices = (await listDevicesForTarget(env.DB, target, isAccountsMode(env))).filter(
     (d) => !parseJsonArray(d.muted_groups).includes(input.group)
   );
   const silenceId = await matchingSilence(env.DB, input);
@@ -368,9 +419,10 @@ export async function realertMessage(
   const [{ privateJWK }, inbox, topic] = await Promise.all([
     getVapidKeys(env),
     devicesWithMessage(env.DB, messageId),
-    input.notifId ? topicForId(input.notifId) : Promise.resolve(undefined),
+    input.notifId ? topicForId(input.wireId ?? input.notifId) : Promise.resolve(undefined),
   ]);
-  const payload = buildPayload(input, messageId);
+  await reserveDelivery(env.DB, target, devices);
+  const payload = notificationPayload(env, input, messageId);
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
   const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
     sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep, false, stillOpen, topic)
@@ -399,8 +451,16 @@ export async function sendQuestionClosure(
     type: 'question-closed', title: question.title, body: ' ',
     group: question.group, messageId: question.id,
   };
-  if (question.answer !== null) payload.answer = truncate(question.answer, CLOSED_ANSWER_PREVIEW);
-  if (question.answeredBy) payload.answeredBy = question.answeredBy;
+  if (isAccountsMode(env)) {
+    payload.title = 'Request closed';
+    payload.group = 'questions';
+    payload.answer = undefined;
+    payload.type = undefined;
+    payload.id = 'q-' + question.id;
+    payload.url = '/messages/' + question.id;
+    payload.body = 'Open the app for details.';
+  } else if (question.answer !== null) payload.answer = truncate(question.answer, CLOSED_ANSWER_PREVIEW);
+  if (!isAccountsMode(env) && question.answeredBy) payload.answeredBy = question.answeredBy;
   const input: MessageInput = {
     title: question.title, subtitle: '', body: '', markdown: false,
     group: question.group, level: 'passive', isArchive: false,

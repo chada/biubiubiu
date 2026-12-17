@@ -1,3 +1,4 @@
+import { newInstallCookie } from './install';
 import { Hono, type Context } from 'hono';
 import {
   ADMIN_SESSION_TTL_MS,
@@ -18,6 +19,7 @@ import {
   deleteSessionByToken,
   deleteUser,
   findOpenInvite,
+  findDeviceReset,
   getUserByEmail,
   getUserById,
   insertInvite,
@@ -53,7 +55,7 @@ import {
   listApiTokensByOwner,
   listDevicesByOwner,
   revokeApiToken,
-  claimDeviceOwner,
+  claimDeviceOwner, activateRegistration,
   deviceApproval,
   updateDeviceFields,
 } from './store';
@@ -183,9 +185,17 @@ export function newInviteCode(): string {
 
 export const normalizeInviteCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-async function findInvite(c: Context<AppEnv>, body: Record<string, unknown>, purpose: 'invite' | 'reset' = 'invite'): Promise<InviteRow | null> {
+async function findInvite(c: Context<AppEnv>, body: Record<string, unknown>, purpose: 'invite' | 'reset' = 'invite'): Promise<(InviteRow & { proof?: { deviceId: string; sessionId: string; identity: string } }) | null> {
   const token = typeof body.token === 'string' ? body.token.trim() : '';
   const code = typeof body.code === 'string' ? normalizeInviteCode(body.code) : '';
+  if (purpose === 'reset' && token.startsWith('device:')) {
+    const user = await optionalUser(c);
+    if (!user) return null;
+    const device = await requireDevice(c.req.raw, c.env);
+    if (device instanceof Response || device.disabled || device.owner_id !== user.userId || device.push_session_id !== user.sessionId) return null;
+    const reset = await findDeviceReset(c.env.DB, token.slice(7), user.userId);
+    return reset && { ...reset, proof: { deviceId: device.id, sessionId: user.sessionId, identity: device.notification_identity } };
+  }
   return !token && code.length !== 8 ? null : findOpenInvite(c.env.DB, await sha256Hex(token || code), purpose, Date.now());
 }
 
@@ -204,11 +214,11 @@ async function createOneTimeLink(c: Context<AppEnv>, fields: { purpose: 'invite'
   return { row, url: `${new URL(c.req.url).origin}/${page}#${token}`, code };
 }
 
-async function deliverReset(env: Env, user: UserRow, url: string, code: string): Promise<void> {
+async function deliverReset(env: Env, user: UserRow, url: string, code: string, requestId: string): Promise<void> {
   const input: MessageInput = {
     title: 'Reset your biubiubiu password', subtitle: '',
-    body: `Tap to choose a new password, or enter code ${code}. If you didn't ask for this, ignore it.`,
-    markdown: false, url, group: 'account', level: 'timeSensitive', isArchive: false,
+    body: 'Open the app to review this request. If you did not request it, ignore it.',
+    markdown: false, url: new URL('/reset#device:' + requestId, url).href, group: 'account', level: 'timeSensitive', isArchive: false,
   };
   await Promise.allSettled([
     deliverMessage(env, input, { ownerScope: user.id }),
@@ -294,10 +304,10 @@ accountApi.post('/api/account/password-reset/request', async (c) => {
   if ((await overAccountLimit(c.env, c.req.raw, email)) || (await overRecoveryLimit(c.env, email))) return accountLimitResponse();
   const user = await getUserByEmail(c.env.DB, email);
   if (user && !user.banned) {
-    const { url, code } = await createOneTimeLink(c, {
+    const { row, url, code } = await createOneTimeLink(c, {
       purpose: 'reset', email: user.email, role: user.role ?? 'user', userId: user.id, ttlMs: SELF_RESET_TTL_MS,
     });
-    c.executionCtx.waitUntil(deliverReset(c.env, user, url, code));
+    c.executionCtx.waitUntil(deliverReset(c.env, user, url, code, row.id));
   }
   return c.json({ success: true });
 });
@@ -321,7 +331,7 @@ accountApi.post('/api/account/password-reset', async (c) => {
   if (!user || user.banned) return authFailure(c.env, c.req.raw, 'This reset link is invalid or has expired.');
   const auth = await createAuth(c.env, c.req.raw);
   const hash = await (await auth.$context).password.hash(credentials.password);
-  if (!(await completePasswordReset(c.env.DB, reset.id, user.id, hash, Date.now()))) {
+  if (!(await completePasswordReset(c.env.DB, reset.id, user.id, hash, Date.now(), reset.proof))) {
     return errorResponse(409, 'This reset link was already used or has expired.');
   }
   // Recovery committed: failure to auto-sign-in must never invite a second reset.
@@ -439,8 +449,8 @@ accountApi.get('/api/account/devices', async (c) => {
 
 /**
  * Claims the device whose secret is in `Authorization: Device <secret>` for the signed-in
- * user. Ownerless pending devices are approved, never admin-disabled ones. A transfer
- * needs explicit intent; every ownership change also binds the account and device snapshot.
+ * user. Ownerless pending devices are approved, never admin-disabled ones. An owned registration
+ * can only be revoked, never moved. Confirmation binds the account and device snapshot.
  */
 accountApi.post('/api/account/devices/claim', async (c) => {
   const device = await requireDevice(c.req.raw, c.env);
@@ -454,21 +464,42 @@ accountApi.post('/api/account/devices/claim', async (c) => {
     return gateResponse(409, 'snapshot_changed', 'The device changed. Review and confirm again.');
   }
   if (device.owner_id === user.userId) {
+    if (body.releaseForReplacement === true) return gateResponse(409, 'snapshot_changed', 'Device ownership changed.');
+    if (device.push_session_id !== user.sessionId && !await activateRegistration(c.env.DB, device, user))
+      return gateResponse(409, 'snapshot_changed', 'Refresh and retry.');
     return c.json({ success: true, claimed: false, changes: 0, device: ownDevice(device, await groupsOfDevice(c.env.DB, device.id)) });
   }
-  if (device.owner_id && body.transfer !== true) {
+  if (device.owner_id && body.releaseForReplacement !== true) {
+    // Pause delivery on account switch even if replacement is declined.
+    if (body.expectedAccountId === user.userId && body.expectedDeviceId === device.id &&
+        body.expectedClaimVersion === device.claim_version && body.releaseForReplacement === false) {
+      await c.env.DB.prepare(`UPDATE devices SET push_session_id = NULL WHERE id = ?
+        AND notification_version = ? AND push_session_id IS ? AND owner_id = ?`)
+        .bind(device.id, device.notification_version, device.push_session_id, device.owner_id).run();
+    }
     return gateResponse(409, 'owned_by_other', 'This device belongs to another account.');
   }
   if (typeof body.expectedAccountId !== 'string' || typeof body.expectedDeviceId !== 'string' ||
       !Number.isSafeInteger(body.expectedClaimVersion) || Number(body.expectedClaimVersion) < 0) {
     return gateResponse(409, 'confirmation_required', 'Refresh this device and confirm the account before linking it.');
   }
+  if (body.releaseForReplacement === true) {
+    if (!device.owner_id || device.disabled !== 0) return gateResponse(409, 'snapshot_changed', 'Only an active registration can be replaced.');
+    const removed = await c.env.DB.prepare(`DELETE FROM devices WHERE id = ? AND claim_version = ?
+      AND owner_id = ? AND disabled = 0 AND secret_hash = ? AND notification_version = ? RETURNING id`)
+      .bind(device.id, body.expectedClaimVersion, device.owner_id, device.secret_hash, device.notification_version).first();
+    if (!removed) return gateResponse(409, 'snapshot_changed', 'Refresh and confirm again.');
+    c.header('Set-Cookie', newInstallCookie(c.req.raw));
+    return c.json({ success: true, claimed: false, released: true });
+  }
   if (body.expectedClaimVersion !== device.claim_version || !(await claimDeviceOwner(c.env.DB, device, user.userId))) {
     return gateResponse(409, 'snapshot_changed', 'Device ownership or approval changed. Review and confirm again.');
   }
   const updated = await getDeviceById(c.env.DB, device.id);
   const groups = await groupsOfDevice(c.env.DB, device.id);
-  return c.json({ success: true, claimed: true, changes: 1, device: ownDevice(updated ?? device, groups) });
+  if (!updated || updated.secret_hash !== device.secret_hash || !await activateRegistration(c.env.DB, updated, user))
+    return gateResponse(409, 'snapshot_changed', 'Refresh and retry.');
+  return c.json({ success: true, claimed: true, changes: 1, device: ownDevice(updated, groups) });
 });
 
 /** The signed-in user's device by id, or a 404 Response (also for other users' devices). */
@@ -515,7 +546,7 @@ accountApi.delete('/api/account/devices/:id', async (c) => {
 // ---------------------------------------------------------------- personal send tokens
 
 function personalToken(row: ApiTokenRow) {
-  return { id: row.id, name: row.name, createdAt: row.created_at, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at };
+  return { id: row.id, name: row.name, expiresAt: row.expires_at, createdAt: row.created_at, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at };
 }
 
 accountApi.get('/api/account/tokens', async (c) => {
@@ -531,8 +562,12 @@ accountApi.post('/api/account/tokens', async (c) => {
   const body = await jsonBody(c);
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
   if (!name) return errorResponse(400, 'name is required');
+  const expiresAt = body.expiresAt;
+  if (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()))
+    return errorResponse(400, 'expiresAt must be a future Unix timestamp in milliseconds');
   const token = newApiToken();
   const row: ApiTokenRow = {
+    expires_at: expiresAt ?? null,
     id: crypto.randomUUID(),
     name,
     token_hash: await sha256Hex(token),

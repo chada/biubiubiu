@@ -1,5 +1,5 @@
 import type { MessageInput, MessageLevel, SendTarget } from './types';
-import { normalizeEventMetadata } from './event-metadata';
+import { InvalidMetadataError, normalizeEventMetadata } from './event-metadata';
 import { isTrue, normalizeLevel, toInt } from './util';
 
 export const MAX_CHOICES = 4;
@@ -112,6 +112,8 @@ export function passkeyRequirementError(value: unknown, input: MessageInput): st
  * non-empty `body` is also read as a flag, so `-d markdown=true` keeps working.
  */
 export function normalizeMessage(params: Record<string, unknown>): MessageInput {
+  if (Object.keys(params).some(key => key !== 'requirePasskey' && /pass[_-]?key/i.test(key)))
+    throw new InvalidMetadataError('Use requirePasskey to protect answers');
   const md = params.markdown;
   const hasBody = params.body !== undefined && params.body !== null && String(params.body) !== '';
   const mdIsContent =

@@ -26,6 +26,7 @@ Format: `bb_` + 43 base64url chars. Only SHA-256 is stored, so plain tokens are 
 
 | Scope | Allows |
 | --- | --- |
+| `notify` | Ordinary notifications only via JSON send/schedule or MCP send_notification/schedule_notification. No questions, deletes or Bark bulk sends. |
 | `send` | `POST /api/send`, `POST /api/schedule`, `GET /api/questions/:id`, Bark `POST /push` (`device_keys`), MCP `send_notification` / `schedule_notification` / `ask_human` / `get_answer` |
 | `read` | `GET` on messages, devices, logs, scheduled, stats; MCP `list_devices`, `list_messages`, `list_scheduled`, `search_messages`, `get_message`, `get_message_group` |
 | `admin` | Everything above + device/group/message/silence/schedule mutations, immediate device approval, token management |
@@ -57,6 +58,8 @@ Exchanges `MASTER_KEY` for a stateless 12h `HttpOnly; Secure; SameSite=Strict` H
 ## Rate limits
 
 Backed by Workers Rate Limiting ([Deployment](deployment.md#rate-limiting); eventually consistent per edge location):
+- Token creation accepts an optional future `expiresAt` in Unix milliseconds. Each account can have 10 active personal tokens, 100 pending schedules and 20 open personal questions. The `read` scope excludes sending keys, scheduled payloads and other senders’ answers.
+- Each minute, delivery reservations are capped at 30 per device, 120 per personal account and 600 per instance sender. Reservations count targeted devices including muted ones. A batch over budget is rejected in full. Schedule execution over budget fails and a reminder skips that attempt.
 - **Sending (`429`):** 60 req/min (`RATE_LIMIT_PER_MINUTE`) per credential hash (`/api/send`, `/api/schedule`, `/push` `device_keys`, MCP send tools, [re-alerts](#re-alerts)) or per device key (Bark device routes).
 - **Failed auth (`429`):** 10 req/min per client IP (`CF-Connecting-IP`) across bad master keys, tokens, cookies, device secrets, unknown Bark device keys, and invalid credentials on `/api/subscribe`.
 
@@ -121,8 +124,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id` (`?wait=0..60`) | `send` | Read/long-poll question state (`choices`, `answer`, `answeredAt`, `answeredBy`, `deadlineAt`, `expired`, `verified`). Only asker or `admin` token may read (`404` otherwise) |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes (latest first) / cancel `pending` |
 | `GET /api/devices` | `read` | List devices (`groups`, `group`, `approval: active\|pending\|disabled`, legacy `pending`/`disabled`) |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Update (`name`, `groups`, `mutedGroups`, `disabled`, `ownerId`), delete, or rotate `deviceKey` |
-| `POST /api/devices/bulk` | `admin` | Bulk action (`approve`, `disable`, `delete`, `addToGroup` + `group`, `setOwner` + `ownerId`) on ≤500 `ids` → `{changed, missing}` |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Update (`name`, `groups`, `mutedGroups`, `disabled`), delete, or rotate `deviceKey` |
+| `POST /api/devices/bulk` | `admin` | Bulk action (`approve`, `disable`, `delete`, `addToGroup` + `group`) on ≤500 `ids` → `{changed, missing}` |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | Manage device groups (`{id, name, isDefault, deviceCount, createdAt}`) |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | List/read archived messages (`?group=&q=&since=&until=&limit=&cursor=` + [event filters](events.md)) |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Mark read / delete |
@@ -134,7 +137,10 @@ curl -X POST https://push.example.com/api/send \
 ### Targets and timing
 
 - The first applicable target wins in this order: nonempty `deviceKeys` array, `toGroup` device group name, then `userId` (a device registration label distinct from account `ownerId`). Targets do not intersect. `group` only categorizes the message.
-- **Omitting all targets sends to every enabled device in scope.** An empty `deviceKeys: []` falls through to the next option. A personal token always restricts delivery to its owner’s devices.
+- Ordinary notifications without targets reach every enabled device in scope. Empty selectors are rejected. In accounts mode, only a personal token can filter by the self-reported `userId` label.
+- Questions require one device key or a personal token. To invite a group or multiple keys, explicitly set `allowMultiple: true` (`allow_multiple: true` in MCP). The first valid answer wins. Never use `userId` or the display `group` to select an approver.
+- The sender and recipient identities scope replacement and deletion. Ordinary notifications cannot replace questions. The original credential may withdraw a pending question via `POST /api/questions/:id/cancel`. Withdrawal expires it immediately.
+- Scheduled sends and reminders retain the initial recipient identities. A new member cannot receive queued content. Revocation or expiry of the originating token stops deferred sends on the next check.
 - Use an ISO 8601 timestamp with a time zone, Unix seconds or milliseconds for `scheduledAt`. The `/api/send` endpoint queues only times more than one second ahead. Invalid times can send immediately. Use `/api/schedule` to require a schedule. Past times run at the next Cron check.
 - Immediate responses count matched devices in `total`, push service acceptances in `sent`, failures in `failed` and skips in `skipped`. Queued requests return `scheduled: true` and a task `id` for canceling a pending task.
 
@@ -156,6 +162,8 @@ Pending/disabled devices get empty inboxes; use `approval` (`active`/`pending`/`
 In multi-user mode, `/api/me/summary`, `/api/me/messages` and its subpaths also require the device owner’s app session. Sign in on `401 sign_in_required` and check device ownership on `403 claim_required`. The device secret alone is sufficient for `GET /api/me`.
 
 ### Questions
+
+For example, send `{"deviceKeys":["<deviceKey>"],"body":"Release v2?","choices":["Hold","Release"],"requirePasskey":["Release"]}`. Check the exact answer and `verified: true` before releasing. Never retry with weaker protection.
 
 Include `choices` (2–4 labels, array or CSV) and/or `"allowText": true` (max 1000 chars) on any send (`answerWithin`: 60–604800 s, default 24h). Answering or expiring sets `closed_at` in D1 and enqueues durable `question_closures` tasks for other eligible recipients (passive `question-closed` tag `q-<messageId>`, 120-char preview, excluding answering device, without adding inbox/unread/sent logs). Eligibility requires both a visible `sent` inbox row and a current-subscription `sent`/`realert` receipt under the same identity.
 
@@ -185,7 +193,9 @@ New devices join `default` (id 1); client-sent `group`/`tags` on `/api/subscribe
 
 ### Device registration
 
-`POST /api/subscribe` (`{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?}`) matches by `endpoint`, `deviceSecret`, or `bb.install` cookie—never by `deviceKey` or `userId`. A new device is approved immediately if the app user is signed in, it is the first device, `OPEN_REGISTRATION=true`, or valid `admin` credentials are supplied; otherwise `pending` (invalid credentials count against `AUTH_LIMITER`). Returns `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`.
+Existing subscriptions require the matching device secret or install cookie. Only an admin can recover a legacy row that has no secret without installation proof. In accounts mode, updating an owned device also requires the owner's session. When `GET /api/me` reports `needsActivation`, call the claim endpoint as the owner to enable delivery. Switching accounts requires confirmation to revoke an active registration. Unsubscribe, obtain a fresh subscription, and register with `expectedAccountId`. Revocation invalidates the old credentials. Approval notifications direct users to the app. Reading and answering require the recipient account and matching device identity.
+
+`POST /api/subscribe` (`{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?, expectedAccountId?}`) matches by `endpoint`, `deviceSecret`, or `bb.install` cookie—never by `deviceKey` or `userId`. A new device is approved immediately if the app user is signed in, it is the first device, `OPEN_REGISTRATION=true`, or valid `admin` credentials are supplied; otherwise `pending` (invalid credentials count against `AUTH_LIMITER`). Returns `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`.
 
 ## User accounts
 
@@ -193,13 +203,13 @@ Active only when `AUTH_MODE=accounts` ([Deployment](deployment.md#user-accounts-
 
 - **Better Auth (`/api/auth/*`):** `sign-in/email`, `get-session`, `sign-out`, `change-password`, `list-sessions`, `revoke-session(s)`, `revoke-other-sessions`.
 - **Accounts:** `GET /api/account/mode`, `POST /api/account/bootstrap` (`masterKey`, `email`, `name`, `password`), `POST /api/account/admin-session`, `POST /api/account/invite/{lookup,redeem}`, `POST /api/account/password-reset{/request,/lookup,}` (10–256 char passwords; fragment tokens; atomic password reset).
-- **Self-service devices & tokens:** `GET /api/account/devices`, `POST /api/account/devices/claim` (requires `Authorization: Device <secret>` + `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion`, optional `transfer: true`; `409` on mismatch), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens` (personal `send` tokens scoped to owner's devices), `GET/POST/DELETE /api/account/passkeys*`.
-- **Admin:** `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*`, `POST /api/admin/users/:id/reset`. `GET /api/devices` adds `owner`; `PATCH /api/devices/:id` accepts `ownerId`.
+- **Self-service devices & tokens:** `GET /api/account/devices`, `POST /api/account/devices/claim` (requires `Authorization: Device <secret>` + `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion`, `releaseForReplacement: true` only for retirement; `409` on mismatch), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens` (personal `send` tokens scoped to owner's devices), `GET/POST/DELETE /api/account/passkeys*`.
+- **Admin:** `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*`, `POST /api/admin/users/:id/reset`. `GET /api/devices` adds `owner`. Ownership cannot be edited.
 
 ## MCP
 
 Streamable HTTP at `POST /mcp` with Bearer token (`Authorization: Bearer <token>`):
-- `send` scope: `send_notification`, `schedule_notification`, `ask_human` (default `Approve`/`Deny`, `wait_seconds` 120/max 300, `deadline_seconds` 3600, `allow_text`, `require_passkey`), `get_answer`.
+- `send` scope: `send_notification`, `schedule_notification`, `ask_human` (default `Deny`/`Approve`, `wait_seconds` 120/max 300, `deadline_seconds` 3600, `allow_text`, `require_passkey`), `get_answer`.
 - `read` scope: `list_scheduled`, `list_devices`, `list_messages`, `search_messages`, `get_message`, `get_message_group`.
 
 ## End-to-end encryption

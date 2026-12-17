@@ -21,7 +21,7 @@ const expire = (id: string) => env.DB.prepare("UPDATE messages SET deadline_at =
 
 async function ask(choices: unknown = ["Ship it", "Hold"], extra: Record<string, unknown> = {}, headers: Record<string, string> = admin) {
   const { status, body } = await json<{ messageId: string; sent: number }>("/api/send", {
-    method: "POST", headers, body: JSON.stringify({ title: "Deploy?", body: "v2 is ready", choices, ...extra }),
+    method: "POST", headers, body: JSON.stringify({ title: "Deploy?", body: "v2 is ready", toGroup: "default", allowMultiple: true, choices, ...extra }),
   });
   expect(status).toBe(200);
   expect(body.sent).toBeGreaterThan(0);
@@ -45,7 +45,7 @@ function mcpTool(name: string, args: Record<string, unknown>, headers: Record<st
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   }).then(async (res) => {
     const body = (await res.json()) as { result?: { content?: Array<{ text?: string }>; isError?: boolean } };
-    return { isError: Boolean(body.result?.isError), data: JSON.parse(body.result?.content?.[0]?.text ?? "{}") };
+    return { isError: Boolean(body.result?.isError), data: body.result?.content?.[0]?.text?.startsWith("MCP error") ? {} : JSON.parse(body.result?.content?.[0]?.text ?? "{}") };
   });
 }
 
@@ -67,6 +67,36 @@ describe("normalizeChoices", () => {
 });
 
 describe("answering a question", () => {
+  it("never broadcasts an ambiguous approval or exposes device credentials and answers to readers", async () => {
+    const a = await subscribeTestDevice("https://push.example.com/a");
+    await subscribeTestDevice("https://push.example.com/c");
+    for (const target of [{}, { device_keys: [] }, { to_group: "default" }, { group: "a" }]) {
+      expect((await mcpTool("ask_human", { question: "Ship?", wait_seconds: 0, ...target })).isError).toBe(true);
+    }
+    expect((await mcpTool("ask_human", { question: "Ship?", device_keys: [a.deviceKey],
+      requirePasskey: true, wait_seconds: 0 })).isError).toBe(true);
+    const bad = { choices: ["Yes", "No"], body: "Ship?", require_passkey: true };
+    expect((await call("/api/send", { method: "POST", headers: admin,
+      body: JSON.stringify({ ...bad, deviceKeys: [a.deviceKey] }) })).status).toBe(400);
+    const protectedBark = await call("/" + a.deviceKey, { method: "POST", headers: admin,
+      body: JSON.stringify({ body: "Ship?", choices: ["Yes", "No"], requirePasskey: ["Yes"] }) });
+    expect(protectedBark.status).toBe(409);
+    expect(pushed).toEqual([]);
+    const q = await mcpTool("ask_human", { question: "Ship?", device_keys: [a.deviceKey], wait_seconds: 0 });
+    expect(pushed).toEqual(["https://push.example.com/a"]);
+    expect((await answer(q.data.question_id, a.deviceSecret!, "Deny")).status).toBe(200);
+    const audit = await env.DB.prepare("SELECT event, device_id FROM approval_audit WHERE message_id = ? ORDER BY id")
+      .bind(q.data.question_id).all();
+    expect(audit.results).toEqual([{event: "asked", device_id: null}, {event: "answered", device_id: a.id}]);
+    const headers = await tokenHeaders(["read"]);
+    for (const path of ["/api/devices", "/api/messages", "/api/messages/" + q.data.question_id]) {
+      const response = await call(path, { headers });
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).not.toContain(a.deviceKey);
+      expect(body).not.toContain('"answer":"Deny"');
+    }
+  });
   it("records first answer, lists open=1, rejects invalid/plain/stranger reads", async () => {
     const phone = await subscribe("https://push.example.com/phone", "Phone");
     const laptop = await subscribe("https://push.example.com/laptop", "Laptop");
@@ -100,6 +130,17 @@ describe("answering a question", () => {
     await answer(open, phone, "Ship it");
     expect((await json<{ question: Question }>(`/api/questions/${open}?wait=5`, { headers: admin })).body.question).toMatchObject({ answered: true, answer: "Ship it" });
     expect((await call("/api/questions/nope", { headers: admin })).status).toBe(404);
+  });
+
+  it("lets only the asker withdraw a still-open question", async () => {
+    const phone = await subscribe("https://push.example.com/cancel", "Phone");
+    const owner = await tokenHeaders();
+    const id = await ask(["Yes", "No"], {}, owner);
+    const cancel = (headers: Record<string, string>) => call("/api/questions/" + id + "/cancel", { method: "POST", headers });
+    expect((await cancel(await tokenHeaders())).status).toBe(404);
+    expect((await cancel(owner)).status).toBe(200);
+    expect((await answer(id, phone, "Yes")).status).toBe(410);
+    expect((await cancel(owner)).status).toBe(404);
   });
 
   it("enforces asker ownership and admin fallback on /api/questions/:id", async () => {
@@ -146,7 +187,7 @@ describe("typed replies", () => {
     expect((await reply(closeQ, phone, "y".repeat(800))).status).toBe(200);
     expect(pushed).toEqual(["https://push.example.com/laptop"]);
 
-    const asked = await mcpTool("ask_human", { question: "Which branch?", allow_text: true, wait_seconds: 0 });
+    const asked = await mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Which branch?", allow_text: true, wait_seconds: 0 });
     const mcpId = asked.data.question_id as string;
     expect(await env.DB.prepare("SELECT choices, allow_text FROM messages WHERE id = ?").bind(mcpId).first()).toEqual({ choices: "[]", allow_text: 1 });
     await reply(mcpId, phone, "release/2.4");
@@ -173,7 +214,7 @@ describe("waitForAnswer & instant wake-ups", () => {
     expect((await waiting).body.question).toMatchObject({ answered: true, answer: "Ship it" });
     expect(Date.now() - started).toBeLessThan(5_000);
 
-    const asking = mcpTool("ask_human", { question: "Deploy?", wait_seconds: 60 });
+    const asking = mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Deploy?", wait_seconds: 60 });
     let id3: string | undefined;
     for (let i = 0; i < 50 && !id3; i++) {
       await new Promise((r) => setTimeout(r, 50));
@@ -191,9 +232,9 @@ describe("waitForAnswer & instant wake-ups", () => {
 
 describe("ask_human MCP tool & deadlines", () => {
   it("supports ask_human/get_answer lifecycle, defaults, and asker isolation", async () => {
-    expect((await mcpTool("ask_human", { question: "Anyone?", wait_seconds: 0 })).isError).toBe(true);
+    expect((await mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Anyone?", wait_seconds: 0 })).isError).toBe(true);
     const phone = await subscribe("https://push.example.com/phone", "Phone");
-    const asked = await mcpTool("ask_human", { question: "Drop 3 rows?", choices: ["Drop", "Keep"], wait_seconds: 0 });
+    const asked = await mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Drop 3 rows?", choices: ["Drop", "Keep"], wait_seconds: 0 });
     expect(asked.isError).toBe(false);
     expect(asked.data).toMatchObject({ answered: false });
     const id = asked.data.question_id as string;
@@ -201,14 +242,14 @@ describe("ask_human MCP tool & deadlines", () => {
     expect((await mcpTool("get_answer", { question_id: id, wait_seconds: 0 })).data).toMatchObject({ answered: true, answer: "Drop", typed: false, answered_by: "Phone" });
 
     const asker = await tokenHeaders();
-    const q2 = (await mcpTool("ask_human", { question: "Deploy?", wait_seconds: 0 }, asker)).data.question_id as string;
+    const q2 = (await mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Deploy?", wait_seconds: 0 }, asker)).data.question_id as string;
     await answer(q2, phone, "Approve");
     expect(await mcpTool("get_answer", { question_id: q2, wait_seconds: 0 }, await tokenHeaders())).toMatchObject({ isError: true, data: { error: "question not found" } });
     expect((await mcpTool("get_answer", { question_id: q2, wait_seconds: 0 }, asker)).data).toMatchObject({ answered: true, answer: "Approve" });
 
-    const defQ = await mcpTool("ask_human", { question: "Proceed?", wait_seconds: 0 });
+    const defQ = await mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Proceed?", wait_seconds: 0 });
     expect(await env.DB.prepare("SELECT choices, group_name, level FROM messages WHERE id = ?").bind(defQ.data.question_id).first())
-      .toEqual({ choices: '["Approve","Deny"]', group_name: "questions", level: "timeSensitive" });
+      .toEqual({ choices: '["Deny","Approve"]', group_name: "questions", level: "timeSensitive" });
   });
 
   it("clamps answerWithin, rejects expired answers with 410, and stops waiting", async () => {
@@ -233,7 +274,7 @@ describe("ask_human MCP tool & deadlines", () => {
       .toMatchObject({ answered: false, expired: true });
 
     const beforeMcp = Date.now();
-    const asked = await mcpTool("ask_human", { question: "Proceed?", wait_seconds: 0 });
+    const asked = await mcpTool("ask_human", { to_group: "default", allow_multiple: true, question: "Proceed?", wait_seconds: 0 });
     const deadline = Date.parse(asked.data.deadline as string);
     expect(deadline).toBeGreaterThanOrEqual(beforeMcp + 3_599_000);
     expect(deadline).toBeLessThan(beforeMcp + 3_610_000);

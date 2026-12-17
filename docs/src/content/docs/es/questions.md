@@ -18,7 +18,7 @@ response=$(curl -fsS "${BIUBIUBIU_URL%/}/api/send" \
   -H "Authorization: Bearer $BIUBIUBIU_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Preview ready","body":"Which layout should we review?",
-       "choices":["Compact","Wide"],"answerWithin":600,"toGroup":"reviewers"}')
+       "choices":["Compact","Wide"],"answerWithin":600,"toGroup":"reviewers","allowMultiple":true}')
 message_id=$(jq -er 'select(.sent > 0) | .messageId' <<<"$response")
 echo "$message_id"
 ```

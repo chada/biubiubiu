@@ -123,8 +123,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id`(`?wait=0..60`) | `send` | 질문 상태(`choices`, `answer`, `answeredAt`, `answeredBy`, `deadlineAt`, `expired`, `verified`) 조회 또는 롱 폴링. 질문을 보낸 사람이나 `admin` 토큰만 읽을 수 있습니다. 그 외에는 `404`를 반환합니다. |
 | `GET /api/scheduled`(`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | 예약 푸시 목록 조회(최신순) 또는 `pending` 작업 취소 |
 | `GET /api/devices` | `read` | 기기 목록(`groups`, `group`, `approval: active\|pending\|disabled`, 이전 `pending`/`disabled` 필드) |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | 기기 수정(`name`, `groups`, `mutedGroups`, `disabled`, `ownerId`), 삭제 또는 `deviceKey` 교체 |
-| `POST /api/devices/bulk` | `admin` | 최대 500개 `ids`를 일괄 처리합니다(`approve`, `disable`, `delete`, `addToGroup` + `group`, `setOwner` + `ownerId`). `{changed, missing}`을 반환합니다. |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | 기기 수정(`name`, `groups`, `mutedGroups`, `disabled`), 삭제 또는 `deviceKey` 교체 |
+| `POST /api/devices/bulk` | `admin` | 최대 500개 `ids`를 일괄 처리합니다(`approve`, `disable`, `delete`, `addToGroup` + `group`). `{changed, missing}`을 반환합니다. |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | 기기 그룹 관리(`{id, name, isDefault, deviceCount, createdAt}`) |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | 보관된 메시지 목록과 상세 정보(`?group=&q=&since=&until=&limit=&cursor=` + [이벤트 필터](/ko/docs/events/)) |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | 읽음 표시 또는 삭제 |
@@ -136,7 +136,7 @@ curl -X POST https://push.example.com/api/send \
 ### 대상과 전송 시점
 
 - 비어 있지 않은 `deviceKeys` 배열, 기기 그룹 이름 `toGroup`, `userId` 순으로 처음 적용 가능한 대상을 선택합니다. `userId`는 기기 등록 라벨로 계정의 `ownerId`와 별개입니다. 여러 대상의 교집합을 구하지 않습니다. `group`은 메시지 분류에만 사용합니다.
-- **대상을 모두 생략하면 권한 범위 내에서 활성화된 모든 기기에 전송됩니다.** 빈 `deviceKeys: []`를 지정하면 다음 옵션을 확인합니다. 개인 토큰은 항상 토큰 소유자의 기기로 전송을 제한합니다.
+- 일반 알림은 대상을 생략하면 전체에 발송됩니다. 빈 대상은 거부됩니다. 질문은 개인 토큰 또는 기기 키 하나를 사용하세요. 그룹이나 여러 키에는 `allowMultiple: true`(MCP는 `allow_multiple: true`)가 필요합니다. 첫 번째 유효한 답변이 채택됩니다.
 - `scheduledAt`에는 시간대가 포함된 ISO 8601 타임스탬프 또는 Unix 초나 밀리초를 사용하세요. `/api/send`는 현재보다 1초 넘게 뒤인 시점만 대기열에 넣습니다. 유효하지 않은 시각으로 요청하면 즉시 전송될 수 있습니다. 예약을 필수로 지정하려면 `/api/schedule`을 사용하세요. 지난 시각을 지정하면 다음 Cron 검사 때 실행합니다.
 - 즉시 전송 응답에서 `total`은 일치한 기기 수, `sent`는 푸시 서비스 접수 건수, `failed`는 실패 건수, `skipped`는 건너뛴 건수입니다. 대기열에 등록된 요청은 `scheduled: true`와 대기 중인 작업을 취소하는 데 사용할 작업 `id`를 반환합니다.
 
@@ -195,14 +195,14 @@ curl -X POST https://push.example.com/api/send \
 
 - **Better Auth(`/api/auth/*`).** `sign-in/email`, `get-session`, `sign-out`, `change-password`, `list-sessions`, `revoke-session(s)`, `revoke-other-sessions`를 제공합니다.
 - **계정.** `GET /api/account/mode`, `POST /api/account/bootstrap`(`masterKey`, `email`, `name`, `password`), `POST /api/account/admin-session`, `POST /api/account/invite/{lookup,redeem}`, `POST /api/account/password-reset{/request,/lookup,}`을 제공합니다. 비밀번호는 10~256자이며 URL 프래그먼트에 토큰을 실어 보내고 비밀번호 재설정은 원자적으로 수행합니다.
-- **사용자 기기와 토큰.** `GET /api/account/devices`, `POST /api/account/devices/claim`(`Authorization: Device <secret>`와 `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion` 필요, `transfer: true`는 선택 사항, 불일치 시 `409`), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens`(토큰 소유자 기기로 제한된 개인 `send` 토큰), `GET/POST/DELETE /api/account/passkeys*`를 제공합니다.
-- **관리자.** `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*`, `POST /api/admin/users/:id/reset`을 제공합니다. `GET /api/devices` 응답에는 `owner`가 추가되고 `PATCH /api/devices/:id`는 `ownerId`를 받습니다.
+- **사용자 기기와 토큰.** `GET /api/account/devices`, `POST /api/account/devices/claim`(`Authorization: Device <secret>`와 `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion` 필요, `releaseForReplacement: true`는 선택 사항, 불일치 시 `409`), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens`(토큰 소유자 기기로 제한된 개인 `send` 토큰), `GET/POST/DELETE /api/account/passkeys*`를 제공합니다.
+- **관리자.** `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*`, `POST /api/admin/users/:id/reset`을 제공합니다. `GET /api/devices` 응답에는 `owner`가 읽기 전용으로 추가됩니다.
 
 ## MCP
 
 Bearer 토큰(`Authorization: Bearer <token>`)으로 `POST /mcp`의 Streamable HTTP를 사용하세요.
 
-- `send` 권한은 `send_notification`, `schedule_notification`, `ask_human`(기본 선택지 `Approve`/`Deny`, `wait_seconds` 기본 120·최대 300, `deadline_seconds` 3600, `allow_text`, `require_passkey`), `get_answer`를 허용합니다.
+- `send` 권한은 `send_notification`, `schedule_notification`, `ask_human`(기본 선택지 `Deny`/`Approve`, `wait_seconds` 기본 120·최대 300, `deadline_seconds` 3600, `allow_text`, `require_passkey`), `get_answer`를 허용합니다.
 - `read` 권한은 `list_scheduled`, `list_devices`, `list_messages`, `search_messages`, `get_message`, `get_message_group`을 허용합니다.
 
 ## 종단 간 암호화

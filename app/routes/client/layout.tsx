@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useReducer, useState, useSyncE
 import { Outlet } from "react-router";
 import { SplashScreen } from "@/components/brand";
 import { Button } from "@/components/ui/button";
-import { ApiError, apiMe, getDeviceSecret } from "@/lib/api";
+import { ApiError, apiMe, claimThisDevice, getDeviceSecret } from "@/lib/api";
 import type { ClientContext } from "@/lib/client";
 import { accessReducer, accessStatus, initialAccess } from "@/lib/client-access";
 import { ClientRequests } from "@/lib/client-requests";
@@ -70,7 +70,9 @@ export default function ClientLayout() {
       if (!secret) return missing();
       const current = () => request.current() && secret === getDeviceSecret();
       checkingDevice = true;
-      const data = await apiMe<DeviceSnapshot>("");
+      const data = await apiMe<DeviceSnapshot & { needsActivation?: boolean }>("");
+      if (current() && data.needsActivation && data.device.account?.owner === "you")
+        await claimThisDevice(false, data.device);
       const verified = await reconcileSubscription(data, recovering, current);
       if (!request.current()) return;
       if (secret !== getDeviceSecret()) {
@@ -89,6 +91,12 @@ export default function ClientLayout() {
       if (!request.current()) return;
       if (checkingDevice && secret !== getDeviceSecret()) {
         void refreshDevice();
+        return;
+      }
+      if (!checkingDevice && err instanceof ApiError && err.reason === "claim_required") {
+        request.confirm(null);
+        dispatch({ type: "signin" });
+        setUnread(0);
         return;
       }
       if (checkingDevice && recovering && transientFailure(err)) return missing(true);
@@ -192,7 +200,14 @@ export default function ClientLayout() {
   const subscribe = useCallback(async () => {
     setRetry(null);
     requests.invalidateAccess();
-    await subscribeToPush(getUserId());
+    try {
+      await subscribeToPush(getUserId());
+    } catch (err) {
+      if (!(err instanceof ApiError && err.reason === "claim_required")) throw err;
+      initialized.current = false;
+      dispatch({ type: "signin" });
+      return;
+    }
     initialized.current = true;
     await refreshDevice();
   }, [requests, refreshDevice]);

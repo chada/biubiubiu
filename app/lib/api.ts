@@ -78,9 +78,9 @@ export async function getAuthMode(): Promise<AuthMode> {
   return readJson<AuthMode>(await fetch("/api/account/mode", { credentials: "same-origin" }));
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function postJson<T>(path: string, body: unknown, authorization = ""): Promise<T> {
   const res = await fetch(path, {
-    ...withHeaders({ method: "POST", body: JSON.stringify(body) }, ""),
+    ...withHeaders({ method: "POST", body: JSON.stringify(body) }, authorization),
     credentials: "same-origin",
   });
   return readJson<T>(res);
@@ -114,13 +114,17 @@ export function requestPasswordReset(email: string): Promise<unknown> {
   return postJson("/api/account/password-reset/request", { email: email.trim() });
 }
 
+function resetAuthorization(ref: InviteRef) {
+  return 'token' in ref && ref.token?.startsWith('device:') ? 'Device ' + getDeviceSecret() : '';
+}
+
 export async function lookupReset(ref: InviteRef): Promise<{ email: string; expiresAt: number }> {
-  return (await postJson<{ reset: { email: string; expiresAt: number } }>("/api/account/password-reset/lookup", ref)).reset;
+  return (await postJson<{ reset: { email: string; expiresAt: number } }>("/api/account/password-reset/lookup", ref, resetAuthorization(ref))).reset;
 }
 
 /** Sets a new password from a reset link or code; signs this browser in. */
 export function resetPassword(ref: InviteRef, password: string): Promise<{ passwordReset?: boolean; signedIn?: boolean; user?: { id: string; role?: string } }> {
-  return postJson("/api/account/password-reset", { ...ref, password });
+  return postJson("/api/account/password-reset", { ...ref, password }, resetAuthorization(ref));
 }
 
 /** Creates the invited account and signs this browser in. */
@@ -185,12 +189,12 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
   return postJson("/api/auth/change-password", { currentPassword, newPassword, revokeOtherSessions: true });
 }
 
-/** Links this device (by its secret) to the signed-in account; `transfer` takes it from another account. */
-export async function claimThisDevice(transfer = false, confirmed?: ApiMe, expectedAccountId = confirmed?.account?.userId): Promise<{ claimed: boolean }> {
+/** Confirm the signed-in account and installation before first claim or retirement. */
+export async function claimThisDevice(releaseForReplacement = false, confirmed?: ApiMe, expectedAccountId = confirmed?.account?.userId): Promise<{ claimed: boolean }> {
   const secret = getDeviceSecret();
-  // An automatic ownerless claim can read a snapshot; a transfer must use the one
+  // An automatic ownerless claim can read a snapshot. Retirement must use the one
   // the user actually confirmed, never authorize a new target here.
-  if (transfer && !confirmed) throw new I18nError("claim.refreshRequired");
+  if (releaseForReplacement && !confirmed) throw new I18nError("claim.refreshRequired");
   const device = confirmed ?? (await apiMe<{ device: ApiMe }>("")).device;
   if (!device.account?.userId || !Number.isSafeInteger(device.claimVersion)) throw new I18nError("claim.refreshRequired");
   if (secret !== getDeviceSecret()) throw new I18nError("claim.changed");
@@ -200,10 +204,14 @@ export async function claimThisDevice(transfer = false, confirmed?: ApiMe, expec
     expectedClaimVersion: device.claimVersion,
   };
   const res = await fetch("/api/account/devices/claim", {
-    ...withHeaders({ method: "POST", body: JSON.stringify({ transfer, ...expectation }) }, secret ? `Device ${secret}` : ""),
+    ...withHeaders({ method: "POST", body: JSON.stringify({ releaseForReplacement, ...expectation }) }, secret ? `Device ${secret}` : ""),
     credentials: "same-origin",
   });
-  return readJson(res);
+  const result = await readJson<{ claimed: boolean; released?: boolean }>(res);
+  if (releaseForReplacement) {
+    if (!result.released || getDeviceSecret() !== secret) throw new I18nError("claim.changed");
+  }
+  return result;
 }
 
 /** The signed-in account's devices. */

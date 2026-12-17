@@ -20,7 +20,9 @@ async function device(id = 'phone') {
 
 async function ask(extra: Record<string, unknown> = {}) {
   const input = normalizeMessage({ title: 'PRIVATE question', choices: ['yes', 'no'], ...extra });
-  const result = await deliverMessage(runtime, input, {}, { fetchImpl: accepted });
+  const keys = await env.DB.prepare("SELECT device_key FROM devices").all<{ device_key: string }>();
+  const deviceKeys = keys.results.length ? keys.results.map(d => d.device_key) : ['missing'];
+  const result = await deliverMessage(runtime, input, { deviceKeys, allowMultiple: true }, { fetchImpl: accepted });
   return result.messageId!;
 }
 
@@ -29,7 +31,7 @@ async function tasks(id: string) {
 }
 
 beforeEach(async () => {
-  await env.DB.exec('DELETE FROM question_closures; DELETE FROM push_logs; DELETE FROM messages; DELETE FROM devices;');
+  await env.DB.exec('DELETE FROM delivery_budgets; DELETE FROM question_closures; DELETE FROM push_logs; DELETE FROM messages; DELETE FROM devices;');
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -124,7 +126,8 @@ describe('B3-R1: inbox anchors and current successful re-alert receipts', () => 
     if (change === 'secret') await env.DB.exec("UPDATE devices SET secret_hash = 'changed' WHERE id = 'recipient'");
     if (change === 'disabled_aba') await env.DB.exec("UPDATE devices SET disabled = 2 WHERE id = 'recipient'; UPDATE devices SET disabled = 0 WHERE id = 'recipient';");
     if (change === 'recreated') { await env.DB.exec("DELETE FROM devices WHERE id = 'recipient'"); await device('recipient'); }
-    expect((await realertMessage(runtime, id, await reminderInput(id), { deviceKeys: ['recipient'] }, { fetchImpl: accepted })).sent).toBe(1);
+    const currentKey = await env.DB.prepare("SELECT device_key FROM devices WHERE id = 'recipient'").first<string>('device_key');
+    expect((await realertMessage(runtime, id, await reminderInput(id), { deviceKeys: [currentKey!] }, { fetchImpl: accepted })).sent).toBe(1);
     await answerQuestion(env.DB, id, 'yes', 'Answerer', false, 'answerer');
     const send = vi.fn(accepted); await runQuestionClosures(runtime, { fetchImpl: send }, id);
     expect(send).not.toHaveBeenCalled();
@@ -388,7 +391,9 @@ describe('lifecycle and bounded maintenance', () => {
     if (kind === 'delete') await deleteMessage(env.DB, id);
     if (kind === 'replace') {
       await env.DB.prepare("UPDATE messages SET notif_id = 'replace' WHERE id = ?").bind(id).run();
-      await deleteMessagesByNotifId(env.DB, 'replace');
+      await deleteMessagesByNotifId(env.DB, 'replace', 'unrelated');
+      expect(await env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first()).toBeTruthy();
+      await deleteMessage(env.DB, id);
     }
     if (kind === 'ttl') { await env.DB.prepare('UPDATE messages SET expires_at = 1 WHERE id = ?').bind(id).run(); await deleteExpiredMessages(env.DB); }
     if (kind === 'disabled') await env.DB.exec('UPDATE devices SET disabled = 2');
@@ -408,13 +413,14 @@ describe('lifecycle and bounded maintenance', () => {
     expect(await tasks(id)).toMatchObject([{ device_id: '', state: 'canceled', reason: 'no_recipients' }]);
   });
 
-  it('invalidates ownership ABA after closure without touching claim-version semantics', async () => {
+  it('invalidates closures on first claim and prevents ownership rollback', async () => {
     const id = await closed();
-    await env.DB.exec("INSERT INTO users(id, name, email) VALUES ('owner', 'N', 'owner@example.test'); UPDATE devices SET owner_id = 'owner'; UPDATE devices SET owner_id = NULL;");
+    await env.DB.exec("INSERT INTO users(id, name, email) VALUES ('owner', 'N', 'owner@example.test'); UPDATE devices SET owner_id = 'owner';");
+    await expect(env.DB.exec("UPDATE devices SET owner_id = NULL;")).rejects.toThrow(/immutable/);
     const send = vi.fn(accepted); await runQuestionClosures(runtime, { fetchImpl: send });
     expect(send).not.toHaveBeenCalled();
     expect(await tasks(id)).toMatchObject([{ state: 'canceled' }]);
-    expect(await env.DB.prepare('SELECT claim_version FROM devices').first('claim_version')).toBe(2);
+    expect(await env.DB.prepare('SELECT claim_version FROM devices').first('claim_version')).toBe(1);
   });
 
   it('checks eligibility after claiming, not merely when listing due work', async () => {

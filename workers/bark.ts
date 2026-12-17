@@ -1,4 +1,5 @@
 import { authenticateBearer, getCredential, hasScope, overSendLimit, recordAuthFailure, scopedTarget } from './auth';
+import { InvalidMetadataError } from './event-metadata';
 import { deliverMessage } from './deliver';
 import { isEmptyMessage, normalizeMessage, passkeyRequirementError } from './message';
 import type { Env, MessageInput, SendTarget } from './types';
@@ -36,8 +37,7 @@ export function parseBarkPath(pathname: string): BarkPathInfo | null {
   };
 }
 
-type ScalarParams = Record<string, string>;
-type RawParams = ScalarParams & { device_keys?: string[] };
+type RawParams = Record<string, string | string[] | undefined> & { device_keys?: string[]; device_key?: string };
 
 async function readBodyParams(request: Request): Promise<RawParams> {
   const contentType = request.headers.get('Content-Type') ?? '';
@@ -46,8 +46,11 @@ async function readBodyParams(request: Request): Promise<RawParams> {
     if (contentType.includes('application/json')) {
       const body = (await request.json()) as Record<string, unknown>;
       for (const [key, value] of Object.entries(body)) {
-        if (key === 'device_keys' && Array.isArray(value)) {
-          params.device_keys = value.map((v) => String(v));
+        if (Array.isArray(value) && ['device_keys', 'choices', 'requirePasskey'].includes(key)) {
+          if (!value.every(item => typeof item === 'string')) throw new InvalidMetadataError('Expected a list of strings');
+          params[key] = value;
+        } else if (/pass[_-]?key/i.test(key) && typeof value === 'object') {
+          throw new InvalidMetadataError('Invalid passkey requirement');
         } else if (value !== null && value !== undefined && typeof value !== 'object') {
           params[key] = String(value);
         }
@@ -61,8 +64,9 @@ async function readBodyParams(request: Request): Promise<RawParams> {
         if (typeof value === 'string') params[key] = value;
       }
     }
-  } catch {
-    // Ignore malformed bodies; path/query params may still carry data.
+  } catch (err) {
+    if (err instanceof InvalidMetadataError) throw err;
+    if (contentType.includes('application/json')) throw new InvalidMetadataError('Invalid JSON body');
   }
   return params;
 }
@@ -71,11 +75,7 @@ async function collectParams(request: Request, url: URL): Promise<RawParams> {
   const params: RawParams = {};
   for (const [key, value] of url.searchParams.entries()) params[key] = value;
   if (request.method === 'POST') {
-    const bodyParams = await readBodyParams(request);
-    for (const [key, value] of Object.entries(bodyParams)) {
-      if (typeof value === 'string') params[key] = value;
-      else if (key === 'device_keys' && Array.isArray(value)) params.device_keys = value;
-    }
+    Object.assign(params, await readBodyParams(request));
   }
   return params;
 }
@@ -114,7 +114,7 @@ async function deliverToDevice(request: Request, env: Env, deviceKey: string, bu
   if (input.retry) input.rateKey = rateKey;
   const passkeyError = passkeyRequirementError(requirePasskey, input);
   if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
-  return barkEnvelope(200, 'success', await deliverMessage(env, input, { deviceKeys: [deviceKey] }, { resolvedDevices: [device] }));
+  return barkEnvelope(200, 'success', await deliverMessage(env, input, { deviceKeys: [deviceKey], sender: 'device' }, { resolvedDevices: [device] }));
 }
 
 export async function handleBarkRequest(request: Request, env: Env): Promise<Response | null> {
@@ -136,7 +136,10 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
 
   const params = await collectParams(request, url);
   if (path.kind === 'push') {
-    const deviceKeys = params.device_keys?.length ? params.device_keys : undefined;
+    if (params.device_keys !== undefined && (!Array.isArray(params.device_keys) ||
+        !params.device_keys.length || params.device_keys.length > 90 || params.device_keys.some(k => !k.trim())))
+      return barkEnvelope(400, 'Invalid device_keys', undefined, 400);
+    const deviceKeys = params.device_keys;
     const singleKey = params.device_key || undefined;
     if (deviceKeys) {
       const credential = getCredential(request);
@@ -151,7 +154,7 @@ export async function handleBarkRequest(request: Request, env: Env): Promise<Res
       if (input.retry) input.rateKey = principal.rateKey;
       const passkeyError = passkeyRequirementError(params.requirePasskey, input);
       if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
-      return barkEnvelope(200, 'success', await deliverMessage(env, input, scopedTarget({ deviceKeys }, principal)));
+      return barkEnvelope(200, 'success', await deliverMessage(env, input, scopedTarget({ deviceKeys, allowMultiple: params.allowMultiple === 'true' }, principal)));
     }
     return singleKey ? deliverToDevice(request, env, singleKey, () => barkMessage(params, path), params.requirePasskey) : barkEnvelope(400, 'missing device_key or device_keys', undefined, 400);
   }

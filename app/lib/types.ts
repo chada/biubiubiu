@@ -153,13 +153,14 @@ export interface ApiScheduled {
   } | null;
 }
 
-export type ApiTokenScope = "send" | "read" | "admin";
+export type ApiTokenScope = "notify" | "send" | "read" | "admin";
 
 /** An API token as listed by `GET /api/admin/tokens`; the plain token is shown only at creation. */
 export interface ApiToken {
   id: string;
   name: string;
   scopes: ApiTokenScope[];
+  expiresAt?: number | null;
   /** A personal token's account (accounts mode); null for an instance token. */
   ownerId?: string | null;
   owner?: { email: string; name: string } | null;

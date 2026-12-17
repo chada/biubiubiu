@@ -128,8 +128,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id`（`?wait=0..60`） | `send` | 读取或长轮询问题状态（`choices`、`answer`、`answeredAt`、`answeredBy`、`deadlineAt`、`expired`、`verified`）。仅提问者或 `admin` 令牌可读取，否则返回 `404` |
 | `GET /api/scheduled`（`?status=&limit=&cursor=`）· `DELETE /api/scheduled/:id` | `read` · `admin` | 列出定时推送（最新的在前）或取消 `pending` 任务 |
 | `GET /api/devices` | `read` | 列出设备（`groups`、`group`、`approval: active\|pending\|disabled`，以及旧版的 `pending`、`disabled`） |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | 更新设备（`name`、`groups`、`mutedGroups`、`disabled`、`ownerId`）、删除设备或轮换 `deviceKey` |
-| `POST /api/devices/bulk` | `admin` | 对最多 500 个 `ids` 批量执行 `approve`、`disable`、`delete`、`addToGroup` 加 `group`，或 `setOwner` 加 `ownerId`，返回 `{changed, missing}` |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | 更新设备（`name`、`groups`、`mutedGroups`、`disabled`）、删除设备或轮换 `deviceKey` |
+| `POST /api/devices/bulk` | `admin` | 对最多 500 个 `ids` 批量执行 `approve`、`disable`、`delete`、`addToGroup` 加 `group`，返回 `{changed, missing}` |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | 管理设备分组（`{id, name, isDefault, deviceCount, createdAt}`） |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | 列出或读取归档消息（`?group=&q=&since=&until=&limit=&cursor=`，另支持[事件筛选条件](/zh/docs/events/)） |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | 标记为已读或删除 |
@@ -141,7 +141,7 @@ curl -X POST https://push.example.com/api/send \
 ### 发送目标和时间
 
 - `deviceKeys`（非空数组）、`toGroup`（设备分组名称）、`userId`（设备注册时的用户标识，与账号 `ownerId` 不同）按此优先级取第一个有效目标，不会取交集。`group` 只负责消息分类。
-- **省略所有目标会向权限范围内的全部启用设备发送**。空的 `deviceKeys: []` 也会继续匹配下一项。个人令牌始终只能向自己的设备发送。
+- 普通通知省略目标时会广播，空目标会被拒绝。提问请使用个人令牌或明确指定一台设备。向设备组或多台设备提问需显式设置 `allowMultiple: true`（MCP 使用 `allow_multiple: true`），第一条有效回答生效。不能用 `userId` 选择审批人。
 - `scheduledAt` 接受带时区的 ISO 8601 时间、Unix 秒或毫秒。`/api/send` 只会将超过当前时间一秒的请求排入队列，时间无效时可能立即发送。必须定时的请求请使用 `/api/schedule`，已过去的时间会在下次 Cron 检查时处理。
 - 即时响应中的 `total`、`sent`、`failed`、`skipped` 分别是匹配、推送服务接受、失败和跳过的设备数。排期成功会返回 `scheduled: true` 和任务 `id`，可用它取消待发送任务。
 
@@ -192,7 +192,9 @@ curl -X POST https://push.example.com/api/send \
 
 ### 设备注册
 
-`POST /api/subscribe` 接收 `{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?}`，通过 `endpoint`、`deviceSecret` 或 `bb.install` Cookie 匹配设备，`deviceKey` 和 `userId` 不参与匹配。新设备满足任一条件即可自动获批：用户已登录应用、实例首台设备、已设置 `OPEN_REGISTRATION=true`，或提供了有效的 `admin` 凭据。其他新设备进入 `pending` 状态。无效凭据计入 `AUTH_LIMITER`。返回 `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`。
+账号模式下，更新已有注册需要设备凭据或安装 Cookie，以及原所有者的登录会话。启用推送需要有效的所有者会话。未激活时，客户端根据 `GET /api/me` 的 `needsActivation` 调用认领接口。切换账号时，确认后撤销原有效注册，取消浏览器订阅，再使用新订阅和 `expectedAccountId` 注册。旧凭据随撤销失效。审批通知只提示打开应用，查看和回答需要原收件账号和设备身份。
+
+`POST /api/subscribe` 接收 `{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?, expectedAccountId?}`，通过 `endpoint`、`deviceSecret` 或 `bb.install` Cookie 匹配设备，`deviceKey` 和 `userId` 不参与匹配。新设备满足任一条件即可自动获批：用户已登录应用、实例首台设备、已设置 `OPEN_REGISTRATION=true`，或提供了有效的 `admin` 凭据。其他新设备进入 `pending` 状态。无效凭据计入 `AUTH_LIMITER`。返回 `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`。
 
 ## 用户账号
 
@@ -200,14 +202,14 @@ curl -X POST https://push.example.com/api/send \
 
 - **Better Auth（`/api/auth/*`）**：`sign-in/email`、`get-session`、`sign-out`、`change-password`、`list-sessions`、`revoke-session(s)`、`revoke-other-sessions`。
 - **账号**：`GET /api/account/mode`、`POST /api/account/bootstrap`（`masterKey`、`email`、`name`、`password`）、`POST /api/account/admin-session`、`POST /api/account/invite/{lookup,redeem}`、`POST /api/account/password-reset{/request,/lookup,}`（密码须为 10–256 字符，令牌通过 URL 片段传递，重置操作具有原子性）。
-- **自助管理设备和令牌**：`GET /api/account/devices`、`POST /api/account/devices/claim`（需要 `Authorization: Device <secret>` 和 `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion`，可选 `transfer: true`，不匹配时返回 `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（个人 `send` 令牌只允许向所有者的设备发送消息）、`GET/POST/DELETE /api/account/passkeys*`。
-- **管理员**：`GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset`。`GET /api/devices` 额外返回 `owner`，`PATCH /api/devices/:id` 接收 `ownerId`。
+- **自助管理设备和令牌**：`GET /api/account/devices`、`POST /api/account/devices/claim`（需要 `Authorization: Device <secret>` 和 `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion`，撤销旧注册时传 `releaseForReplacement: true`，不匹配时返回 `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（个人 `send` 令牌只允许向所有者的设备发送消息）、`GET/POST/DELETE /api/account/passkeys*`。
+- **管理员**：`GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset`。`GET /api/devices` 额外返回 `owner`，不支持修改所有者。
 
 ## MCP
 
 通过 `POST /mcp` 使用 Streamable HTTP，并携带 Bearer 令牌（`Authorization: Bearer <token>`）。
 
-- `send` 权限：`send_notification`、`schedule_notification`、`ask_human`（默认选项为 `Approve` 和 `Deny`，`wait_seconds` 默认 120、最大 300，`deadline_seconds` 默认 3600，另支持 `allow_text` 和 `require_passkey`）、`get_answer`。
+- `send` 权限：`send_notification`、`schedule_notification`、`ask_human`（默认选项为 `Deny` 和 `Approve`，`wait_seconds` 默认 120、最大 300，`deadline_seconds` 默认 3600，另支持 `allow_text` 和 `require_passkey`）、`get_answer`。
 - `read` 权限：`list_scheduled`、`list_devices`、`list_messages`、`search_messages`、`get_message`、`get_message_group`。
 
 ## 端到端加密

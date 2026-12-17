@@ -1,3 +1,4 @@
+import { DeliveryLimitError } from './delivery-budget';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -9,11 +10,12 @@ import {
   getCredential,
   hasScope,
   mayReadAnswer,
+  readableMessage,
   overSendLimit,
   scopedTarget,
   type Principal,
 } from './auth';
-import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
+import { PayloadTooLargeError, freezeTarget, assertPayloadFits, deliverMessage } from './deliver';
 import { InvalidMetadataError, SEVERITIES } from './event-metadata';
 import { listEventMessages, type EventListOptions, type EventMessage } from './event-store';
 import { decodeCursor } from './pagination';
@@ -84,7 +86,7 @@ const buildTarget = (args: { device_keys?: string[]; to_group?: string }): SendT
   normalizeTarget({ deviceKeys: args.device_keys, toGroup: args.to_group });
 
 const RATE_LIMITED = { error: 'rate limit exceeded' };
-const DEFAULT_CHOICES = ['Approve', 'Deny'];
+const DEFAULT_CHOICES = ['Deny', 'Approve'];
 const DEFAULT_WAIT_SECONDS = 120;
 const DEFAULT_DEADLINE_SECONDS = 3600;
 const MAX_WAIT_SECONDS = 300;
@@ -120,18 +122,18 @@ function createServer(env: Env, principal: Principal): McpServer {
   const denied = (scope: Scope) =>
     hasScope(principal, scope) ? null : textResult({ error: `missing scope: ${scope}` }, true);
   /** Scope check plus SEND_LIMITER for the send tools. */
-  const checkSend = async () =>
-    denied('send') ?? ((await overSendLimit(env, principal.rateKey)) ? textResult(RATE_LIMITED, true) : null);
+  const checkSend = async (scope: Scope = 'notify') =>
+    denied(scope) ?? ((await overSendLimit(env, principal.rateKey)) ? textResult(RATE_LIMITED, true) : null);
 
   const targetInputs = {
-    device_keys: z.array(z.string()).optional().describe('Specific device keys to target'),
-    to_group: z.string().optional().describe('Send to devices in this device group'),
+    device_keys: z.array(z.string().trim().min(1)).min(1).max(90).optional().describe('Specific device keys to target'),
+    to_group: z.string().trim().min(1).optional().describe('Send to devices in this device group'),
   };
 
   server.registerTool('send_notification', {
     title: 'Send push notification',
     description: 'Send a push notification to this biubiubiu server. Targets all devices unless device_keys or to_group is given.',
-    inputSchema: {
+    inputSchema: z.strictObject({
       title: z.string().optional().describe('Notification title'), subtitle: z.string().optional(),
       body: z.string().describe('Notification body'),
       markdown: z.boolean().optional().describe('Treat body as Markdown (rendered in the message center)'),
@@ -145,7 +147,7 @@ function createServer(env: Env, principal: Principal): McpServer {
       retry: z.number().optional().describe('Critical level only: push again every N seconds (min 60) until opened or marked read.'),
       expire: z.number().optional().describe('With retry: stop re-alerting after this many seconds (default 3600, max 10800)'),
       ...targetInputs,
-    },
+    }),
   }, async (args) => {
     const blocked = await checkSend();
     if (blocked) return blocked;
@@ -155,7 +157,7 @@ function createServer(env: Env, principal: Principal): McpServer {
       if (input.retry) input.rateKey = principal.rateKey;
       return textResult(await deliverMessage(env, input, scopedTarget(buildTarget(args), principal)));
     } catch (err) {
-      if (err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
+      if (err instanceof DeliveryLimitError || err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
       throw err;
     }
   });
@@ -163,10 +165,10 @@ function createServer(env: Env, principal: Principal): McpServer {
   server.registerTool('ask_human', {
     title: 'Ask the human a question',
     description:
-      "Push a question with answer buttons and wait for their tap (for approvals/decisions). " +
+      "Use one device_key in device_keys or a personal token. Push a question with answer buttons and wait for their tap (for approvals/decisions). " +
       'Returns answer, or answered=false after wait_seconds (call get_answer to keep waiting). ' +
       'Expires after deadline_seconds (expired=true). allow_text enables free-text replies; require_passkey enforces WebAuthn passkey verification.',
-    inputSchema: {
+    inputSchema: z.strictObject({
       question: z.string().describe('The question, with enough context to decide from a lock screen'),
       title: z.string().optional().describe('Short headline, e.g. "Approve deploy?"'),
       choices: z.array(z.string().max(MAX_CHOICE_LENGTH)).min(2).max(MAX_CHOICES).optional()
@@ -177,12 +179,13 @@ function createServer(env: Env, principal: Principal): McpServer {
       level: levelSchema.optional().describe('Notification level (default timeSensitive)'),
       wait_seconds: z.number().optional().describe(`How long to wait (default ${DEFAULT_WAIT_SECONDS}, max ${MAX_WAIT_SECONDS})`),
       deadline_seconds: z.number().optional().describe(`How long answerable (default ${DEFAULT_DEADLINE_SECONDS}, min 60, max ${MAX_ANSWER_WITHIN_SECONDS})`),
+      allow_multiple: z.boolean().optional().describe('Allow an explicit group or multiple device keys to answer. First answer wins.'),
       require_passkey: z.union([z.literal(true), z.array(z.string()).min(1)]).optional()
         .describe('High-risk choices (or true for all) requiring passkey confirmation.'),
       ...targetInputs,
-    },
+    }),
   }, async (args) => {
-    const blocked = await checkSend();
+    const blocked = await checkSend('send');
     if (blocked) return blocked;
     const input = buildInput({
       title: args.title ?? 'Question', body: args.question, markdown: args.markdown, url: args.url,
@@ -190,17 +193,20 @@ function createServer(env: Env, principal: Principal): McpServer {
       choices: args.choices ?? (args.allow_text ? undefined : DEFAULT_CHOICES),
       allowText: args.allow_text, answerWithin: args.deadline_seconds ?? DEFAULT_DEADLINE_SECONDS, requirePasskey: args.require_passkey,
     });
+    if (!input.choices || (args.choices && input.choices.length < 2))
+      return textResult({ error: 'Provide distinct nonempty choices' }, true);
     const passkeyError = passkeyRequirementError(args.require_passkey, input);
     if (passkeyError) return textResult({ error: passkeyError }, true);
     input.askedBy = askerKey(principal);
     let messageId: string | null;
     try {
-      const result = await deliverMessage(env, input, scopedTarget(buildTarget(args), principal));
+      if (args.device_keys && args.to_group) return textResult({ error: 'Choose one target' }, true);
+      const result = await deliverMessage(env, input, scopedTarget({ ...buildTarget(args), allowMultiple: args.allow_multiple }, principal));
       if (result.sent === 0) return textResult({ error: 'The question reached no device', delivery: result }, true);
       messageId = result.messageId;
     } catch (err) {
-      if (err instanceof PayloadTooLargeError) return textResult({ error: err.message }, true);
-      if (err instanceof PasskeyNotEnrolledError) return textResult({ error: err.message, hint: 'Ask without require_passkey, or have the user add a passkey.' }, true);
+      if (err instanceof DeliveryLimitError || err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
+      if (err instanceof PasskeyNotEnrolledError) return textResult({ error: err.message, hint: 'Stop. Enroll a passkey before retrying. Never downgrade an approval.' }, true);
       throw err;
     }
     const question = messageId ? await waitForAnswer(env.DB, messageId, waitMs(args.wait_seconds), answerPause(env, messageId)) : null;
@@ -226,11 +232,11 @@ function createServer(env: Env, principal: Principal): McpServer {
   server.registerTool('schedule_notification', {
     title: 'Schedule push notification',
     description: 'Schedule a push notification; delivered by the every-minute cron once due.',
-    inputSchema: {
+    inputSchema: z.strictObject({
       body: z.string().describe('Notification body'), title: z.string().optional(), url: z.string().optional(),
       group: z.string().optional(), ...metadataInputs,
       at: z.string().describe('When to send: ISO 8601 time or unix seconds/milliseconds'), ...targetInputs,
-    },
+    }),
   }, async (args) => {
     const blocked = await checkSend();
     if (blocked) return blocked;
@@ -241,9 +247,9 @@ function createServer(env: Env, principal: Principal): McpServer {
       const input = buildInput(args);
       if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
       assertPayloadFits(input);
-      await insertScheduled(env.DB, { id, payload: JSON.stringify({ input, target: scopedTarget(buildTarget(args), principal) }), scheduled_at: scheduledAt, created_at: Date.now() });
+      await insertScheduled(env.DB, { id, payload: JSON.stringify({ input, target: await freezeTarget(env, input, scopedTarget(buildTarget(args), principal)) }), scheduled_at: scheduledAt, created_at: Date.now() });
     } catch (err) {
-      if (err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
+      if (err instanceof DeliveryLimitError || err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
       throw err;
     }
     return textResult({ scheduled: true, id, scheduledAt });
@@ -253,7 +259,7 @@ function createServer(env: Env, principal: Principal): McpServer {
     title: 'List scheduled notifications',
     description: 'List recent scheduled notifications with their status.',
     inputSchema: {},
-  }, async () => denied('read') ?? textResult((await listScheduled(env.DB, { limit: 50 })).items));
+  }, async () => denied('read') ?? textResult((await listScheduled(env.DB, { limit: 50 })).items.map(r => hasScope(principal, 'admin') ? r : { ...r, payload: undefined })));
 
   server.registerTool('list_devices', {
     title: 'List devices',
@@ -264,7 +270,7 @@ function createServer(env: Env, principal: Principal): McpServer {
     if (blocked) return blocked;
     const [devices, groups] = await Promise.all([listDevices(env.DB), deviceGroupNames(env.DB)]);
     return textResult(devices.map((d) => ({
-      id: d.id, name: d.name, device_key: d.device_key, ...groupFields(groups.get(d.id) ?? []),
+      id: d.id, name: d.name, device_key: hasScope(principal, 'admin') ? d.device_key : undefined, ...groupFields(groups.get(d.id) ?? []),
       platform: d.platform, approval: deviceApproval(d.disabled), disabled: Boolean(d.disabled),
       created_at: d.created_at, last_seen_at: d.last_seen_at,
     })));
@@ -287,7 +293,7 @@ function createServer(env: Env, principal: Principal): McpServer {
     inputSchema: { ...eventFilters, q: z.string().optional() },
   }, (args) => withEventOptions(args, async (options) => {
     const result = await listEventMessages(env.DB, { ...options, limit: args.limit ?? 20 });
-    return { unread: result.unread, messages: result.messages, nextCursor: result.nextCursor };
+    return { unread: result.unread, messages: result.messages.map(m => readableMessage(principal, m)), nextCursor: result.nextCursor };
   }));
 
   server.registerTool('search_messages', {
@@ -310,7 +316,7 @@ function createServer(env: Env, principal: Principal): McpServer {
     if (!message || !message.is_archive || (message.expires_at !== null && message.expires_at <= Date.now())) {
       return textResult({ error: 'message not found' }, true);
     }
-    return textResult({ message });
+    return textResult({ message: readableMessage(principal, message) });
   });
 
   server.registerTool('get_message_group', {

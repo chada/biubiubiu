@@ -123,8 +123,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id` (`?wait=0..60`) | `send` | Consulta el estado de la pregunta, con espera opcional (`choices`, `answer`, `answeredAt`, `answeredBy`, `deadlineAt`, `expired`, `verified`). Solo puede leerlo quien hizo la pregunta o un token `admin`. En otro caso, devuelve `404`. |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | Enumera los envíos programados, los más recientes primero, o cancela un envío `pending`. |
 | `GET /api/devices` | `read` | Enumera dispositivos (`groups`, `group`, `approval: active\|pending\|disabled` y los campos antiguos `pending` y `disabled`). |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Actualiza `name`, `groups`, `mutedGroups`, `disabled` u `ownerId`, elimina el dispositivo o cambia su `deviceKey`. |
-| `POST /api/devices/bulk` | `admin` | Acción en lote (`approve`, `disable`, `delete`, `addToGroup` con `group`, `setOwner` con `ownerId`) sobre hasta 500 `ids`. Devuelve `{changed, missing}`. |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Actualiza `name`, `groups`, `mutedGroups`, `disabled`, elimina el dispositivo o cambia su `deviceKey`. |
+| `POST /api/devices/bulk` | `admin` | Acción en lote (`approve`, `disable`, `delete`, `addToGroup` con `group`) sobre hasta 500 `ids`. Devuelve `{changed, missing}`. |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | Gestiona grupos de dispositivos (`{id, name, isDefault, deviceCount, createdAt}`). |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | Enumera o consulta mensajes archivados (`?group=&q=&since=&until=&limit=&cursor=` y [filtros de eventos](/es/docs/events/)). |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Marca como leído o elimina. |
@@ -136,7 +136,7 @@ curl -X POST https://push.example.com/api/send \
 ### Destinatarios y programación
 
 - Se usa el primer criterio aplicable, en este orden: una lista `deviceKeys` no vacía, el nombre de grupo de dispositivos `toGroup`, y por último `userId` (etiqueta de registro del dispositivo, independiente de `ownerId` de cuenta). Los criterios no se combinan. `group` solo clasifica el mensaje.
-- **Si omites todos los criterios, se envía a todos los dispositivos habilitados en el ámbito del token.** Con `deviceKeys: []` se pasa al siguiente criterio. Un token personal siempre limita el envío a los dispositivos de su titular.
+- Las notificaciones normales sin destino se difunden a todos los dispositivos autorizados. Se rechazan los destinos vacíos. Para preguntas usa un token personal o una clave de dispositivo. Los grupos y las listas de varias claves requieren `allowMultiple: true` (`allow_multiple: true` en MCP). Cuenta la primera respuesta válida.
 - Para `scheduledAt`, usa una marca de tiempo ISO 8601 con zona horaria, segundos Unix o milisegundos Unix. `/api/send` solo pone en cola las horas que estén a más de un segundo en el futuro. Los valores no válidos pueden causar un envío inmediato. Usa `/api/schedule` si necesitas exigir una hora programada. Las horas pasadas se procesan en la siguiente comprobación de Cron.
 - Las respuestas de envío inmediato cuentan los dispositivos coincidentes en `total`, las aceptaciones del servicio push en `sent`, los fallos en `failed` y las omisiones en `skipped`. Las solicitudes en cola devuelven `scheduled: true` y el `id` de la tarea para poder cancelarla mientras esté pendiente.
 
@@ -195,14 +195,14 @@ Estos endpoints solo están activos con `AUTH_MODE=accounts`. En los demás caso
 
 - **Better Auth (`/api/auth/*`)**. `sign-in/email`, `get-session`, `sign-out`, `change-password`, `list-sessions`, `revoke-session(s)` y `revoke-other-sessions`.
 - **Cuentas**. `GET /api/account/mode`, `POST /api/account/bootstrap` (`masterKey`, `email`, `name`, `password`), `POST /api/account/admin-session`, `POST /api/account/invite/{lookup,redeem}` y `POST /api/account/password-reset{/request,/lookup,}`. Las contraseñas admiten de 10 a 256 caracteres. Los tokens van en el fragmento de la URL y el restablecimiento es atómico.
-- **Gestión personal de dispositivos y tokens**. `GET /api/account/devices`, `POST /api/account/devices/claim` (requiere `Authorization: Device <secret>`, `expectedAccountId`, `expectedDeviceId` y `expectedClaimVersion`; acepta `transfer: true` y devuelve `409` si los datos no coinciden), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens` (tokens personales `send`, limitados a los dispositivos de su propietario) y `GET/POST/DELETE /api/account/passkeys*`.
-- **Administración**. `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*` y `POST /api/admin/users/:id/reset`. `GET /api/devices` añade `owner`, y `PATCH /api/devices/:id` acepta `ownerId`.
+- **Gestión personal de dispositivos y tokens**. `GET /api/account/devices`, `POST /api/account/devices/claim` (requiere `Authorization: Device <secret>`, `expectedAccountId`, `expectedDeviceId` y `expectedClaimVersion`; acepta `releaseForReplacement: true` y devuelve `409` si los datos no coinciden), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens` (tokens personales `send`, limitados a los dispositivos de su propietario) y `GET/POST/DELETE /api/account/passkeys*`.
+- **Administración**. `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*` y `POST /api/admin/users/:id/reset`. `GET /api/devices` añade `owner` de solo lectura.
 
 ## MCP
 
 Streamable HTTP en `POST /mcp` con un token Bearer (`Authorization: Bearer <token>`).
 
-- Permiso `send`. `send_notification`, `schedule_notification`, `ask_human` (opciones predeterminadas `Approve` y `Deny`, `wait_seconds` 120 por defecto y 300 como máximo, `deadline_seconds` 3600, `allow_text`, `require_passkey`) y `get_answer`.
+- Permiso `send`. `send_notification`, `schedule_notification`, `ask_human` (opciones predeterminadas `Deny` y `Approve`, `wait_seconds` 120 por defecto y 300 como máximo, `deadline_seconds` 3600, `allow_text`, `require_passkey`) y `get_answer`.
 - Permiso `read`. `list_scheduled`, `list_devices`, `list_messages`, `search_messages`, `get_message` y `get_message_group`.
 
 ## Cifrado de extremo a extremo

@@ -33,6 +33,8 @@ claude mcp add --transport http biubiubiu "${BIUBIUBIU_URL%/}/mcp" \
 
 ### Asking you from your phone
 
+Use a personal token or pass one device key in `device_keys`. For a specific group or several keys set `allow_multiple: true` only when everyone in that audience may approve. Stop if a required passkey is unavailable.
+
 `ask_human` pushes choices (and optional `allow_text` free-text replies) and waits for your response (`get_answer` continues waiting). On iOS, tap the notification to answer in-app. Add `require_passkey` (list of choices or `true`) so destructive approvals require Face ID / Touch ID (enroll in **Settings → Passkeys** in the app for multi-user mode or in the dashboard for personal mode). Expired or unanswered questions are never treated as approved.
 
 ## Agent skill
@@ -149,6 +151,7 @@ Optional env vars in `~/.config/biubiubiu/env`:
 
 | Variable | Default | Effect |
 | --- | --- | --- |
+| `BIUBIUBIU_ASK_DEVICE_KEY` | unset | Required for instance credentials. Omit only with a personal token. |
 | `BIUBIUBIU_ASK_AFTER` | `10` | Seconds before pushing (`0` = immediate) |
 | `BIUBIUBIU_ASK_TIMEOUT` | `1800` | Question lifetime in seconds (keep hook `timeout` above this) |
 | `BIUBIUBIU_ASK_PASSKEY` | unset | `1` requires passkey for **Allow** / **Allow always**; **Deny** stays one tap |

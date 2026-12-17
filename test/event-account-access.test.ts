@@ -56,14 +56,14 @@ describe('silenced event account access', () => {
     const transfer = await call('/api/account/devices/claim', {
       method: 'POST', headers: { Authorization: `Device ${device.deviceSecret}`, Origin: ORIGIN,
         Cookie: bob, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transfer: true, expectedAccountId: confirmed.device.account.userId,
+      body: JSON.stringify({ releaseForReplacement: true, expectedAccountId: confirmed.device.account.userId,
         expectedDeviceId: confirmed.device.id, expectedClaimVersion: confirmed.device.claimVersion }),
     });
     expect(transfer.status).toBe(200);
-    expect((await asDevice(list, alice)).status).toBe(403);
-    expect((await asDevice(`/api/me/messages/${ids[0]}`, alice)).status).toBe(403);
-    // Explicit device transfers keep device history, as before; only its current owner can read it.
-    expect((await asDevice(list, bob)).status).toBe(200);
+    for (const cookie of [alice, bob]) {
+      expect((await asDevice(list, cookie)).status).toBe(401);
+      expect((await asDevice(`/api/me/messages/${ids[0]}`, cookie)).status).toBe(401);
+    }
     expect((await call('/api/messages', { headers: { Authorization: `Bearer ${MASTER_KEY}` } })).status).toBe(200);
   });
 });

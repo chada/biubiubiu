@@ -46,7 +46,7 @@ describe("retry and expire", () => {
 });
 
 describe("re-alerts", () => {
-  it("re-sends on schedule, logs realert, keeps sender id, and populates late devices", async () => {
+  it("re-sends on schedule, logs realert, keeps sender id, and excludes late devices", async () => {
     const phone = await subscribe("phone");
     await subscribe("laptop");
     const id = await send({ level: "critical", retry: 120, expire: 3600 });
@@ -68,8 +68,8 @@ describe("re-alerts", () => {
     expect(JSON.parse((await realert(custom))!.payload).input.notifId).toBe("prod-down");
     const late = await subscribe("late");
     await cron(61);
-    expect(await logStatuses(custom)).toEqual(["sent", "sent", "realert", "realert", "sent"]);
-    expect((await json<{ messages: { id: string }[] }>("/api/me/messages", { headers: deviceHeaders(late.secret) })).body.messages.map((m) => m.id)).toEqual([custom]);
+    expect(await logStatuses(custom)).toEqual(["sent", "sent", "realert", "realert"]);
+    expect((await json<{ messages: { id: string }[] }>("/api/me/messages", { headers: deviceHeaders(late.secret) })).body.messages.map((m) => m.id)).toEqual([]);
   });
 
   it("stops on device read, read-all, admin read/read-all, question answer/expiry, delete/replace", async () => {
@@ -94,11 +94,11 @@ describe("re-alerts", () => {
     await call("/api/messages/read-all", { method: "POST", headers: admin });
     expect(await realert(two)).toBeNull();
 
-    const q1 = await send({ level: "critical", retry: 60, choices: ["Ack", "Escalate"] });
+    const q1 = await send({ level: "critical", retry: 60, toGroup: "default", allowMultiple: true, choices: ["Ack", "Escalate"] });
     expect((await call(`/api/me/messages/${q1}/answer`, { method: "POST", headers: deviceHeaders(phone.secret), body: JSON.stringify({ choice: "Ack" }) })).status).toBe(200);
     expect(await realert(q1)).toBeNull();
 
-    const q2 = await send({ level: "critical", retry: 60, expire: 3600, choices: ["Ack"], answerWithin: 120 });
+    const q2 = await send({ level: "critical", retry: 60, expire: 3600, toGroup: "default", allowMultiple: true, choices: ["Ack"], answerWithin: 120 });
     expect(await cron(61)).toEqual({ sent: 1, skipped: 0 });
     expect(await cron(121)).toEqual({ sent: 0, skipped: 0 });
     expect(await realert(q2)).toBeNull();

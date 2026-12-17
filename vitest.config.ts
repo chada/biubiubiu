@@ -12,6 +12,7 @@ export default defineConfig({
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
+            PUSH_ALLOWED_HOSTS: "push.test,push.example.com",
             MASTER_KEY: "test-master-key",
             VAPID_PUBLIC_KEY: FIXTURES.vapidPublicKey,
             VAPID_PRIVATE_KEY: FIXTURES.vapidPrivateKey,

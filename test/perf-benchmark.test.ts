@@ -127,8 +127,9 @@ describe("performance optimizations & FTS5 migration", () => {
     const db = env.MIGRATION_DB;
     await applyD1Migrations(db, env.TEST_MIGRATIONS.filter((m) => m.name < "0019"));
 
-    await insertMessage(db, makeMessage({ id: "pre-ascii", title: "Deploy API gateway", body: "Healthy canary", data: '{"sha":"deadbeef"}' }));
-    await insertMessage(db, makeMessage({ id: "pre-cjk", title: "生产环境部署完成", subtitle: "网关切流", body: "无报错", created_at: Date.now() + 1 }));
+    await db.prepare(`INSERT INTO messages(id,title,body,subtitle,data,created_at) VALUES
+      ('pre-ascii','Deploy API gateway','Healthy canary','','{"sha":"deadbeef"}',?),
+      ('pre-cjk','生产环境部署完成','无报错','网关切流',NULL,?)`).bind(Date.now(), Date.now()+1).run();
 
     await applyD1Migrations(db, env.TEST_MIGRATIONS);
 
@@ -243,12 +244,13 @@ describe("performance optimizations & FTS5 migration", () => {
     expect(tracker.queries).toHaveLength(1);
     expect(tracker.queries[0]).toContain("LEFT JOIN users");
 
-    // 4. Bark single-device push uses resolvedDevices fast path (queries devices once, skips listDevicesForTarget)
+    // 4. Bark single-device push uses resolvedDevices fast path (one resolution and one pre-send version check)
     tracker.reset();
     const res = await callWorker(`/${deviceKey}/Hello%20world`, { method: "GET" }, { DB: tracker.db }, true);
     expect(res.status).toBe(200);
     const deviceSelects = tracker.queries.filter((q) => /FROM\s+devices\b/i.test(q));
-    expect(deviceSelects).toHaveLength(1);
+    expect(deviceSelects).toHaveLength(2);
+    expect(deviceSelects[1]).toContain("notification_version");
 
     // 5. Isolate caches for VAPID keys, master key, and session HMAC key
     const k1 = await getVapidKeys({ DB: env.DB, VAPID_PRIVATE_KEY: FIXTURES.vapidPrivateKey, VAPID_PUBLIC_KEY: FIXTURES.vapidPublicKey });

@@ -1,3 +1,4 @@
+import { DeliveryLimitError } from './delivery-budget';
 import { RouterContextProvider, createRequestHandler } from 'react-router';
 import { api } from './api';
 import { barkEnvelope, handleBarkRequest } from './bark';
@@ -31,6 +32,7 @@ export default {
     try {
       barkResponse = await handleBarkRequest(request, env as unknown as Env);
     } catch (err) {
+      if (err instanceof DeliveryLimitError) return barkEnvelope(429, err.message, undefined, 429);
       if (err instanceof VapidKeyError) return barkEnvelope(500, err.message, undefined, 500);
       if (err instanceof PayloadTooLargeError) return barkEnvelope(413, err.message, undefined, 413);
       if (err instanceof InvalidMetadataError) return barkEnvelope(400, err.message, undefined, 400);
