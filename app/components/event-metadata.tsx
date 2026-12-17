@@ -3,6 +3,9 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { EVENT_SEVERITIES as SEVERITIES, type ApiMessage } from "@/lib/types";
 
+export function hasEventBadges(message: ApiMessage) {
+  return !message.encrypted && Boolean(message.source || message.severity || message.silenced);
+}
 
 export function EventBadges({ message }: { message: ApiMessage }) {
   const { t } = useI18n();
