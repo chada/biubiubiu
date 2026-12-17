@@ -58,6 +58,7 @@ Comprueba la versión en ejecución en **Ajustes** o con `curl https://push.exam
 ### Notas de actualización
 
 - **`0019_perf_indexes_fts.sql`** añade `messages_fts` (FTS5 con trigramas, triggers y carga inicial de datos históricos) y el índice parcial `idx_push_logs_inbox`.
+- Tras la migración `0021`, abre la app con una sesión activa para recibir notificaciones. Al cerrar sesión o caducar la sesión, se detienen los envíos. Abre la app para revisar las solicitudes de aprobación.
 - **`0018_question_closure_outbox.sql`** añade `question_closures`, `devices.notification_version`, `notification_identity`, columnas de instantáneas en `push_logs` y triggers de cierre. Conserva estos triggers y los de `0017` al ejecutar `drizzle-kit generate`. Las preguntas cerradas antes de la migración quedan fuera de la carga inicial. Haz una copia de seguridad y aplica las migraciones junto con el despliegue del Worker correspondiente.
 - **`0017`** añade `devices.claim_version` y su trigger, y exige confirmar `expectedAccountId`, `expectedDeviceId` y `expectedClaimVersion` al reclamar o transferir dispositivos (en caso contrario devuelve `409`).
 - **`0007`** convierte `groups` en relaciones de pertenencia de varios a varios gestionadas por el administrador. `default` siempre tiene el ID 1. La migración solo se puede revertir a partir de una copia de seguridad.
@@ -149,7 +150,7 @@ Las sesiones de la aplicación duran 90 días con renovación por actividad. Las
 
 ### Restablecer contraseñas
 
-**¿Olvidaste la contraseña?** envía un enlace y un código de restablecimiento válidos durante 30 minutos a los dispositivos del usuario y por correo si está configurado. Los administradores pueden emitir un restablecimiento válido durante 24 horas en **Usuarios → Restablecer contraseña**. Al restablecer una contraseña se revocan todas las sesiones.
+Abre la notificación en un dispositivo con sesión activa o usa el enlace enviado por correo si está configurado. El plazo es de 30 minutos. Los administradores pueden emitir un restablecimiento válido durante 24 horas en **Usuarios → Restablecer contraseña**. Al restablecer una contraseña se revocan todas las sesiones.
 
 ### Correo electrónico (opcional)
 

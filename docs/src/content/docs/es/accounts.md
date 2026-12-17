@@ -25,11 +25,11 @@ Abre el enlace de invitación en la instancia a la que te han invitado. Para uni
 
 Elige un nombre y una contraseña de entre 10 y 256 caracteres. Abre la app, activa las notificaciones si hace falta y consulta **Ajustes → Cuenta → Mis dispositivos**. En otros dispositivos, inicia sesión en la misma instancia desde la bandeja y activa también las notificaciones. Envíate una prueba para verificar la entrega.
 
-### Vincula o transfiere un dispositivo existente
+### Vincula un dispositivo o cambia de cuenta
 
-Si la bandeja te muestra **Vincular este dispositivo**, comprueba la cuenta que aparece y confirma. Si el dispositivo pertenece a otra cuenta, **Usar con mi cuenta** lo transfiere explícitamente. Esto puede ocurrir si la instancia asignó los dispositivos existentes al primer administrador. Si aparece una cuenta equivocada, cierra sesión e inicia sesión con la cuenta correcta.
+Comprueba la cuenta antes de vincular el dispositivo. Si pertenece a otra cuenta, **Usar con mi cuenta** pide confirmación para eliminar el registro anterior y crear uno nuevo. No se transfieren las claves, los mensajes ni los grupos personalizados.
 
-El historial permanece en el dispositivo. Tras la transferencia, el nuevo propietario puede ver su bandeja existente y el anterior pierde el acceso a ella. La transferencia conserva el estado de aprobación del dispositivo. Si cambia el propietario o la cuenta activa mientras aparece el aviso, revisa los datos actualizados y vuelve a confirmar. Los administradores también pueden cambiar el propietario desde el panel.
+Tras la migración `0021`, abre la app con una sesión activa para recibir notificaciones. Al cerrar sesión o caducar la sesión, se detienen los envíos. Abre la app para revisar las solicitudes de aprobación.
 
 ## Envía a tus propios dispositivos
 
@@ -46,4 +46,4 @@ Un token personal solo puede enviar a los dispositivos de su propietario, inclus
 
 ## Recupera el acceso
 
-Elige **¿Olvidaste la contraseña?** al iniciar sesión. Recibirás un enlace o código de un solo uso en tus dispositivos y por correo electrónico si está configurado. Caduca a los 30 minutos. Si no tienes acceso a ningún canal de entrega, pide a un administrador que use **Usuarios → Restablecer contraseña**. El restablecimiento de un administrador es válido durante 24 horas. Si tienes un código, abre `/reset` de la instancia en la app. Al restablecer la contraseña se cierran todas las sesiones existentes. La contraseña actual sigue funcionando hasta que completes el restablecimiento.
+Elige **¿Olvidaste la contraseña?** al iniciar sesión. Abre la notificación en un dispositivo con sesión activa o usa el enlace enviado por correo si está configurado. Caduca a los 30 minutos. Si no tienes acceso a ningún canal de entrega, pide a un administrador que use **Usuarios → Restablecer contraseña**. El restablecimiento de un administrador es válido durante 24 horas. Si tienes un código, abre `/reset` de la instancia en la app. Al restablecer la contraseña se cierran todas las sesiones existentes. La contraseña actual sigue funcionando hasta que completes el restablecimiento.

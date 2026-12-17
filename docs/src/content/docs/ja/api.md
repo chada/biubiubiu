@@ -125,8 +125,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id`（`?wait=0..60`） | `send` | 質問の状態を読み取るかロングポーリングする（`choices`、`answer`、`answeredAt`、`answeredBy`、`deadlineAt`、`expired`、`verified`）。質問者か `admin` トークンのみ取得可能。それ以外は `404` |
 | `GET /api/scheduled`（`?status=&limit=&cursor=`）· `DELETE /api/scheduled/:id` | `read` · `admin` | 予約送信を新しい順に一覧表示、または `pending` のタスクをキャンセル |
 | `GET /api/devices` | `read` | デバイスを一覧表示（`groups`、`group`、`approval: active\|pending\|disabled`、従来の `pending` / `disabled`） |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | デバイスを更新（`name`、`groups`、`mutedGroups`、`disabled`、`ownerId`）、削除、または `deviceKey` を再発行 |
-| `POST /api/devices/bulk` | `admin` | 最大 500 件の `ids` に `approve`、`disable`、`delete`、`addToGroup` と `group`、または `setOwner` と `ownerId` を適用し、`{changed, missing}` を返す |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | デバイスを更新（`name`、`groups`、`mutedGroups`、`disabled`）、削除、または `deviceKey` を再発行 |
+| `POST /api/devices/bulk` | `admin` | 最大 500 件の `ids` に `approve`、`disable`、`delete`、`addToGroup` と `group` を適用し、`{changed, missing}` を返す |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | デバイスグループを管理（`{id, name, isDefault, deviceCount, createdAt}`） |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | アーカイブ済みメッセージの一覧と詳細（`?group=&q=&since=&until=&limit=&cursor=` と[イベントのフィルター](/ja/docs/events/)） |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | 既読にする、または削除 |
@@ -197,8 +197,8 @@ curl -X POST https://push.example.com/api/send \
 
 - **Better Auth（`/api/auth/*`）**では、`sign-in/email`、`get-session`、`sign-out`、`change-password`、`list-sessions`、`revoke-session(s)`、`revoke-other-sessions` を使用できます。
 - **アカウント**の操作は、`GET /api/account/mode`、`POST /api/account/bootstrap`（`masterKey`、`email`、`name`、`password`）、`POST /api/account/admin-session`、`POST /api/account/invite/{lookup,redeem}`、`POST /api/account/password-reset{/request,/lookup,}` です。パスワードは 10–256 文字です。リセットトークンは URL フラグメントに含まれ、パスワードの変更処理はアトミックに行われます。
-- **デバイスとトークンのセルフサービス管理**には、`GET /api/account/devices`、`POST /api/account/devices/claim`（`Authorization: Device <secret>` と `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion` が必須。`transfer: true` は任意で、不一致の場合は `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（本人のデバイスに限定した個人用 `send` トークン）、`GET/POST/DELETE /api/account/passkeys*` を使用します。
-- **管理者**は `GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset` を使用できます。`GET /api/devices` に `owner` が追加され、`PATCH /api/devices/:id` に `ownerId` を指定できます。
+- **デバイスとトークンのセルフサービス管理**には、`GET /api/account/devices`、`POST /api/account/devices/claim`（`Authorization: Device <secret>` と `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion` が必須。`releaseForReplacement: true` は任意で、不一致の場合は `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（本人のデバイスに限定した個人用 `send` トークン）、`GET/POST/DELETE /api/account/passkeys*` を使用します。
+- **管理者**は `GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset` を使用できます。`GET /api/devices` に `owner` が読み取り専用で追加されます。
 
 ## MCP
 

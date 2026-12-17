@@ -17,7 +17,7 @@ Si ya tienes la URL de una instancia, pasa a la configuración del dispositivo. 
 
 Abre la URL de la instancia en el dispositivo que deba recibir notificaciones. En un iPhone o iPad con la versión 16.4 o posterior, añade la instancia a la pantalla de inicio desde Safari y ábrela desde el icono. Toca **Activar notificaciones**, concede el permiso y elige **Ajustes → Desarrollador → Enviar una notificación de prueba**.
 
-En modo multiusuario, inicia sesión en la app receptora por separado del panel. Si se te pide vincular el dispositivo, [comprueba a quién pertenece](/es/docs/accounts/#vincula-o-transfiere-un-dispositivo-existente) primero.
+En modo multiusuario, inicia sesión en la app receptora por separado del panel. Si se te pide vincular el dispositivo, [comprueba a quién pertenece](/es/docs/accounts/#vincula-un-dispositivo-o-cambia-de-cuenta) primero.
 
 El primer dispositivo se aprueba automáticamente. Si otro dispositivo queda pendiente, pide al administrador que lo apruebe en **Dispositivos** en `/admin`. Consulta [Configura tus dispositivos](/es/docs/devices/) para ver los detalles por navegador y plataforma.
 
