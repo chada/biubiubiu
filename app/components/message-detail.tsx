@@ -18,7 +18,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { choicesOf, needsPasskey, type Decrypted } from "@/components/message-view";
-import { EventBadges } from "@/components/event-metadata";
+import { EventBadges, hasEventBadges } from "@/components/event-metadata";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { formatDateTime, formatShortDateTime, formatTimeLeft } from "@/lib/format";
@@ -192,7 +192,7 @@ export function MessageArticle({ message, decrypted, decryptError }: { message: 
         </h1>
         {shown.subtitle && <p className="text-muted-foreground break-words">{shown.subtitle}</p>}
       </div>
-      {!message.encrypted && (message.source || message.severity || message.silenced) && (
+      {hasEventBadges(message) && (
         <div className="flex flex-wrap gap-1.5"><EventBadges message={message} /></div>
       )}
       <EncryptionNote message={message} decrypted={decrypted} error={decryptError} />

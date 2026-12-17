@@ -3,7 +3,7 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router";
 import { CheckCheckIcon, KeyRoundIcon, Layers3Icon, LockIcon, MailIcon, MailOpenIcon, SettingsIcon, Trash2Icon } from "lucide-react";
-import { EventBadges } from "@/components/event-metadata";
+import { EventBadges, hasEventBadges } from "@/components/event-metadata";
 import { choicesOf, needsPasskey } from "@/components/message-view";
 import { SwipeRow } from "@/components/swipe-row";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -183,7 +183,7 @@ export function MessageRow({ message, day, locale, open, onOpenChange, onRead, o
             </span>
           </div>
           {preview && <p className="mt-0.5 line-clamp-2 text-sm break-words text-muted-foreground">{preview}</p>}
-          {(question || level || group || (!encrypted && (message.source || message.severity || message.silenced))) && (
+          {(question || level || group || hasEventBadges(message)) && (
             <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               {passkey && <span className={TAG_QUESTION}><KeyRoundIcon className="size-3" aria-hidden />{t("inbox.passkey")}</span>}
               {question === "open" && answerHint && <span className={cn(TAG_QUESTION, "max-w-full truncate")}>{answerHint}</span>}
