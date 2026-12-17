@@ -27,7 +27,7 @@ import {
   type AppEnv,
 } from './auth';
 import { accountApi, endUserSession, gateResponse, optionalUser, principalAccount } from './account-api';
-import { getUserById, listUsersWithDeviceCounts } from './account-store';
+import { listUsersWithDeviceCounts } from './account-store';
 import { isAccountsMode } from './accounts';
 import { getDeviceInboxSummary, listDeviceEventMessages, listEventMessages, type EventListOptions } from './event-store';
 import { InvalidMetadataError, SEVERITIES } from './event-metadata';
@@ -92,7 +92,7 @@ import {
   type QuestionRow,
   revokeApiToken,
   rotateDeviceKey,
-  setDeviceOwner,
+  activateRegistration,
   claimDeviceOwner,
   deviceApproval,
   updateDeviceFields,
@@ -182,6 +182,8 @@ async function templatedParams(request: Request, template: string): Promise<Reco
   const payload = await readWebhookPayload(request);
   if (!payload) return 'template needs a JSON object body';
   const query = Object.fromEntries(new URL(request.url).searchParams);
+  if (['device_key','device_keys','deviceKey','to_group','user_id'].some(k => k in query))
+    return 'Use deviceKeys, toGroup or userId';
   return {
     ...applyTemplate(template, payload, request.headers, query),
     deviceKeys: query.deviceKeys?.split(',').map((k) => k.trim()).filter(Boolean),
@@ -226,7 +228,7 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
   if (scheduledAt && (requireSchedule || scheduledAt > Date.now() + 1000)) {
     assertPayloadFits(input);
     const id = crypto.randomUUID();
-    await insertScheduled(c.env.DB, { id, payload: JSON.stringify({ input, target: await freezeTarget(c.env.DB, input, target) }), scheduled_at: scheduledAt, created_at: Date.now() });
+    await insertScheduled(c.env.DB, { id, payload: JSON.stringify({ input, target: await freezeTarget(c.env, input, target) }), scheduled_at: scheduledAt, created_at: Date.now() });
     return c.json({ success: true, scheduled: true, id, scheduledAt });
   }
   return c.json({ success: true, ...(await deliverMessage(c.env, input, target)) });
@@ -249,7 +251,7 @@ api.get('/api/version', (c) => c.json({ version: VERSION, commit: COMMIT }));
 
 api.post('/api/subscribe', async (c) => {
   const body = await c.req.json<{
-    endpoint?: string; keys?: { p256dh?: string; auth?: string }; userId?: string; name?: string; platform?: string; deviceSecret?: string;
+    endpoint?: string; keys?: { p256dh?: string; auth?: string }; userId?: string; name?: string; platform?: string; deviceSecret?: string; expectedAccountId?: string;
   }>().catch(() => null);
   if (typeof body?.endpoint !== 'string' || !body.keys?.p256dh || !body.keys?.auth ||
       !await validSubscription(c.env, body.endpoint, body.keys.p256dh, body.keys.auth)) return errorResponse(400, 'Missing endpoint or keys');
@@ -267,6 +269,7 @@ api.post('/api/subscribe', async (c) => {
   const auth = await authenticate(c.req.raw, c.env, { allowSession: true });
   if (auth.status === 'invalid' && (await recordAuthFailure(c.env, c.req.raw))) return tooManyAuthFailures();
 
+  if (existing && !existing.auth) return gateResponse(403, 'device_disabled', 'This subscription is blocked.');
   if (existing) {
     const secretMatches = typeof body.deviceSecret === 'string' && existing.secret_hash === await sha256Hex(body.deviceSecret);
     const installMatches = installHash && existing.install_hash === installHash;
@@ -284,6 +287,10 @@ api.post('/api/subscribe', async (c) => {
 
   let ownerId = existing?.owner_id ?? null;
   const user = await optionalUser(c);
+  if (body.expectedAccountId !== undefined && user?.userId !== body.expectedAccountId)
+    return gateResponse(409, 'account_changed', 'The signed-in account changed.');
+  if (isAccountsMode(c.env) && ownerId && user?.userId !== ownerId)
+    return gateResponse(403, 'claim_required', 'Sign in as the owner to update this registration.');
   if (user && !ownerId) { ownerId = user.userId; if (disabled !== DEVICE_DISABLED) disabled = 0; }
 
   let deviceSecret: string | undefined;
@@ -292,7 +299,7 @@ api.post('/api/subscribe', async (c) => {
 
   const now = Date.now();
   const row: DeviceRow = {
-    id: existing?.id ?? (await endpointHashId(body.endpoint)),
+    id: existing?.id ?? (isAccountsMode(c.env) ? crypto.randomUUID() : await endpointHashId(body.endpoint)),
     device_key: existing?.device_key ?? randomDeviceKey(),
     name: body.name ?? existing?.name ?? '', endpoint: body.endpoint, p256dh: body.keys.p256dh, auth: body.keys.auth,
     muted_groups: existing?.muted_groups ?? '[]', user_id: body.userId ?? existing?.user_id ?? null,
@@ -309,6 +316,8 @@ api.post('/api/subscribe', async (c) => {
   const saved = await getDeviceById(c.env.DB, row.id);
   if (!saved || saved.secret_hash !== secretHash) return gateResponse(409, 'snapshot_changed', 'The device was removed. Register it again.');
   if (!existing) await joinDefaultGroup(c.env.DB, row.id);
+  if (user && !await activateRegistration(c.env.DB, saved, user))
+    return gateResponse(409, 'snapshot_changed', 'Registration changed. Refresh and retry.');
 
   return c.json({
     success: true, id: row.id, deviceKey: saved.device_key,
@@ -377,7 +386,7 @@ const inboxGate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!isAccountsMode(c.env)) return next();
   const user = await optionalUser(c);
   if (!user) return gateResponse(401, 'sign_in_required', 'Sign in to see this inbox.');
-  if (c.get('device').owner_id !== user.userId) {
+  if (c.get('device').owner_id !== user.userId || c.get('device').push_session_id !== user.sessionId) {
     return gateResponse(403, 'claim_required', 'This device is not linked to your account.');
   }
   return next();
@@ -471,9 +480,8 @@ const selfDevice = (device: DeviceRow, groups: string[]) => ({
   platform: device.platform, createdAt: device.created_at, lastSeenAt: device.last_seen_at,
 });
 
-async function deviceAccount(c: Context<AppEnv>, device: DeviceRow) {
+function deviceAccount(c: Context<AppEnv>, device: DeviceRow, user: Awaited<ReturnType<typeof optionalUser>>) {
   if (!isAccountsMode(c.env)) return undefined;
-  const user = await optionalUser(c);
   const owner = !device.owner_id ? 'none' : device.owner_id === user?.userId ? 'you' : 'other';
   return { signedIn: Boolean(user), owner, ...(user ? { userId: user.userId, email: user.email, name: user.name } : {}) };
 }
@@ -482,14 +490,26 @@ api.post('/api/me/seen', (c) => c.body(null, 204));
 
 api.get('/api/me', async (c) => {
   const device = c.get('device');
-  const [account, groups, hash] = await Promise.all([
-    deviceAccount(c, device), groupsOfDevice(c.env.DB, device.id),
+  const [user, groups, hash] = await Promise.all([
+    optionalUser(c), groupsOfDevice(c.env.DB, device.id),
     subscriptionHash(device.endpoint, device.p256dh, device.auth),
   ]);
-  return c.json({ success: true, subscriptionHash: hash, device: { ...selfDevice(device, groups), ...(account ? { account } : {}) } });
+  const account = deviceAccount(c, device, user);
+  const permitted = !account || account.owner === 'you' || !device.owner_id;
+  const needsActivation = account?.owner === 'you' && device.push_session_id !== user?.sessionId;
+  return c.json({ success: true, subscriptionHash: permitted ? hash : undefined, needsActivation,
+    device: { ...selfDevice(device, permitted ? groups : []), ...(account ? { account } : {}),
+      ...(!permitted ? { deviceKey: '', name: '', mutedGroups: [], userId: null } : {}) } });
 });
 
-api.put('/api/me/subscription', async (c) => {
+const ownerMutation: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const device = c.get('device');
+  if (isAccountsMode(c.env) && device.owner_id && (await optionalUser(c))?.userId !== device.owner_id)
+    return gateResponse(403, 'claim_required', 'Sign in as the owner to modify this registration.');
+  await next();
+};
+
+api.put('/api/me/subscription', ownerMutation, async (c) => {
   const device = c.get('device');
   const body = await readJsonObj<{ recovery?: boolean; previousHash?: unknown; endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(c);
   if (body instanceof Response) return body;
@@ -505,7 +525,7 @@ api.put('/api/me/subscription', async (c) => {
   return c.body(null, 204);
 });
 
-api.patch('/api/me', async (c) => {
+api.patch('/api/me', ownerMutation, async (c) => {
   const device = c.get('device');
   const body = await readJsonObj<Record<string, unknown>>(c);
   if (body instanceof Response) return body;
@@ -609,7 +629,7 @@ api.post('/api/me/messages/:id/answer', async (c) => {
     if (!verified) return gateResponse(403, 'passkey_required', 'Confirm this answer with your passkey.');
   }
   let recorded: boolean;
-  try { recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified, device.id, device.notification_identity); }
+  try { recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified, device.id, device.notification_identity, device.owner_id, isAccountsMode(c.env) ? device.push_session_id ?? undefined : undefined); }
   catch { reportClosureFailure(); return errorResponse(503, 'Question closure unavailable; please retry'); }
   if (!recorded && !await getDeviceMessage(c.env.DB, device, message.id)) return errorResponse(404, 'Message not found');
   const batchResults = await c.env.DB.batch([
@@ -695,7 +715,7 @@ api.get('/api/devices', requireScope('read'), async (c) => {
   });
 });
 
-const BULK_ACTIONS = ['approve', 'disable', 'delete', 'addToGroup', 'setOwner'] as const;
+const BULK_ACTIONS = ['approve', 'disable', 'delete', 'addToGroup'] as const;
 const BULK_MAX_DEVICES = 500;
 
 api.post('/api/devices/bulk', requireScope('admin'), async (c) => {
@@ -710,16 +730,11 @@ api.post('/api/devices/bulk', requireScope('admin'), async (c) => {
   let change: Parameters<typeof bulkChangeDevices>[2];
   if (action === 'approve' || action === 'disable') change = { kind: 'disabled', disabled: action === 'disable' };
   else if (action === 'delete') change = { kind: 'delete' };
-  else if (action === 'addToGroup') {
+  else {
     const name = typeof body.group === 'string' ? body.group.trim() : '';
     const group = name ? (await getGroupsByNames(c.env.DB, [name])).get(name) : undefined;
     if (!group) return errorResponse(400, 'group must name an existing group');
     change = { kind: 'addToGroup', groupId: group.id };
-  } else {
-    if (!isAccountsMode(c.env)) return errorResponse(400, 'ownerId needs AUTH_MODE=accounts');
-    if (body.ownerId === undefined) return errorResponse(400, 'ownerId is required (null for no owner)');
-    if (body.ownerId !== null && !(await getUserById(c.env.DB, String(body.ownerId)))) return errorResponse(400, 'ownerId is not an existing user');
-    change = { kind: 'owner', ownerId: body.ownerId === null ? null : String(body.ownerId) };
   }
   const changed = new Set(await bulkChangeDevices(c.env.DB, ids, change));
   return c.json({ success: true, action, changed: changed.size, missing: ids.filter((id) => !changed.has(id)) });
@@ -746,11 +761,7 @@ api.patch('/api/devices/:id', requireScope('admin'), async (c) => {
     if (unknown.length) return errorResponse(400, `Unknown group: ${unknown.join(', ')}`);
     groupIds = groupNames.map((name) => found.get(name)!.id);
   }
-  if (body.ownerId !== undefined) {
-    if (!isAccountsMode(c.env)) return errorResponse(400, 'ownerId needs AUTH_MODE=accounts');
-    if (body.ownerId !== null && !(await getUserById(c.env.DB, String(body.ownerId)))) return errorResponse(400, 'ownerId is not an existing user');
-    await setDeviceOwner(c.env.DB, device.id, body.ownerId === null ? null : String(body.ownerId));
-  }
+  if (body.ownerId !== undefined) return errorResponse(400, 'Registration owners are immutable. Revoke the registration instead.');
   const fields: Parameters<typeof updateDeviceFields>[2] = {};
   if (body.name !== undefined) fields.name = String(body.name).slice(0, 100);
   if (body.mutedGroups !== undefined) fields.muted_groups = JSON.stringify(body.mutedGroups.map(String));

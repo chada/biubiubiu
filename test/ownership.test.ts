@@ -1,8 +1,12 @@
+import { deliverMessage, notificationPayload } from "../workers/deliver";
+import { normalizeMessage } from "../workers/message";
+import { runDueScheduled } from "../workers/scheduled";
 import * as deviceStore from "../workers/store";
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { putInGroups } from "./group-helpers";
 import { MASTER_KEY, FIXTURES } from "./fixtures";
-import { ORIGIN, bootstrap, call, get, member, post, resetAccounts, userId } from "./account-helpers";
+import { ORIGIN, accountsEnv, bootstrap, call, get, member, post, resetAccounts, userId } from "./account-helpers";
 
 interface Subscribed {
   id: string;
@@ -62,7 +66,7 @@ async function owner(deviceId: string) {
 /** Puts one delivered message in a device's inbox. */
 async function deliver(deviceId: string, id = "m1") {
   await env.DB.prepare("INSERT INTO messages (id, title, body, created_at) VALUES (?, 'Hi', 'there', ?)").bind(id, Date.now()).run();
-  await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at, device_identity) SELECT ?, id, 'sent', ?, notification_identity FROM devices WHERE id = ?")
+  await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at, device_identity, recipient_owner) SELECT ?, id, 'sent', ?, notification_identity, owner_id FROM devices WHERE id = ?")
     .bind(id, Date.now(), deviceId)
     .run();
 }
@@ -97,14 +101,30 @@ describe("subscribing", () => {
     expect((await owner(pending.id))?.owner_id).toBe(await userId("bob@example.com"));
   });
 
+  it("requires both install proof and the original account to recover an owned registration", async () => {
+    const admin = await bootstrap();
+    const bob = await member(admin, "bob@example.com");
+    const install = "bb.install=" + "a".repeat(43);
+    const d = await subscribe("https://push.test/before", admin + "; " + install);
+    const body = { endpoint: "https://push.test/after", keys: FIXTURES };
+    for (const cookie of [install, bob + "; " + install]) {
+      expect((await post("/api/subscribe", body, cookie)).status).toBe(403);
+    }
+    const recovered = await subscribe(body.endpoint, admin + "; " + install);
+    expect(recovered.id).toBe(d.id);
+    expect(recovered.deviceSecret).not.toBe(d.deviceSecret);
+    expect((await me("", d.deviceSecret, admin)).status).toBe(401);
+    expect((await me("/messages", recovered.deviceSecret, admin)).status).toBe(200);
+  });
+
   it("never moves a device that another account owns", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const carol = await member(admin, "carol@example.com");
     const device = await subscribe("https://push.test/shared", bob);
 
-    const asCarol = await subscribe("https://push.test/shared", carol, device.deviceSecret);
-    expect(asCarol).toMatchObject({ owned: false, ownedByOther: true });
+    const res = await post("/api/subscribe", { endpoint: "https://push.test/shared", keys: FIXTURES, deviceSecret: device.deviceSecret }, carol);
+    expect(res.status).toBe(403);
     expect((await owner(device.id))?.owner_id).toBe(await userId("bob@example.com"));
   });
 
@@ -136,7 +156,7 @@ describe("subscribing", () => {
 });
 
 describe("inbox gate", () => {
-  it("separates inboxes and rotates the send key on transfer", async () => {
+  it("retires the old registration and creates isolated credentials and history", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const carol = await member(admin, "carol@example.com");
@@ -145,11 +165,21 @@ describe("inbox gate", () => {
     await env.DB.prepare("UPDATE messages SET choices = '[]', allow_text = 1 WHERE id = 'm1'").run();
     const key = () => env.DB.prepare("SELECT device_key FROM devices WHERE id = ?").bind(d.id).first("device_key");
     const before = await key();
-    expect((await claim(d.deviceSecret, carol, { transfer: true })).status).toBe(200);
-    expect(await key()).not.toBe(before);
-    expect((await me("/messages/m1", d.deviceSecret, carol)).status).toBe(404);
-    expect((await me("/messages/m1/answer", d.deviceSecret, carol, "POST")).status).toBe(404);
-    expect(await (await me("/messages", d.deviceSecret, carol)).json()).toMatchObject({ messages: [], unread: 0 });
+    await putInGroups(d.id, ["private"]);
+    expect(await deviceStore.listDevicesForTarget(env.DB, { toGroup: "private" }, true)).toHaveLength(1);
+    expect((await claim(d.deviceSecret, carol, { transfer: true })).status).toBe(409);
+    expect((await claim(d.deviceSecret, carol, { releaseForReplacement: true })).status).toBe(200);
+    expect(await key()).toBeNull();
+    const fresh = await subscribe("https://push.test/fresh", carol);
+    expect(fresh.id).not.toBe(d.id);
+    expect(await deviceStore.listDevicesForTarget(env.DB, { toGroup: "private" }, true)).toHaveLength(0);
+    expect(await deviceStore.listDevicesForTarget(env.DB, { deviceKeys: [String(before)] }, true)).toHaveLength(0);
+    expect(fresh.deviceSecret).not.toBe(d.deviceSecret);
+    expect((await deviceStore.getDeviceById(env.DB, fresh.id))?.device_key).not.toBe(before);
+    for (const cookie of [bob, carol]) expect((await me("", d.deviceSecret, cookie)).status).toBe(401);
+    expect((await me("/messages/m1", fresh.deviceSecret, carol)).status).toBe(404);
+    expect((await me("/messages/m1/answer", fresh.deviceSecret, carol, "POST")).status).toBe(404);
+    expect(await (await me("/messages", fresh.deviceSecret, carol)).json()).toMatchObject({ messages: [], unread: 0 });
   });
   it("needs the signed-in owner; /api/me says what is missing", async () => {
     const admin = await bootstrap();
@@ -217,7 +247,7 @@ describe("claiming", () => {
     expect(await again.json()).toMatchObject({ claimed: false });
   });
 
-  it("takes a device from another account only with transfer, keeping its approval state", async () => {
+  it("refuses replacement of a pending registration", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const carol = await member(admin, "carol@example.com");
@@ -228,12 +258,8 @@ describe("claiming", () => {
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ reason: "owned_by_other" });
 
-    const moved = await claim(device.deviceSecret, carol, { transfer: true });
-    expect(moved.status).toBe(200);
-    expect(await owner(device.id)).toEqual({ owner_id: await userId("carol@example.com"), disabled: 1 });
-
-    const bobsList = (await (await get("/api/account/devices", bob)).json()) as { devices: unknown[] };
-    expect(bobsList.devices).toEqual([]);
+    expect((await claim(device.deviceSecret, carol, { releaseForReplacement: true })).status).toBe(409);
+    expect(await owner(device.id)).toEqual({ owner_id: await userId("bob@example.com"), disabled: 1 });
   });
 
   it("needs a session and a valid device secret", async () => {
@@ -272,7 +298,7 @@ describe("my devices", () => {
 });
 
 describe("admin", () => {
-  it("shows each device's owner and reassigns devices", async () => {
+  it("shows each device's owner and rejects reassignment", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     await member(admin, "carol@example.com");
@@ -282,11 +308,10 @@ describe("admin", () => {
     expect(list.devices.find((d) => d.id === device.id)?.owner).toMatchObject({ email: "bob@example.com" });
 
     const carolId = await userId("carol@example.com");
-    expect((await post(`/api/devices/${device.id}`, { ownerId: carolId }, admin, "PATCH")).status).toBe(200);
-    expect((await owner(device.id))?.owner_id).toBe(carolId);
-    expect((await post(`/api/devices/${device.id}`, { ownerId: null }, admin, "PATCH")).status).toBe(200);
-    expect((await owner(device.id))?.owner_id).toBeNull();
-    expect((await post(`/api/devices/${device.id}`, { ownerId: "nobody" }, admin, "PATCH")).status).toBe(400);
+    for (const ownerId of [carolId, null, "nobody"]) {
+      expect((await post(`/api/devices/${device.id}`, { ownerId }, admin, "PATCH")).status).toBe(400);
+    }
+    expect((await owner(device.id))?.owner_id).toBe(await userId("bob@example.com"));
   });
 
   it("rejects ownerId in master mode", async () => {
@@ -318,7 +343,6 @@ describe("batch 2 approval and confirmed claims", () => {
     await env.DB.prepare("UPDATE devices SET disabled = 2 WHERE id = ?").bind(device.id).run();
     expect((await claim(device.deviceSecret, bob)).status).toBe(200);
     expect((await owner(device.id))?.disabled).toBe(2);
-    await env.DB.prepare("UPDATE devices SET owner_id = NULL WHERE id = ?").bind(device.id).run();
     expect(await subscribe("https://push.test/disabled", bob, device.deviceSecret)).toMatchObject({ approval: "disabled", pending: true });
     expect((await owner(device.id))?.disabled).toBe(2);
   });
@@ -338,25 +362,24 @@ describe("batch 2 approval and confirmed claims", () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const device = await subscribe("https://push.test/snapshot", admin);
-    expect(await (await rawClaim(device.deviceSecret, bob, { transfer: true })).json()).toMatchObject({ reason: "confirmation_required" });
+    expect(await (await rawClaim(device.deviceSecret, bob, { releaseForReplacement: true })).json()).toMatchObject({ reason: "confirmation_required" });
     const expected = await snapshot(device.deviceSecret, bob);
-    await env.DB.prepare("UPDATE devices SET owner_id = NULL WHERE id = ?").bind(device.id).run();
-    await env.DB.prepare("UPDATE devices SET owner_id = ? WHERE id = ?").bind(await userId("admin@example.com"), device.id).run();
-    expect(await (await rawClaim(device.deviceSecret, bob, { ...expected, transfer: true })).json()).toMatchObject({ reason: "snapshot_changed" });
+    await expect(env.DB.prepare("UPDATE devices SET owner_id = NULL WHERE id = ?").bind(device.id).run()).rejects.toThrow(/immutable/);
+    await env.DB.exec("UPDATE devices SET disabled = 2; UPDATE devices SET disabled = 0;");
+    expect(await (await rawClaim(device.deviceSecret, bob, { ...expected, releaseForReplacement: true })).json()).toMatchObject({ reason: "snapshot_changed" });
     expect((await owner(device.id))?.owner_id).toBe(await userId("admin@example.com"));
   });
 
-  it("allows only one of concurrent transfers from the same snapshot", async () => {
+  it("allows only one of concurrent releases from the same snapshot", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const carol = await member(admin, "carol@example.com");
     const device = await subscribe("https://push.test/race", admin);
     const b = await snapshot(device.deviceSecret, bob), c = await snapshot(device.deviceSecret, carol);
-    const results = await Promise.all([rawClaim(device.deviceSecret, bob, { ...b, transfer: true }), rawClaim(device.deviceSecret, carol, { ...c, transfer: true })]);
-    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
-    const bodies = await Promise.all(results.map(r => r.json()));
-    expect(bodies).toContainEqual(expect.objectContaining({ claimed: true, changes: 1 }));
-    expect(bodies).toContainEqual(expect.objectContaining({ reason: "snapshot_changed" }));
+    const results = await Promise.all([rawClaim(device.deviceSecret, bob, { ...b, releaseForReplacement: true }), rawClaim(device.deviceSecret, carol, { ...c, releaseForReplacement: true })]);
+    expect(results.filter(r => r.ok)).toHaveLength(1);
+    expect([401, 409]).toContain(results.find(r => !r.ok)?.status);
+    expect(await owner(device.id)).toBeNull();
   });
 });
 
@@ -380,22 +403,23 @@ describe("claim preconditions and write-time races", () => {
     expect(await (await rawClaim(d.deviceSecret, admin, { ...expected, expectedAccountId: "wrong" })).json()).toMatchObject({ reason: "account_changed" });
   });
 
-  it("does not overwrite an admin reassignment after request validation but before UPDATE", async () => {
+  it("does not overwrite a competing claim after request validation but before UPDATE", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const carol = await member(admin, "carol@example.com");
-    const d = await subscribe("https://push.test/write-race", admin);
+    const d = await subscribe("https://push.test/write-race");
     const expected = await snapshot(d.deviceSecret, carol);
     const bobId = await userId("bob@example.com");
     const real = deviceStore.claimDeviceOwner;
     vi.spyOn(deviceStore, "claimDeviceOwner").mockImplementationOnce(async (...args) => {
-      await deviceStore.setDeviceOwner(env.DB, d.id, bobId);
+      await env.DB.prepare("UPDATE devices SET owner_id = ? WHERE id = ?").bind(bobId, d.id).run();
       return real(...args);
     });
-    const res = await rawClaim(d.deviceSecret, carol, { ...expected, transfer: true });
+    const res = await rawClaim(d.deviceSecret, carol, expected);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ reason: "snapshot_changed" });
     expect((await owner(d.id))?.owner_id).toBe(bobId);
+    await claim(d.deviceSecret, bob);
     expect((await me("/messages", d.deviceSecret, bob)).status).toBe(200);
   });
 
@@ -414,7 +438,7 @@ describe("claim preconditions and write-time races", () => {
     expect(await owner(d.id)).toEqual({ disabled: 2, owner_id: adminId });
   });
 
-  it("preserves approval through admin changes, transfer and idempotent claims", async () => {
+  it("preserves approval through admin changes, rejected replacement and idempotent claims", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
     const d = await subscribe("https://push.test/toggle", admin);
@@ -422,11 +446,10 @@ describe("claim preconditions and write-time races", () => {
       expect((await post(`/api/devices/${d.id}`, { disabled }, admin, "PATCH")).status).toBe(200);
       expect(await (await me("", d.deviceSecret, admin)).json()).toMatchObject({ device: { approval: disabled ? "disabled" : "active" } });
     }
-    expect((await claim(d.deviceSecret, bob, { transfer: true })).status).toBe(200);
-    expect((await owner(d.id))?.disabled).toBe(2);
-    expect(await (await claim(d.deviceSecret, bob)).json()).toMatchObject({ changes: 0, device: { approval: "disabled" } });
-    expect((await me("", d.deviceSecret, bob, "PATCH", { approval: "active" })).status).toBe(400);
-    expect((await post(`/api/account/devices/${d.id}`, { disabled: false }, bob, "PATCH")).status).toBe(400);
+    expect((await claim(d.deviceSecret, bob, { releaseForReplacement: true })).status).toBe(409);
+    expect(await (await claim(d.deviceSecret, admin)).json()).toMatchObject({ changes: 0, device: { approval: "disabled" } });
+    expect((await me("", d.deviceSecret, admin, "PATCH", { approval: "active" })).status).toBe(400);
+    expect((await post(`/api/account/devices/${d.id}`, { disabled: false }, admin, "PATCH")).status).toBe(400);
     expect((await owner(d.id))?.disabled).toBe(2);
   });
 
@@ -476,7 +499,7 @@ describe("administrative disable remains authoritative", () => {
     await post(`/api/devices/${d.id}`, { disabled: true }, admin, "PATCH");
     expect((await post(`/api/admin/users/${await userId("bob@example.com")}`, {}, admin, "DELETE")).status).toBe(200);
     expect(await owner(d.id)).toEqual({ owner_id: null, disabled: 2 });
-    expect(await (await claim(d.deviceSecret, admin)).json()).toMatchObject({ device: { approval: "disabled" } });
+    expect((await rawClaim(d.deviceSecret, admin)).status).toBe(401);
   });
 });
 
@@ -490,4 +513,60 @@ it("counts only the conditional ownership transition, not its version-trigger wr
   expect(await deviceStore.claimDeviceOwner(env.DB, before, id)).toBe(0);
   expect((await deviceStore.getDeviceById(env.DB, d.id))?.claim_version).toBe(before.claim_version + 1);
   expect(await (await rawClaim(d.deviceSecret, admin)).json()).toMatchObject({ claimed: false, changes: 0 });
+});
+
+describe("session-bound delivery", () => {
+  const recipients = () => deviceStore.listDevicesForTarget(env.DB, {}, true);
+  it.each(["sign-out", "revoke-sessions", "expiry", "ban"])("stops delivery on %s", async reason => {
+    const admin = await bootstrap();
+    const bob = await member(admin, "bob@example.com");
+    await subscribe("https://push.test/session", bob);
+    expect(await recipients()).toHaveLength(1);
+    if (reason === "expiry") await env.DB.exec("UPDATE sessions SET expires_at = 1");
+    else if (reason === "ban") expect((await post(`/api/admin/users/${await userId("bob@example.com")}`, { banned: true }, admin, "PATCH")).status).toBe(200);
+    else expect((await post("/api/auth/" + reason, {}, bob)).ok).toBe(true);
+    expect(await recipients()).toHaveLength(0);
+  });
+
+  it("pauses on account switch and lets the original owner resume", async () => {
+    const admin = await bootstrap();
+    const bob = await member(admin, "bob@example.com");
+    const d = await subscribe("https://push.test/switch", admin);
+    expect((await claim(d.deviceSecret, bob, { releaseForReplacement: false })).status).toBe(409);
+    expect(await recipients()).toHaveLength(0);
+    expect((await claim(d.deviceSecret, admin)).status).toBe(200);
+    expect(await recipients()).toHaveLength(1);
+  });
+
+  it("rechecks the session before retrying a failed push", async () => {
+    const admin = await bootstrap();
+    await subscribe("https://push.test/retry", admin);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 503 }));
+    await deliverMessage(accountsEnv, normalizeMessage({ body: "private" }), {}, {
+      fetchImpl, sleep: async () => { await post("/api/auth/sign-out", {}, admin); },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits question content and action fields from the notification", () => {
+    const question = { ...normalizeMessage({ body: "private" }), choices: ["approve"], passkeyChoices: ["approve"], allowText: true };
+    expect(notificationPayload(accountsEnv, question, "q1")).toEqual({
+      title: "Review requested", body: "Open the app to review.", messageId: "q1",
+      id: "q-q1", url: "/messages/q1", level: question.level,
+    });
+  });
+
+  it("cancels a scheduled send when the admin has been demoted", async () => {
+    const admin = await bootstrap();
+    await subscribe("https://push.test/scheduled", admin);
+    const id = await userId("admin@example.com");
+    const target = { sender: "user:" + id, identities: (await recipients()).map(d => d.notification_identity) };
+    await env.DB.prepare("INSERT INTO scheduled (id, payload, scheduled_at, status, created_at) VALUES ('demoted', ?, 1, 'pending', 1)")
+      .bind(JSON.stringify({ target, input: normalizeMessage({ body: "private" }) })).run();
+    await env.DB.prepare("UPDATE users SET role = 'user' WHERE id = ?").bind(id).run();
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 }));
+    await runDueScheduled(accountsEnv, Date.now(), { fetchImpl });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await env.DB.prepare("SELECT status FROM scheduled WHERE id = 'demoted'").first("status")).toBe("failed");
+  });
 });

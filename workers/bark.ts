@@ -114,7 +114,7 @@ async function deliverToDevice(request: Request, env: Env, deviceKey: string, bu
   if (input.retry) input.rateKey = rateKey;
   const passkeyError = passkeyRequirementError(requirePasskey, input);
   if (passkeyError) return barkEnvelope(400, passkeyError, undefined, 400);
-  return barkEnvelope(200, 'success', await deliverMessage(env, input, { deviceKeys: [deviceKey] }, { resolvedDevices: [device] }));
+  return barkEnvelope(200, 'success', await deliverMessage(env, input, { deviceKeys: [deviceKey], sender: 'device' }, { resolvedDevices: [device] }));
 }
 
 export async function handleBarkRequest(request: Request, env: Env): Promise<Response | null> {

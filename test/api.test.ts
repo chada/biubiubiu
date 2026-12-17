@@ -450,7 +450,7 @@ describe("reliability", () => {
 
 async function scheduledTarget() {
   const rows = await env.DB.prepare("SELECT notification_identity FROM devices").all<{ notification_identity: string }>();
-  return { identities: rows.results.map(r => r.notification_identity) };
+  return { sender: "master", identities: rows.results.map(r => r.notification_identity) };
 }
 
 describe("delivery boundaries", () => {
@@ -1167,10 +1167,11 @@ describe("scheduled list paging", () => {
 describe("retention cleanup", () => {
   const DAY = 24 * 3600_000;
   async function seed() {
+    const device = await subscribe(`${PUSH_HOST}/retention`);
     const old = Date.now() - 40 * DAY, recent = Date.now() - 2 * DAY;
     await env.DB.prepare("INSERT INTO messages (id, title, created_at) VALUES ('live', 'kept', ?)").bind(old).run();
     for (const [id, msg, st, at] of [[1, "live", "sent", old], [2, "gone", "sent", old], [3, "live", "failed", old], [4, "live", "skipped", old], [5, "live", "failed", recent]] as const) {
-      await env.DB.prepare("INSERT INTO push_logs (id, message_id, device_id, status, created_at) VALUES (?, ?, 'd', ?, ?)").bind(id, msg, st, at).run();
+      await env.DB.prepare("INSERT INTO push_logs (id, message_id, device_id, status, created_at, device_identity) SELECT ?, ?, id, ?, ?, notification_identity FROM devices WHERE id = ?").bind(id, msg, st, at, device.id).run();
     }
     for (const [id, st, at, sentAt] of [["old-sent", "sent", old, old], ["old-canceled", "canceled", old, null], ["old-pending", "pending", old, null], ["recent-failed", "failed", recent, recent]] as const) {
       await env.DB.prepare("INSERT INTO scheduled (id, payload, scheduled_at, status, created_at, sent_at) VALUES (?, '{}', ?, ?, ?, ?)").bind(id, at, st, at, sentAt).run();

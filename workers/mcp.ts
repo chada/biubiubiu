@@ -247,7 +247,7 @@ function createServer(env: Env, principal: Principal): McpServer {
       const input = buildInput(args);
       if (isEmptyMessage(input)) return textResult({ error: EMPTY_MESSAGE_ERROR }, true);
       assertPayloadFits(input);
-      await insertScheduled(env.DB, { id, payload: JSON.stringify({ input, target: await freezeTarget(env.DB, input, scopedTarget(buildTarget(args), principal)) }), scheduled_at: scheduledAt, created_at: Date.now() });
+      await insertScheduled(env.DB, { id, payload: JSON.stringify({ input, target: await freezeTarget(env, input, scopedTarget(buildTarget(args), principal)) }), scheduled_at: scheduledAt, created_at: Date.now() });
     } catch (err) {
       if (err instanceof DeliveryLimitError || err instanceof PayloadTooLargeError || err instanceof InvalidMetadataError) return textResult({ error: err.message }, true);
       throw err;

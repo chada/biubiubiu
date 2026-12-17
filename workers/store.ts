@@ -5,7 +5,7 @@ import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, Schedule
 
 const DEVICE_INSERT_COLUMNS = `id, device_key, name, endpoint, p256dh, auth, muted_groups,
   user_id, platform, disabled, created_at, updated_at, last_seen_at, secret_hash, owner_id, install_hash`;
-const DEVICE_COLUMNS = `${DEVICE_INSERT_COLUMNS}, claim_version, notification_version, notification_identity`;
+const DEVICE_COLUMNS = `${DEVICE_INSERT_COLUMNS}, claim_version, notification_version, notification_identity, push_session_id`;
 
 // ---------------------------------------------------------------- devices
 
@@ -72,18 +72,26 @@ export async function updateSubscription(db: D1Database, device: DeviceRow, endp
   return result.meta.changes > 0;
 }
 
-export async function setDeviceOwner(db: D1Database, id: string, ownerId: string | null, { approve = false } = {}): Promise<void> {
-  await db
-    .prepare(`UPDATE devices SET owner_id = ?, disabled = CASE WHEN ? AND disabled = 1 THEN 0 ELSE disabled END, updated_at = ? WHERE id = ?`)
-    .bind(ownerId, approve ? 1 : 0, Date.now(), id).run();
+// Keep the session reference private. Session revocation, expiry and account suspension
+// all stop delivery, including when a cached device row has already been selected.
+export const LIVE_SESSION_SQL = `EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+  WHERE s.id = d.push_session_id AND s.user_id = d.owner_id AND s.expires_at > unixepoch('subsec') * 1000
+    AND coalesce(u.banned,0) = 0)`;
+
+export async function activateRegistration(db: D1Database, device: DeviceRow, user: { userId: string; sessionId: string }) {
+  return Boolean(await db.prepare(`UPDATE devices SET push_session_id = ?
+    WHERE id = ? AND owner_id = ? AND notification_identity = ? AND secret_hash = ?
+      AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ? AND expires_at > ?) RETURNING id`)
+    .bind(user.sessionId, device.id, user.userId, device.notification_identity, device.secret_hash,
+      user.sessionId, user.userId, Date.now()).first());
 }
 
 /** Compare-and-set: no stale confirmation can replace a concurrent admin/claim decision. */
 export async function claimDeviceOwner(db: D1Database, device: DeviceRow, ownerId: string): Promise<number> {
   const result = await db.prepare(`UPDATE devices SET owner_id = ?,
     disabled = CASE WHEN owner_id IS NULL AND disabled = 1 THEN 0 ELSE disabled END,
-    updated_at = ? WHERE id = ? AND claim_version = ? AND owner_id IS ? AND disabled = ? AND secret_hash IS ? RETURNING id`)
-    .bind(ownerId, Date.now(), device.id, device.claim_version, device.owner_id, device.disabled, device.secret_hash).all();
+    updated_at = ? WHERE id = ? AND claim_version = ? AND owner_id IS NULL AND disabled = ? AND secret_hash IS ? RETURNING id`)
+    .bind(ownerId, Date.now(), device.id, device.claim_version, device.disabled, device.secret_hash).all();
   return result.results.length;
 }
 
@@ -93,8 +101,9 @@ export const listDevices = (db: D1Database) =>
   allRows<DeviceRow>(db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices ORDER BY created_at ASC`));
 
 /** Narrowed to `target.ownerScope` (personal tokens) across every targeting mode. */
-export function listDevicesForTarget(db: D1Database, target: SendTarget): Promise<DeviceRow[]> {
+export function listDevicesForTarget(db: D1Database, target: SendTarget, accounts = false): Promise<DeviceRow[]> {
   const where = ['disabled = 0'];
+  if (accounts) where.push(LIVE_SESSION_SQL);
   const params: unknown[] = [];
   if (target.ownerScope) { where.push('owner_id = ?'); params.push(target.ownerScope); }
   if (target.deviceKeys?.length) {
@@ -111,7 +120,7 @@ export function listDevicesForTarget(db: D1Database, target: SendTarget): Promis
     where.push('notification_identity IN (SELECT value FROM json_each(?))');
     params.push(JSON.stringify(target.identities));
   }
-  return allRows<DeviceRow>(db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE ${where.join(' AND ')}`).bind(...params));
+  return allRows<DeviceRow>(db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices d WHERE ${where.join(' AND ')}`).bind(...params));
 }
 
 export async function updateDeviceFields(db: D1Database, id: string, fields: Partial<Pick<DeviceRow, 'name' | 'muted_groups' | 'disabled'>>): Promise<void> {
@@ -138,8 +147,7 @@ export const deleteDeviceStatement = (db: D1Database, id: string, notificationVe
 export type BulkDeviceChange =
   | { kind: 'disabled'; disabled: boolean }
   | { kind: 'delete' }
-  | { kind: 'addToGroup'; groupId: number }
-  | { kind: 'owner'; ownerId: string | null };
+  | { kind: 'addToGroup'; groupId: number };
 
 /** One statement per device stays well under D1's bound-parameter limit. */
 export async function bulkChangeDevices(db: D1Database, ids: string[], change: BulkDeviceChange): Promise<string[]> {
@@ -149,7 +157,6 @@ export async function bulkChangeDevices(db: D1Database, ids: string[], change: B
       case 'disabled': return db.prepare('UPDATE devices SET disabled = ?, updated_at = ? WHERE id = ? RETURNING id').bind(change.disabled ? DEVICE_DISABLED : 0, now, id);
       case 'delete': return db.prepare('DELETE FROM devices WHERE id = ? RETURNING id').bind(id);
       case 'addToGroup': return db.prepare('SELECT id FROM devices WHERE id = ?').bind(id);
-      case 'owner': return db.prepare('UPDATE devices SET owner_id = ?, updated_at = ? WHERE id = ? RETURNING id').bind(change.ownerId, now, id);
     }
   };
   const unique = [...new Set(ids)];
@@ -314,7 +321,7 @@ export const pruneScheduled = (db: D1Database, before: number) => pruneInBatches
 
 // A device's inbox includes sent pushes and event silences, but not ordinary skips or re-alerts.
 // `read` comes from the device's own log row, not the global messages.read flag.
-export const INBOX_DELIVERY_SQL = `(l.device_identity = (SELECT notification_identity FROM devices WHERE id = l.device_id) AND (l.status = 'sent' OR
+export const INBOX_DELIVERY_SQL = `(EXISTS (SELECT 1 FROM devices WHERE id = l.device_id AND notification_identity = l.device_identity AND owner_id IS l.recipient_owner) AND (l.status = 'sent' OR
   (l.status = 'skipped' AND m.silenced = 1 AND substr(COALESCE(l.error, ''), 1, 8) = 'silence:')))`;
 const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
   m.source, m.severity, m.fingerprint, m.data, m.event_owner, m.silenced,
@@ -369,9 +376,9 @@ export async function hideDeviceMessage(db: D1Database, deviceId: InboxDevice, i
 
 // ---------------------------------------------------------------- push logs
 
-export function pushLogStatement(db: D1Database, log: Omit<PushLogRow, 'id' | 'read_at' | 'hidden'> & { device_version?: string; device_identity?: string }): D1PreparedStatement {
-  return db.prepare(`INSERT INTO push_logs (message_id, device_id, device_name, title, status, http_status, error, created_at, device_version, device_identity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(log.message_id, log.device_id, log.device_name, log.title, log.status, log.http_status, log.error, log.created_at, log.device_version ?? null, log.device_identity ?? null);
+export function pushLogStatement(db: D1Database, log: Omit<PushLogRow, 'id' | 'read_at' | 'hidden'> & { device_version?: string; device_identity?: string; recipient_owner?: string | null }): D1PreparedStatement {
+  return db.prepare(`INSERT INTO push_logs (message_id, device_id, device_name, title, status, http_status, error, created_at, device_version, device_identity, recipient_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(log.message_id, log.device_id, log.device_name, log.title, log.status, log.http_status, log.error, log.created_at, log.device_version ?? null, log.device_identity ?? null, log.recipient_owner ?? null);
 }
 
 export interface PushLogWithMessage extends PushLogRow { message_title: string | null; message_group: string | null; }
@@ -526,7 +533,7 @@ export const questionAsker = async (db: D1Database, id: string) => {
   return row ? row.asked_by : undefined;
 };
 
-export async function answerQuestion(db: D1Database, id: string, answer: string, by: string, verified = false, excludeDeviceId?: string, identity?: string): Promise<boolean> {
+export async function answerQuestion(db: D1Database, id: string, answer: string, by: string, verified = false, excludeDeviceId?: string, identity?: string, owner?: string | null, session?: string): Promise<boolean> {
   const now = Date.now();
   return (await db.prepare(
     `UPDATE messages SET answer = ?, answered_at = ?, answered_by = ?, closed_at = ?, answer_verified = ?, closed_exclude_device_id = ?
@@ -534,9 +541,11 @@ export async function answerQuestion(db: D1Database, id: string, answer: string,
        AND (deadline_at IS NULL OR deadline_at > ?) AND (expires_at IS NULL OR expires_at > ?)
        AND (? IS NULL OR EXISTS (SELECT 1 FROM push_logs l JOIN devices d ON d.id = l.device_id
          JOIN messages m ON m.id = l.message_id WHERE l.message_id = messages.id AND d.id = ?
-         AND d.disabled = 0 AND l.hidden = 0 AND d.notification_identity = ? AND ${INBOX_DELIVERY_SQL}))
+         AND d.disabled = 0 AND l.hidden = 0 AND d.notification_identity = ?
+         AND l.recipient_owner IS d.owner_id AND d.owner_id IS ?
+         AND (? IS NULL OR (d.push_session_id = ? AND ${LIVE_SESSION_SQL})) AND ${INBOX_DELIVERY_SQL}))
        RETURNING id`
-  ).bind(answer, now, by, now, verified ? 1 : 0, excludeDeviceId ?? null, id, now, now, identity ?? null, excludeDeviceId ?? null, identity ?? null).first<{ id: string }>()) !== null;
+  ).bind(answer, now, by, now, verified ? 1 : 0, excludeDeviceId ?? null, id, now, now, identity ?? null, excludeDeviceId ?? null, identity ?? null, owner ?? null, session ?? null, session ?? null).first<{ id: string }>()) !== null;
 }
 
 export async function claimExpiredQuestions(db: D1Database, now: number, limit = 50): Promise<QuestionState[]> {

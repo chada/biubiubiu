@@ -128,8 +128,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id`（`?wait=0..60`） | `send` | 读取或长轮询问题状态（`choices`、`answer`、`answeredAt`、`answeredBy`、`deadlineAt`、`expired`、`verified`）。仅提问者或 `admin` 令牌可读取，否则返回 `404` |
 | `GET /api/scheduled`（`?status=&limit=&cursor=`）· `DELETE /api/scheduled/:id` | `read` · `admin` | 列出定时推送（最新的在前）或取消 `pending` 任务 |
 | `GET /api/devices` | `read` | 列出设备（`groups`、`group`、`approval: active\|pending\|disabled`，以及旧版的 `pending`、`disabled`） |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | 更新设备（`name`、`groups`、`mutedGroups`、`disabled`、`ownerId`）、删除设备或轮换 `deviceKey` |
-| `POST /api/devices/bulk` | `admin` | 对最多 500 个 `ids` 批量执行 `approve`、`disable`、`delete`、`addToGroup` 加 `group`，或 `setOwner` 加 `ownerId`，返回 `{changed, missing}` |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | 更新设备（`name`、`groups`、`mutedGroups`、`disabled`）、删除设备或轮换 `deviceKey` |
+| `POST /api/devices/bulk` | `admin` | 对最多 500 个 `ids` 批量执行 `approve`、`disable`、`delete`、`addToGroup` 加 `group`，返回 `{changed, missing}` |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | 管理设备分组（`{id, name, isDefault, deviceCount, createdAt}`） |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | 列出或读取归档消息（`?group=&q=&since=&until=&limit=&cursor=`，另支持[事件筛选条件](/zh/docs/events/)） |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | 标记为已读或删除 |
@@ -192,7 +192,9 @@ curl -X POST https://push.example.com/api/send \
 
 ### 设备注册
 
-`POST /api/subscribe` 接收 `{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?}`，通过 `endpoint`、`deviceSecret` 或 `bb.install` Cookie 匹配设备，`deviceKey` 和 `userId` 不参与匹配。新设备满足任一条件即可自动获批：用户已登录应用、实例首台设备、已设置 `OPEN_REGISTRATION=true`，或提供了有效的 `admin` 凭据。其他新设备进入 `pending` 状态。无效凭据计入 `AUTH_LIMITER`。返回 `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`。
+账号模式下，更新已有注册需要设备凭据或安装 Cookie，以及原所有者的登录会话。启用推送需要有效的所有者会话。未激活时，客户端根据 `GET /api/me` 的 `needsActivation` 调用认领接口。切换账号时，确认后撤销原有效注册，取消浏览器订阅，再使用新订阅和 `expectedAccountId` 注册。旧凭据随撤销失效。审批通知只提示打开应用，查看和回答需要原收件账号和设备身份。
+
+`POST /api/subscribe` 接收 `{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?, expectedAccountId?}`，通过 `endpoint`、`deviceSecret` 或 `bb.install` Cookie 匹配设备，`deviceKey` 和 `userId` 不参与匹配。新设备满足任一条件即可自动获批：用户已登录应用、实例首台设备、已设置 `OPEN_REGISTRATION=true`，或提供了有效的 `admin` 凭据。其他新设备进入 `pending` 状态。无效凭据计入 `AUTH_LIMITER`。返回 `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`。
 
 ## 用户账号
 
@@ -200,8 +202,8 @@ curl -X POST https://push.example.com/api/send \
 
 - **Better Auth（`/api/auth/*`）**：`sign-in/email`、`get-session`、`sign-out`、`change-password`、`list-sessions`、`revoke-session(s)`、`revoke-other-sessions`。
 - **账号**：`GET /api/account/mode`、`POST /api/account/bootstrap`（`masterKey`、`email`、`name`、`password`）、`POST /api/account/admin-session`、`POST /api/account/invite/{lookup,redeem}`、`POST /api/account/password-reset{/request,/lookup,}`（密码须为 10–256 字符，令牌通过 URL 片段传递，重置操作具有原子性）。
-- **自助管理设备和令牌**：`GET /api/account/devices`、`POST /api/account/devices/claim`（需要 `Authorization: Device <secret>` 和 `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion`，可选 `transfer: true`，不匹配时返回 `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（个人 `send` 令牌只允许向所有者的设备发送消息）、`GET/POST/DELETE /api/account/passkeys*`。
-- **管理员**：`GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset`。`GET /api/devices` 额外返回 `owner`，`PATCH /api/devices/:id` 接收 `ownerId`。
+- **自助管理设备和令牌**：`GET /api/account/devices`、`POST /api/account/devices/claim`（需要 `Authorization: Device <secret>` 和 `expectedAccountId`、`expectedDeviceId`、`expectedClaimVersion`，撤销旧注册时传 `releaseForReplacement: true`，不匹配时返回 `409`）、`PATCH/DELETE /api/account/devices/:id`、`GET/POST/DELETE /api/account/tokens`（个人 `send` 令牌只允许向所有者的设备发送消息）、`GET/POST/DELETE /api/account/passkeys*`。
+- **管理员**：`GET/PATCH/DELETE /api/admin/users*`、`POST/DELETE /api/admin/invites*`、`POST /api/admin/users/:id/reset`。`GET /api/devices` 额外返回 `owner`，不支持修改所有者。
 
 ## MCP
 

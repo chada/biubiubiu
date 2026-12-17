@@ -280,7 +280,7 @@ describe("R1 verified claim identity", () => {
     await click("Use with my account");
     expect(confirm).not.toHaveBeenCalled();
     await reply(take("/api/me"), { device });
-    expect(confirm).toHaveBeenCalledExactlyOnceWith("Move this device to bob@example.com?");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("Remove the old registration and register for bob@example.com?");
   });
 
   it("cannot confirm a cached identity after verification fails; retry checks the current account", async () => {
@@ -344,7 +344,7 @@ describe("R1 verified claim identity", () => {
     expect(host.textContent).not.toContain("alice@example.com");
     expect(host.textContent).toContain("bob@example.com");
     await click("Use with my account");
-    expect(confirm).toHaveBeenCalledExactlyOnceWith("Move this device to bob@example.com?");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("Remove the old registration and register for bob@example.com?");
   });
 
   it("blocks confirmation when the click-time identity check fails", async () => {
@@ -371,7 +371,7 @@ describe("R1 verified claim identity", () => {
     });
     vi.stubGlobal("confirm", confirm);
     await click("Use with my account");
-    expect(confirm).toHaveBeenCalledExactlyOnceWith("Move this device to alice@example.com?");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("Remove the old registration and register for alice@example.com?");
     expect(vi.mocked(fetch).mock.calls.some(([path]) => path === "/api/account/devices/claim")).toBe(false);
     expect(host.textContent).not.toContain("alice@example.com");
     expect(host.textContent).toContain("bob@example.com");
@@ -379,6 +379,45 @@ describe("R1 verified claim identity", () => {
 });
 
 describe("R3 actual registration contract", () => {
+  it("discards old browser credentials, encryption key and notifications before registering again", async () => {
+    const real = await vi.importActual<typeof import("../../app/lib/push")>("../../app/lib/push");
+    const oldLabel = real.getUserId();
+    const close = vi.fn(), unsubscribe = vi.fn(async () => true);
+    const erased = vi.spyOn(idb, "idbDelete").mockResolvedValue();
+    const mirror = vi.spyOn(idb, "idbSet").mockResolvedValue();
+    const endpoint = "https://push.test/new";
+    const pushManager = {
+      getSubscription: async () => ({ endpoint: "https://push.test/old", unsubscribe }),
+      subscribe: async () => ({ endpoint, toJSON: () => ({ endpoint }) }),
+    };
+    Object.defineProperty(sw, "ready", { value: Promise.resolve({ pushManager, getNotifications: async () => [{ close }] }) });
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url === "/api/vapid-key") return json({ publicKey: "AQID" });
+      expect(url).toBe("/api/subscribe");
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      expect(erased).toHaveBeenCalledWith("encryption-key");
+      expect(mirror).toHaveBeenCalledWith("registration", {});
+      const body = JSON.parse(String(init?.body));
+      expect(body).toMatchObject({ expectedAccountId: "new-account", endpoint });
+      expect(body.userId).not.toBe(oldLabel);
+      expect(body.deviceSecret).toBeUndefined();
+      return json({ deviceSecret: "new-secret", deviceKey: "new-key" });
+    });
+    await real.replaceRegistration("new-account", "valid-secret");
+    expect(getDeviceSecret()).toBe("new-secret");
+    expect(real.getDeviceKey()).toBe("new-key");
+  });
+
+  it("offers sign-in when a reinstallation has only the install cookie", async () => {
+    setDeviceSecret("");
+    await useRealRegistration();
+    vi.mocked(fetch).mockResolvedValue(json({ reason: "claim_required", error: "Sign in" }, 403));
+    await mount();
+    expect(client.status).toBe("locked");
+    expect(host.querySelector("input[type=password]")).not.toBeNull();
+  });
+
   async function useRealRegistration(hasSubscription = true) {
     const real = await vi.importActual<typeof import("../../app/lib/push")>("../../app/lib/push");
     const subscription = hasSubscription ? {
@@ -1285,7 +1324,7 @@ describe("batch 2 approval and confirmed claim components", () => {
     hold = p => p === "/api/account/devices/claim";
     await click("Use with my account");
     const request = take("/api/account/devices/claim", "POST");
-    expect(JSON.parse(String(request.init.body))).toEqual({ transfer: true, expectedAccountId: "a", expectedDeviceId: "device", expectedClaimVersion: 7 });
+    expect(JSON.parse(String(request.init.body))).toEqual({ releaseForReplacement: true, expectedAccountId: "a", expectedDeviceId: "device", expectedClaimVersion: 7 });
     device = { ...device, account: { ...device.account, userId: "b", email: "b@example.com" } };
     await reply(request, { error: "changed", reason: "account_changed" }, 409);
     expect(host.textContent).toContain("b@example.com");

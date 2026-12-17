@@ -28,7 +28,13 @@ export interface ScheduledPayload {
 
 async function authorizedTarget(db: D1Database, target: SendTarget) {
   if (!Array.isArray(target.identities)) return false;
-  if (!target.sender?.startsWith('token:')) return true;
+  if (target.sender === 'master') return true;
+  if (target.sender === 'device') return target.deviceKeys?.length === 1;
+  if (target.sender?.startsWith('user:')) {
+    return Boolean(await db.prepare("SELECT 1 FROM users WHERE id = ? AND role = 'admin' AND coalesce(banned,0) = 0")
+      .bind(target.sender.slice(5)).first());
+  }
+  if (!target.sender?.startsWith('token:')) return false;
   return Boolean(await db.prepare(`SELECT 1 FROM api_tokens WHERE id = ? AND revoked_at IS NULL
     AND (expires_at IS NULL OR expires_at > ?) AND owner_id IS ?`)
     .bind(target.sender.slice(6), Date.now(), target.ownerScope ?? null).first());

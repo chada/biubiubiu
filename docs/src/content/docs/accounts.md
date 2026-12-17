@@ -25,11 +25,11 @@ Open the invitation link on the instance you were invited to. To join inside the
 
 Choose a name and a password of 10–256 characters. Open the app, enable notifications if needed and check **Settings → Account → My devices**. On additional devices, sign in to the same instance from the inbox and enable notifications there too. Send a test push to verify delivery.
 
-### Link or transfer an existing device
+### Link a device or switch accounts
 
-If the inbox prompts you to **Link this device**, check the displayed account and confirm. If the device belongs to another account, **Use with my account** explicitly transfers it. This can happen on an instance that assigned existing devices to the first admin. If the displayed account is wrong, sign out and sign in with the intended account.
+Check the account before linking. If another account owns this device, **Use with my account** asks you to confirm permanent removal of the old registration and creates a fresh subscription. Keys, messages and custom groups do not carry over. Pending or disabled devices need admin attention.
 
-Device history follows the device. After a transfer, the new owner can see its existing inbox and the previous owner loses access to that inbox. An ownership transfer preserves the device's approval state. If ownership or the signed-in account changes while the prompt is open, review the current details and confirm again. Admins can also change device ownership in the dashboard.
+Signing out, session expiry or an account ban stops new pushes to that registration. The owner can resume delivery by signing in and opening the app. Approval notifications prompt you to open the app, which verifies both account and device before displaying the question or accepting an answer.
 
 ## Send to your own devices
 
@@ -46,4 +46,4 @@ A personal token can send only to its owner's devices, even when targeting a sha
 
 ## Recover access
 
-Choose **Forgot password?** at sign-in. A single-use reset link or code is sent to your devices and by email if configured. It expires after 30 minutes. If you cannot reach a delivery channel, ask an admin to use **Users → Reset password**. An admin-issued reset is valid for 24 hours. For a code, open the instance's `/reset` in the app. Redeeming a reset revokes all existing sessions. The current password keeps working until a reset is redeemed.
+Choose **Forgot password?** at sign-in. Open the notification on a signed-in device or use the reset link sent by email if configured. It expires after 30 minutes. If you cannot reach a delivery channel, ask an admin to use **Users → Reset password**. An admin-issued reset is valid for 24 hours. For a code, open the instance's `/reset` in the app. Redeeming a reset revokes all existing sessions. The current password keeps working until a reset is redeemed.

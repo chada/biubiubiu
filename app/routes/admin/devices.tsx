@@ -53,7 +53,7 @@ function sameGroups(a: string[], b: string[]): boolean {
   return a.length === b.length && [...a].sort(byName).every((g, i) => g === sortedB[i]);
 }
 
-type BulkAction = "approve" | "disable" | "delete" | "addToGroup" | "setOwner";
+type BulkAction = "approve" | "disable" | "delete" | "addToGroup";
 
 export default function Devices() {
   const [devices, setDevices] = useState<ApiDevice[] | null>(null);
@@ -240,7 +240,7 @@ export default function Devices() {
       </div>
 
       {selectedIds.length > 0 && (
-        <BulkBar count={selectedIds.length} busy={busy} groups={groups} users={accounts ? users : null} ownerLabel={ownerLabel} onRun={runBulk} onClear={() => setRowSelection({})} />
+        <BulkBar count={selectedIds.length} busy={busy} groups={groups} onRun={runBulk} onClear={() => setRowSelection({})} />
       )}
 
       {!devices ? (
@@ -325,7 +325,7 @@ export default function Devices() {
       <Sheet open={openDevice !== null} onOpenChange={(open) => !open && setOpenId(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-md" closeLabel={t("devices.close")}>
           {openDevice && (
-            <DeviceSheet key={openDevice.id} device={openDevice} groups={groups} users={accounts ? users : null} ownerLabel={ownerLabel}
+            <DeviceSheet key={openDevice.id} device={openDevice} groups={groups}
               onGroupCreated={(created) => setGroups((prev) => sortDeviceGroups([...prev, created]))} onChanged={load}
               onDeleted={() => { setOpenId(null); load(); }} />
           )}
@@ -354,9 +354,9 @@ function GroupBadges({ groups }: { groups: string[] }) {
   return <div className="flex max-w-64 flex-wrap gap-1">{groups.map((g) => <Badge key={g} variant="outline">{g}</Badge>)}</div>;
 }
 
-function BulkBar({ count, busy, groups, users, ownerLabel, onRun, onClear }: {
-  count: number; busy: boolean; groups: ApiGroup[]; users: AccountUser[] | null;
-  ownerLabel: (value: string) => string; onRun: (action: BulkAction, extra?: Record<string, unknown>) => void; onClear: () => void;
+function BulkBar({ count, busy, groups, onRun, onClear }: {
+  count: number; busy: boolean; groups: ApiGroup[];
+  onRun: (action: BulkAction, extra?: Record<string, unknown>) => void; onClear: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -368,23 +368,14 @@ function BulkBar({ count, busy, groups, users, ownerLabel, onRun, onClear }: {
         <SelectTrigger size="sm" className="w-auto" aria-label={t("devices.bulk.addToGroup")}><SelectValue>{() => t("devices.bulk.addToGroup")}</SelectValue></SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>{groups.map((g) => <SelectItem key={g.id} value={g.name}>{g.name}</SelectItem>)}</SelectContent>
       </Select>
-      {users && (
-        <Select value={null} onValueChange={(v) => v && onRun("setOwner", { ownerId: v === NO_OWNER ? null : v })} disabled={busy}>
-          <SelectTrigger size="sm" className="w-auto" aria-label={t("devices.bulk.reassign")}><SelectValue>{() => t("devices.bulk.reassign")}</SelectValue></SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
-            <SelectItem value={NO_OWNER}>{t("devices.noOwner")}</SelectItem>
-            {users.map((u) => <SelectItem key={u.id} value={u.id}>{ownerLabel(u.id)}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      )}
       <Button size="sm" variant="destructive" disabled={busy} onClick={() => onRun("delete")}>{t("common.delete")}</Button>
       <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}>{t("devices.clearSelection")}</Button>
     </div>
   );
 }
 
-function DeviceSheet({ device, groups, users, ownerLabel, onGroupCreated, onChanged, onDeleted }: {
-  device: ApiDevice; groups: ApiGroup[]; users: AccountUser[] | null; ownerLabel: (value: string) => string;
+function DeviceSheet({ device, groups, onGroupCreated, onChanged, onDeleted }: {
+  device: ApiDevice; groups: ApiGroup[];
   onGroupCreated: (group: ApiGroup) => void; onChanged: () => Promise<void>; onDeleted: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -409,7 +400,6 @@ function DeviceSheet({ device, groups, users, ownerLabel, onGroupCreated, onChan
     setDraftGroups(null); await onChanged(); return t("devices.saved");
   });
   const setDisabled = (disabled: boolean) => run(async () => { await patch({ disabled }); await onChanged(); return t(disabled ? "devices.disabledNotice" : "devices.approvedNotice"); });
-  const reassign = (value: string) => run(async () => { await patch({ ownerId: value === NO_OWNER ? null : value }); await onChanged(); return t("devices.ownerSaved"); });
   const rotate = () => {
     if (!confirm(t("devices.confirmRotate", { name: label }))) return;
     run(async () => {
@@ -467,20 +457,6 @@ function DeviceSheet({ device, groups, users, ownerLabel, onGroupCreated, onChan
           <GroupPicker groups={groups} value={pickedGroups} onChange={setDraftGroups} onCreate={createGroup} />
           <Button type="submit" size="sm">{t("common.save")}</Button>
         </form>
-        {users && (
-          <div className="space-y-1.5 border-t pt-4">
-            <span className="text-xs text-muted-foreground">{t("devices.owner")}</span>
-            <Select value={device.owner?.id ?? NO_OWNER} onValueChange={(v) => v && v !== (device.owner?.id ?? NO_OWNER) && reassign(v)}>
-              <SelectTrigger className="w-full" aria-label={t("devices.owner")}>
-                <SelectValue>{(v: string) => v === device.owner?.id ? `${device.owner.name} (${device.owner.email})` : ownerLabel(v)}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_OWNER}>{t("devices.noOwner")}</SelectItem>
-                {users.map((u) => <SelectItem key={u.id} value={u.id}>{ownerLabel(u.id)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
         <div className="border-t pt-4"><Button size="sm" variant="destructive" onClick={remove}>{t("devices.delete")}</Button></div>
       </div>
     </>

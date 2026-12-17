@@ -413,13 +413,14 @@ describe('lifecycle and bounded maintenance', () => {
     expect(await tasks(id)).toMatchObject([{ device_id: '', state: 'canceled', reason: 'no_recipients' }]);
   });
 
-  it('invalidates ownership ABA after closure without touching claim-version semantics', async () => {
+  it('invalidates closures on first claim and prevents ownership rollback', async () => {
     const id = await closed();
-    await env.DB.exec("INSERT INTO users(id, name, email) VALUES ('owner', 'N', 'owner@example.test'); UPDATE devices SET owner_id = 'owner'; UPDATE devices SET owner_id = NULL;");
+    await env.DB.exec("INSERT INTO users(id, name, email) VALUES ('owner', 'N', 'owner@example.test'); UPDATE devices SET owner_id = 'owner';");
+    await expect(env.DB.exec("UPDATE devices SET owner_id = NULL;")).rejects.toThrow(/immutable/);
     const send = vi.fn(accepted); await runQuestionClosures(runtime, { fetchImpl: send });
     expect(send).not.toHaveBeenCalled();
     expect(await tasks(id)).toMatchObject([{ state: 'canceled' }]);
-    expect(await env.DB.prepare('SELECT claim_version FROM devices').first('claim_version')).toBe(2);
+    expect(await env.DB.prepare('SELECT claim_version FROM devices').first('claim_version')).toBe(1);
   });
 
   it('checks eligibility after claiming, not merely when listing due work', async () => {

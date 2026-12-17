@@ -138,6 +138,8 @@ describe("webhook routes", () => {
     await subscribe("hook-2");
     const body = JSON.stringify(ALERTMANAGER);
     expect((await callWorker("/api/send?template=alertmanager", { method: "POST", headers: json, body })).status).toBe(401);
+    const ambiguous = await callWorker("/api/send?template=alertmanager&device_keys=unknown", { method: "POST", headers: adminHeaders(), body });
+    expect(ambiguous.status).toBe(400);
     const miss = await callWorker("/api/send?template=alertmanager&toGroup=nobody", { method: "POST", headers: authHeaders(), body });
     expect(miss.status).toBe(200);
     expect(((await miss.json()) as { sent: number }).sent).toBe(0);

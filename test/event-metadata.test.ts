@@ -148,11 +148,11 @@ describe('silenced delivery', () => {
     const noPush = async () => new Response(null, { status: 201 });
     await db.prepare(`INSERT INTO event_silences (id, field, value, created_at) VALUES ('rule-1', 'source', 'ci', ?)`).bind(now).run();
     const critical = normalizeMessage({ body: 'Failure', level: 'critical', retry: 60, source: 'ci' });
-    const silenced = await deliverMessage(workerEnv, critical, {}, { fetchImpl: noPush as typeof fetch });
+    const silenced = await deliverMessage(workerEnv, critical, { sender: "master" }, { fetchImpl: noPush as typeof fetch });
     expect(silenced).toMatchObject({ sent: 0, skipped: 1 });
     expect((await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(silenced.messageId).first())).toBeNull();
     await db.prepare('DELETE FROM event_silences').run();
-    const initial = await deliverMessage(workerEnv, critical, {}, { fetchImpl: noPush as typeof fetch });
+    const initial = await deliverMessage(workerEnv, critical, { sender: "master" }, { fetchImpl: noPush as typeof fetch });
     expect(initial.sent).toBe(1);
     expect((await db.prepare('SELECT * FROM realerts WHERE message_id = ?').bind(initial.messageId).first())).toBeTruthy();
     await db.prepare(`INSERT INTO event_silences (id, field, value, created_at) VALUES ('rule-2', 'source', 'ci', ?)`).bind(now).run();

@@ -148,6 +148,13 @@
       "when": 1797505315984,
       "tag": "0020_delivery_security",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797507586679,
+      "tag": "0021_registration_lifecycle",
+      "breakpoints": true
     }
   ]
 }

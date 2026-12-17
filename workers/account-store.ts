@@ -2,7 +2,6 @@ import { and, count, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { devices, invites, sessions, users } from './db/schema';
 import * as schema from './db/schema';
-import { DEVICE_DISABLED, DEVICE_PENDING } from './store';
 
 export type InviteRow = typeof invites.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
@@ -59,14 +58,9 @@ export async function setUserBanned(d1: D1Database, userId: string, banned: bool
   if (banned) await db(d1).delete(sessions).where(eq(sessions.userId, userId));
 }
 
-/**
- * Deletes a user. Their devices become unowned/pending, except an administrative
- * disable stays disabled. Sessions, accounts, invites and personal tokens cascade.
- */
+/** The retire_registrations trigger removes live devices and sanitizes blocked ones. */
 export async function deleteUser(d1: D1Database, userId: string): Promise<void> {
   await d1.batch([
-    d1.prepare('UPDATE devices SET disabled = CASE WHEN disabled = ? THEN disabled ELSE ? END, owner_id = NULL WHERE owner_id = ?')
-      .bind(DEVICE_DISABLED, DEVICE_PENDING, userId),
     d1.prepare('DELETE FROM users WHERE id = ?').bind(userId),
     // Passkeys belong to the user (owner = users.id); there is no foreign key, since 'master' owns some.
     d1.prepare('DELETE FROM webauthn_credentials WHERE owner = ?').bind(userId),
@@ -75,7 +69,7 @@ export async function deleteUser(d1: D1Database, userId: string): Promise<void> 
 
 /** On bootstrap: every device without an owner goes to the first admin. */
 export async function assignUnownedDevices(d1: D1Database, userId: string): Promise<number> {
-  const rows = await db(d1).update(devices).set({ ownerId: userId }).where(isNull(devices.ownerId)).returning({ id: devices.id });
+  const rows = await db(d1).update(devices).set({ ownerId: userId }).where(and(isNull(devices.ownerId), sql`${devices.auth} <> ''`)).returning({ id: devices.id });
   // D1 meta.changes includes claim-version trigger writes, not just assigned devices.
   return rows.length;
 }
@@ -105,6 +99,12 @@ export async function insertInvite(d1: D1Database, row: InviteRow): Promise<void
   ]);
 }
 
+export async function findDeviceReset(d1: D1Database, id: string, userId: string) {
+  const [row] = await db(d1).select().from(invites).where(and(eq(invites.id, id), eq(invites.userId, userId),
+    eq(invites.purpose, 'reset'), isNull(invites.usedAt), gt(invites.expiresAt, Date.now()))).limit(1);
+  return row ?? null;
+}
+
 /** An unused, unexpired invite whose link token or short code hashes to `hash`. */
 export async function findOpenInvite(d1: D1Database, hash: string, purpose: string, now: number): Promise<InviteRow | null> {
   const open = and(eq(invites.purpose, purpose), isNull(invites.usedAt), gt(invites.expiresAt, now));
@@ -124,14 +124,19 @@ export async function claimInvite(d1: D1Database, id: string, now: number): Prom
  * not a timestamp shared with another reset, and any SQL failure rolls all three back.
  * Match Better Auth 1.7.14's credential identity, including account_id = user_id.
  */
-export async function completePasswordReset(d1: D1Database, id: string, userId: string, hash: string, now: number): Promise<boolean> {
+export async function completePasswordReset(d1: D1Database, id: string, userId: string, hash: string, now: number,
+  proof?: { deviceId: string; sessionId: string; identity: string }): Promise<boolean> {
   const results = await d1.batch([
     d1.prepare(`UPDATE accounts SET password = ?, updated_at = ?
       WHERE user_id = ? AND account_id = ? AND provider_id = 'credential'
       AND EXISTS (SELECT 1 FROM invites i JOIN users u ON u.id = i.user_id
         WHERE i.id = ? AND i.user_id = ? AND i.purpose = 'reset' AND i.used_at IS NULL
-        AND i.expires_at > ? AND coalesce(u.banned, 0) = 0)`)
-      .bind(hash, now, userId, userId, id, userId, now),
+        AND i.expires_at > ? AND coalesce(u.banned, 0) = 0)
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM devices d JOIN sessions s ON s.id = d.push_session_id
+        WHERE d.id = ? AND d.notification_identity = ? AND d.disabled = 0 AND d.owner_id = ?
+          AND s.id = ? AND s.user_id = d.owner_id AND s.expires_at > unixepoch('subsec') * 1000))`)
+      .bind(hash, now, userId, userId, id, userId, now, proof?.deviceId ?? null, proof?.deviceId ?? null,
+        proof?.identity ?? null, userId, proof?.sessionId ?? null),
     d1.prepare(`UPDATE invites SET used_at = ? WHERE id = ? AND user_id = ?
       AND purpose = 'reset' AND used_at IS NULL AND expires_at > ? AND changes() > 0 RETURNING id`)
       .bind(now, id, userId, now),

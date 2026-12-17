@@ -286,7 +286,7 @@ describe("user management", () => {
     expect((await post("/api/auth/sign-in/email", { email: "bob@example.com", password: PASSWORD })).status).toBe(200);
   });
 
-  it("deleting a user leaves their devices pending and ownerless", async () => {
+  it("deleting a user retires their registrations", async () => {
     const admin = await bootstrap();
     await member(admin, "erin@example.com");
     const erin = await userId("erin@example.com");
@@ -298,7 +298,7 @@ describe("user management", () => {
     const res = await call(`/api/admin/users/${erin}`, { method: "DELETE", headers: { Cookie: admin, Origin: ORIGIN } });
     expect(res.status).toBe(200);
     const device = await env.DB.prepare("SELECT owner_id, disabled FROM devices WHERE id = 'd2'").first();
-    expect(device).toEqual({ owner_id: null, disabled: 1 });
+    expect(device).toBeNull();
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?").bind(erin).first("n")).toBe(0);
   });
 

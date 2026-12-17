@@ -1,3 +1,4 @@
+import { isAccountsMode } from './accounts';
 import { DeliveryLimitError, reserveDelivery } from './delivery-budget';
 import { buildPushHTTPRequest, type PushMessage } from '@pushforge/builder';
 import { trustedEndpoint } from './subscription-security';
@@ -13,7 +14,7 @@ import {
   devicesWithMessage,
   insertMessageStatement,
   insertRealertStatement,
-  listDevicesForTarget,
+  listDevicesForTarget, LIVE_SESSION_SQL,
   pushLogStatement,
   type QuestionState,
 } from './store';
@@ -99,6 +100,16 @@ export function assertPayloadFits(input: MessageInput): void {
   buildPayload(input.notifId ? { ...input, wireId: '0'.repeat(input.choices ? 36 : 32) } : input, input.isArchive ? '00000000-0000-0000-0000-000000000000' : undefined);
 }
 
+// An OS notification can outlive a session. Never include the prompt, actions or
+// answer on a shared lock screen. The detail page authenticates both device and user.
+export function notificationPayload(env: Env, input: MessageInput, messageId?: string): PushPayload {
+  if (isAccountsMode(env) && input.choices && messageId) {
+    return { title: 'Review requested', body: 'Open the app to review.', messageId,
+      id: 'q-' + messageId, url: '/messages/' + messageId, level: input.level };
+  }
+  return buildPayload(input, messageId);
+}
+
 function addPasskeyFields(payload: PushPayload, input: MessageInput): void {
   if (!input.passkeyChoices) return;
   payload.passkeyChoices = input.passkeyChoices;
@@ -172,7 +183,8 @@ async function sendToDevice(
         subscription: { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
         message: { payload: payload as unknown as PushMessage['payload'], adminContact: env.ADMIN_CONTACT || 'mailto:admin@example.com', options: messageOptions },
       });
-      if (!singleAttempt && !await env.DB.prepare('SELECT 1 FROM devices WHERE id = ? AND notification_version = ? AND disabled = 0')
+      if (!singleAttempt && !await env.DB.prepare(`SELECT 1 FROM devices d WHERE d.id = ? AND d.notification_version = ? AND d.disabled = 0
+        ${isAccountsMode(env) ? 'AND ' + LIVE_SESSION_SQL : ''}`)
         .bind(device.id, device.notification_version).first()) return { ok: false, status: null, permanent: false, gone: false, canceled: true };
       if (beforeSend && !(await beforeSend())) return { ok: false, status: null, permanent: false, gone: false, canceled: true };
       const res = await fetchImpl(request.endpoint, {
@@ -212,7 +224,7 @@ function recordOutcome(
   if (outcome.ok) result.sent++; else result.failed++;
   statements.push(pushLogStatement(env.DB, {
     message_id: result.messageId, device_id: device.id, device_version: device.notification_version,
-    device_identity: device.notification_identity, device_name: device.name, title,
+    device_identity: device.notification_identity, recipient_owner: device.owner_id, device_name: device.name, title,
     status: outcome.ok ? sentStatus : 'failed', http_status: outcome.status, error: outcome.error ?? null, created_at: now,
   }));
   // Never update last_seen_at on 201 (web.push.apple.com returns 201 for removed Home Screen apps).
@@ -230,9 +242,9 @@ export function checkRecipients(input: MessageInput, target: SendTarget) {
     throw new InvalidMetadataError('Multiple recipients require explicit permission');
 }
 
-export async function freezeTarget(db: D1Database, input: MessageInput, target: SendTarget) {
+export async function freezeTarget(env: Env, input: MessageInput, target: SendTarget) {
   checkRecipients(input, target);
-  const devices = await listDevicesForTarget(db, target);
+  const devices = await listDevicesForTarget(env.DB, target, isAccountsMode(env));
   return { ...target, identities: devices.map(d => d.notification_identity) };
 }
 
@@ -258,7 +270,7 @@ export async function deliverMessage(
   if (input.delete && input.notifId) {
     const [{ privateJWK }, devices] = await Promise.all([
       getVapidKeys(env),
-      options.resolvedDevices ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target),
+      options.resolvedDevices && !isAccountsMode(env) ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target, isAccountsMode(env)),
     ]);
     const scope = await replacementScope(target, devices);
     const wireId = await topicForId(scope + ':' + input.notifId);
@@ -280,7 +292,7 @@ export async function deliverMessage(
 
   const [silenceId, devices] = await Promise.all([
     matchingSilence(env.DB, input),
-    options.resolvedDevices ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target),
+    options.resolvedDevices && !isAccountsMode(env) ? Promise.resolve(options.resolvedDevices) : listDevicesForTarget(env.DB, target, isAccountsMode(env)),
   ]);
   // Silence forces an archive even for otherwise ephemeral messages.
   const messageId = input.isArchive || silenceId ? crypto.randomUUID() : null;
@@ -288,7 +300,7 @@ export async function deliverMessage(
   const scope = input.notifId && !input.choices ? await replacementScope(target, devices) : null;
   const sendInput = { ...input, notifId: input.notifId ?? (input.retry ? messageId ?? undefined : undefined),
     wireId: scope ? await topicForId(scope + ':' + input.notifId) : input.choices ? messageId ?? undefined : undefined };
-  const payload = buildPayload(sendInput, messageId ?? undefined);
+  const payload = notificationPayload(env, sendInput, messageId ?? undefined);
   // A silenced event never needs VAPID or a push request.
   const [vapid, topic] = await Promise.all([
     silenceId ? Promise.resolve(null) : getVapidKeys(env),
@@ -346,7 +358,7 @@ export async function deliverMessage(
   if (silenceId) {
     await runBatch(env, devices.map((device) => pushLogStatement(env.DB, {
       message_id: messageId, device_id: device.id, device_version: device.notification_version,
-      device_identity: device.notification_identity, device_name: device.name,
+      device_identity: device.notification_identity, recipient_owner: device.owner_id, device_name: device.name,
       title: input.title || null, status: 'skipped', http_status: null,
       error: parseJsonArray(device.muted_groups).includes(input.group) ? `muted group "${input.group}"` : `silence:${silenceId}`,
       created_at: now,
@@ -368,7 +380,7 @@ export async function deliverMessage(
     result.skipped++;
     statements.push(pushLogStatement(env.DB, {
       message_id: messageId, device_id: device.id, device_version: device.notification_version,
-      device_identity: device.notification_identity, device_name: device.name, title: logTitle,
+      device_identity: device.notification_identity, recipient_owner: device.owner_id, device_name: device.name, title: logTitle,
       status: 'skipped', http_status: null, error: `muted group "${input.group}"`, created_at: doneAt,
     }));
   });
@@ -392,7 +404,7 @@ export async function realertMessage(
     WHERE m.id = ? AND m.closed_at IS NULL AND (m.deadline_at IS NULL OR m.deadline_at > ?)
       AND (m.expires_at IS NULL OR m.expires_at > ?)`)
     .bind(messageId, Date.now(), Date.now()).first());
-  const devices = (await listDevicesForTarget(env.DB, target)).filter(
+  const devices = (await listDevicesForTarget(env.DB, target, isAccountsMode(env))).filter(
     (d) => !parseJsonArray(d.muted_groups).includes(input.group)
   );
   const silenceId = await matchingSilence(env.DB, input);
@@ -410,7 +422,7 @@ export async function realertMessage(
     input.notifId ? topicForId(input.wireId ?? input.notifId) : Promise.resolve(undefined),
   ]);
   await reserveDelivery(env.DB, target, devices);
-  const payload = buildPayload(input, messageId);
+  const payload = notificationPayload(env, input, messageId);
   const result: DeliveryResult = { messageId, sent: 0, failed: 0, skipped: 0, total: devices.length };
   const outcomes = await mapLimit(devices, SEND_CONCURRENCY, (device) =>
     sendToDevice(env, privateJWK, device, payload, input, fetchImpl, sleep, false, stillOpen, topic)
@@ -439,8 +451,16 @@ export async function sendQuestionClosure(
     type: 'question-closed', title: question.title, body: ' ',
     group: question.group, messageId: question.id,
   };
-  if (question.answer !== null) payload.answer = truncate(question.answer, CLOSED_ANSWER_PREVIEW);
-  if (question.answeredBy) payload.answeredBy = question.answeredBy;
+  if (isAccountsMode(env)) {
+    payload.title = 'Request closed';
+    payload.group = 'questions';
+    payload.answer = undefined;
+    payload.type = undefined;
+    payload.id = 'q-' + question.id;
+    payload.url = '/messages/' + question.id;
+    payload.body = 'Open the app for details.';
+  } else if (question.answer !== null) payload.answer = truncate(question.answer, CLOSED_ANSWER_PREVIEW);
+  if (!isAccountsMode(env) && question.answeredBy) payload.answeredBy = question.answeredBy;
   const input: MessageInput = {
     title: question.title, subtitle: '', body: '', markdown: false,
     group: question.group, level: 'passive', isArchive: false,

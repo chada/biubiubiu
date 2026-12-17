@@ -5,7 +5,8 @@ import { BiuLoader, BrandGlyph } from "@/components/brand";
 import { ClientCorner } from "@/components/client-corner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ApiError, apiMe, claimThisDevice, signInClient, signOutClient } from "@/lib/api";
+import { ApiError, apiMe, getDeviceSecret, claimThisDevice, signInClient, signOutClient } from "@/lib/api";
+import { replaceRegistration } from "@/lib/push";
 import { FULL_HEIGHT, useClient } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,7 @@ import type { ApiMe } from "@/lib/types";
 
 /**
  * Accounts mode, when the inbox is locked: sign in, or link this device to the signed-in
- * account. Notifications keep arriving either way; only the inbox waits.
+ * account. Delivery resumes after the owner signs in.
  */
 export function AccountPrompt() {
   const { device, error, refreshDevice, requests } = useClient();
@@ -27,7 +28,7 @@ export function AccountPrompt() {
         <BrandGlyph className="mx-auto h-12 w-auto" />
       </div>
       {account ? (account.signedIn ? <ClaimDevice /> : <SignInForm />) :
-        requests.checking ? <BiuLoader label={t("common.loading")} /> :
+        !device ? <SignInForm /> : requests.checking ? <BiuLoader label={t("common.loading")} /> :
           !error && <Button variant="outline" onClick={() => refreshDevice()}>{t("common.retry")}</Button>}
       {device && deviceApproval(device) === "disabled" && <p className="text-sm text-muted-foreground">{t("home.disabledHint")}</p>}
       {error && <div role="alert" className="space-y-2 text-sm text-destructive">
@@ -43,7 +44,7 @@ async function claimIfFree(userId: string): Promise<void> {
   try {
     await claimThisDevice(false, undefined, userId);
   } catch (err) {
-    // Another account owns it: the next screen offers to take it over.
+    // Another account owns it: the next screen offers a fresh registration.
     if (!(err instanceof ApiError && err.reason === "owned_by_other")) throw err;
   }
 }
@@ -64,7 +65,7 @@ function SignInForm() {
       requests.invalidateAccess();
       try {
         const signedIn = await signInClient(email, password);
-        await claimIfFree(signedIn.user.id);
+        if (getDeviceSecret()) await claimIfFree(signedIn.user.id);
       } catch (err) {
         setError(err instanceof ApiError && err.reason === "account_changed" ? t("claim.changed") : t.error(err, "signin.failed"));
       } finally {
@@ -173,7 +174,13 @@ function ClaimDevice() {
           return;
         }
       }
-      await run(() => claimThisDevice(ownedByOther, latest));
+      const accountId = latest.account?.userId;
+      if (!accountId) { setError(t("claim.refreshRequired")); return; }
+      await run(async () => {
+        const secret = getDeviceSecret();
+        await claimThisDevice(ownedByOther, latest);
+        if (ownedByOther) await replaceRegistration(accountId, secret);
+      });
     } catch (err) {
       if (request.current()) {
         requests.invalidateAccess();

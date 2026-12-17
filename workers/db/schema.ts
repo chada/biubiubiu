@@ -145,6 +145,7 @@ export const devices = sqliteTable(
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
     /** sha256 hex of the browser's install cookie: matches a reinstalled web app to its old row. */
     installHash: text('install_hash'),
+    pushSessionId: text('push_session_id'),
   },
   (table) => [
     index('idx_devices_user').on(table.userId),
@@ -266,6 +267,7 @@ export const pushLogs = sqliteTable(
     deviceId: text('device_id'),
     deviceVersion: text('device_version'),
     deviceIdentity: text('device_identity'),
+    recipientOwner: text('recipient_owner'),
     deviceName: text('device_name'),
     // Snapshot of the message title, so the log still names it after the message is replaced or deleted.
     title: text('title'),

@@ -124,8 +124,8 @@ curl -X POST https://push.example.com/api/send \
 | `GET /api/questions/:id` (`?wait=0..60`) | `send` | Read/long-poll question state (`choices`, `answer`, `answeredAt`, `answeredBy`, `deadlineAt`, `expired`, `verified`). Only asker or `admin` token may read (`404` otherwise) |
 | `GET /api/scheduled` (`?status=&limit=&cursor=`) · `DELETE /api/scheduled/:id` | `read` · `admin` | List scheduled pushes (latest first) / cancel `pending` |
 | `GET /api/devices` | `read` | List devices (`groups`, `group`, `approval: active\|pending\|disabled`, legacy `pending`/`disabled`) |
-| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Update (`name`, `groups`, `mutedGroups`, `disabled`, `ownerId`), delete, or rotate `deviceKey` |
-| `POST /api/devices/bulk` | `admin` | Bulk action (`approve`, `disable`, `delete`, `addToGroup` + `group`, `setOwner` + `ownerId`) on ≤500 `ids` → `{changed, missing}` |
+| `PATCH /api/devices/:id` · `DELETE /api/devices/:id` · `POST /api/devices/:id/rotate-key` | `admin` | Update (`name`, `groups`, `mutedGroups`, `disabled`), delete, or rotate `deviceKey` |
+| `POST /api/devices/bulk` | `admin` | Bulk action (`approve`, `disable`, `delete`, `addToGroup` + `group`) on ≤500 `ids` → `{changed, missing}` |
 | `GET/POST /api/groups` · `PATCH/DELETE /api/groups/:id` | `admin` | Manage device groups (`{id, name, isDefault, deviceCount, createdAt}`) |
 | `GET /api/messages` · `GET /api/messages/:id` | `read` | List/read archived messages (`?group=&q=&since=&until=&limit=&cursor=` + [event filters](events.md)) |
 | `POST /api/messages/:id/read` · `POST /api/messages/read-all` · `DELETE /api/messages/:id` | `admin` | Mark read / delete |
@@ -193,9 +193,9 @@ New devices join `default` (id 1); client-sent `group`/`tags` on `/api/subscribe
 
 ### Device registration
 
-Existing subscriptions require the matching device secret or install cookie. Only an admin can recover a legacy row that has no secret without installation proof. Changing the account rotates the device key. The inbox requires a receipt matching the current device identity.
+Existing subscriptions require the matching device secret or install cookie. Only an admin can recover a legacy row that has no secret without installation proof. In accounts mode, updating an owned device also requires the owner's session. When `GET /api/me` reports `needsActivation`, call the claim endpoint as the owner to enable delivery. Switching accounts requires confirmation to revoke an active registration. Unsubscribe, obtain a fresh subscription, and register with `expectedAccountId`. Revocation invalidates the old credentials. Approval notifications direct users to the app. Reading and answering require the recipient account and matching device identity.
 
-`POST /api/subscribe` (`{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?}`) matches by `endpoint`, `deviceSecret`, or `bb.install` cookie—never by `deviceKey` or `userId`. A new device is approved immediately if the app user is signed in, it is the first device, `OPEN_REGISTRATION=true`, or valid `admin` credentials are supplied; otherwise `pending` (invalid credentials count against `AUTH_LIMITER`). Returns `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`.
+`POST /api/subscribe` (`{endpoint, keys:{p256dh,auth}, userId?, name?, platform?, deviceSecret?, expectedAccountId?}`) matches by `endpoint`, `deviceSecret`, or `bb.install` cookie—never by `deviceKey` or `userId`. A new device is approved immediately if the app user is signed in, it is the first device, `OPEN_REGISTRATION=true`, or valid `admin` credentials are supplied; otherwise `pending` (invalid credentials count against `AUTH_LIMITER`). Returns `{success, id, deviceKey, group, userId, approval, pending, deviceSecret?}`.
 
 ## User accounts
 
@@ -203,8 +203,8 @@ Active only when `AUTH_MODE=accounts` ([Deployment](deployment.md#user-accounts-
 
 - **Better Auth (`/api/auth/*`):** `sign-in/email`, `get-session`, `sign-out`, `change-password`, `list-sessions`, `revoke-session(s)`, `revoke-other-sessions`.
 - **Accounts:** `GET /api/account/mode`, `POST /api/account/bootstrap` (`masterKey`, `email`, `name`, `password`), `POST /api/account/admin-session`, `POST /api/account/invite/{lookup,redeem}`, `POST /api/account/password-reset{/request,/lookup,}` (10–256 char passwords; fragment tokens; atomic password reset).
-- **Self-service devices & tokens:** `GET /api/account/devices`, `POST /api/account/devices/claim` (requires `Authorization: Device <secret>` + `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion`, optional `transfer: true`; `409` on mismatch), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens` (personal `send` tokens scoped to owner's devices), `GET/POST/DELETE /api/account/passkeys*`.
-- **Admin:** `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*`, `POST /api/admin/users/:id/reset`. `GET /api/devices` adds `owner`; `PATCH /api/devices/:id` accepts `ownerId`.
+- **Self-service devices & tokens:** `GET /api/account/devices`, `POST /api/account/devices/claim` (requires `Authorization: Device <secret>` + `expectedAccountId`, `expectedDeviceId`, `expectedClaimVersion`, `releaseForReplacement: true` only for retirement; `409` on mismatch), `PATCH/DELETE /api/account/devices/:id`, `GET/POST/DELETE /api/account/tokens` (personal `send` tokens scoped to owner's devices), `GET/POST/DELETE /api/account/passkeys*`.
+- **Admin:** `GET/PATCH/DELETE /api/admin/users*`, `POST/DELETE /api/admin/invites*`, `POST /api/admin/users/:id/reset`. `GET /api/devices` adds `owner`. Ownership cannot be edited.
 
 ## MCP
 

@@ -138,7 +138,7 @@ describe("POST /api/devices/bulk", () => {
 describe("POST /api/devices/bulk in accounts mode", () => {
   beforeEach(resetAccounts);
 
-  it("reassigns devices to a user or to nobody", async () => {
+  it("rejects reassigning devices to a user or to nobody", async () => {
     const admin = await bootstrap();
     await member(admin, "bob@example.com");
     const bob = await userId("bob@example.com");
@@ -146,9 +146,9 @@ describe("POST /api/devices/bulk in accounts mode", () => {
     await device("b");
 
     const assign = await post("/api/devices/bulk", { ids: ["a", "b"], action: "setOwner", ownerId: bob }, admin);
-    expect(assign.status).toBe(200);
-    expect((await row("a"))?.owner_id).toBe(bob);
-    expect((await row("b"))?.owner_id).toBe(bob);
+    expect(assign.status).toBe(400);
+    expect((await row("a"))?.owner_id).toBeNull();
+    expect((await row("b"))?.owner_id).toBeNull();
 
     await post("/api/devices/bulk", { ids: ["a"], action: "setOwner", ownerId: null }, admin);
     expect((await row("a"))?.owner_id).toBeNull();

@@ -77,6 +77,7 @@ export interface DeviceRow {
   owner_id: string | null;
   /** sha256 hex of the browser's install cookie (see workers/install.ts); never leaves the server. */
   install_hash: string | null;
+  push_session_id?: string | null;
 }
 
 /** An admin-managed device group (the target of `toGroup`). */
