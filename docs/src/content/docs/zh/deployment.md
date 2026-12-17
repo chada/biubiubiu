@@ -63,6 +63,7 @@ npm run deploy -- --secrets-file .env.deploy
 
 ### 升级说明
 
+- **`0020_delivery_security.sql`** 增加令牌过期、通知替换范围、投递额度、设备换主时的密钥轮换和审批审计。请先备份 D1，并将迁移与 Worker 一起升级。旧定时任务和重复提醒没有收件人身份快照，升级后不会投递，仍需要的任务请重新创建。设备收件箱只显示匹配当前身份的记录，换主、重置设备凭证或停用后重新启用都会改变身份。D1 中的 `approval_audit` 不记录答案正文，保留期由 `RETENTION_DAYS` 控制。使用自定义推送服务时，在 `PUSH_ALLOWED_HOSTS` 中用逗号分隔受信任的 HTTPS 主机名，不允许重定向。
 - **`0019_perf_indexes_fts.sql`** 新增 `messages_fts`（FTS5 trigram 分词、触发器和历史数据回填）及部分索引 `idx_push_logs_inbox`。
 - **`0018_question_closure_outbox.sql`** 新增 `question_closures`、`devices.notification_version` 和 `devices.notification_identity`、`push_logs` 快照列，以及问题关闭触发器。运行 `drizzle-kit generate` 时请保留这些触发器和 `0017` 的触发器。这次迁移不会回填历史上已关闭的问题。请先备份，再在同一次升级中应用迁移并部署相应版本的 Worker。
 - **`0017`** 新增 `devices.claim_version` 及其触发器。认领或转移设备时，必须提供已确认的 `expectedAccountId`、`expectedDeviceId` 和 `expectedClaimVersion`，否则返回 `409`。

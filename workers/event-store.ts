@@ -1,6 +1,6 @@
 import { afterCursor, pageSize, toPage, type Cursor } from './pagination';
 import type { MessageRow } from './types';
-import { INBOX_DELIVERY_SQL, type MessageListResult } from './store';
+import { INBOX_DEVICE_SQL, inboxBindings, type InboxDevice, INBOX_DELIVERY_SQL, type MessageListResult } from './store';
 
 export interface EventListOptions {
   group?: string;
@@ -32,17 +32,17 @@ interface EventListResult extends Omit<MessageListResult, 'messages'> {
 
 // The candidate set is constructed before ranking. In particular, device visibility must
 // precede aggregation or a device could see another device/owner's representative or count.
-function visibleFrom(now: number, deviceId?: string): { from: string; baseBindings: unknown[] } {
+function visibleFrom(now: number, deviceId?: InboxDevice): { from: string; baseBindings: unknown[] } {
   const from = deviceId
     ? `FROM push_logs l JOIN messages m ON m.id = l.message_id
-       WHERE l.device_id = ? AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL}
+       WHERE ${INBOX_DEVICE_SQL} AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL}
          AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`
     : `FROM messages m WHERE m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
-  return { from, baseBindings: deviceId ? [deviceId, now] : [now] };
+  return { from, baseBindings: deviceId ? [...inboxBindings(deviceId), now] : [now] };
 }
 
 // Facets and unread are the complete visible inbox, not just the current page.
-function facetStatements(db: D1Database, from: string, baseBindings: unknown[], deviceId?: string): D1PreparedStatement[] {
+function facetStatements(db: D1Database, from: string, baseBindings: unknown[], deviceId?: InboxDevice): D1PreparedStatement[] {
   return [
     db.prepare(`SELECT DISTINCT m.group_name ${from} ORDER BY m.group_name`).bind(...baseBindings),
     db.prepare(`SELECT COUNT(*) AS count ${from} AND ${deviceId ? 'l.read_at IS NULL' : 'm.read = 0'}`).bind(...baseBindings),
@@ -60,7 +60,7 @@ function readFacets(
 }
 
 /** Groups and unread count of a device's visible inbox, without fetching a page. */
-export async function getDeviceInboxSummary(db: D1Database, deviceId: string): Promise<{ groups: string[]; unread: number }> {
+export async function getDeviceInboxSummary(db: D1Database, deviceId: InboxDevice): Promise<{ groups: string[]; unread: number }> {
   const { from, baseBindings } = visibleFrom(Date.now(), deviceId);
   const [groupRes, unreadRes] = await db.batch(facetStatements(db, from, baseBindings, deviceId));
   return readFacets(
@@ -69,7 +69,7 @@ export async function getDeviceInboxSummary(db: D1Database, deviceId: string): P
   );
 }
 
-async function listEvents(db: D1Database, options: EventListOptions, deviceId?: string): Promise<EventListResult> {
+async function listEvents(db: D1Database, options: EventListOptions, deviceId?: InboxDevice): Promise<EventListResult> {
   const now = Date.now();
   const limit = pageSize(options.limit);
   const { from, baseBindings } = visibleFrom(now, deviceId);
@@ -174,7 +174,7 @@ export function listEventMessages(db: D1Database, options: EventListOptions = {}
 }
 
 export function listDeviceEventMessages(
-  db: D1Database, deviceId: string, options: EventListOptions = {}
+  db: D1Database, deviceId: InboxDevice, options: EventListOptions = {}
 ): Promise<EventListResult> {
   return listEvents(db, options, deviceId);
 }

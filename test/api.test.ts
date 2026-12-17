@@ -32,7 +32,7 @@ beforeAll(() => stubPushFetch((url) => new Response(null, { status: pushStatus.g
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(async () => {
   pushStatus.clear();
-  await resetTables(["devices", "messages", "push_logs", "scheduled", "api_tokens"]);
+  await resetTables(["devices", "messages", "push_logs", "scheduled", "api_tokens", "delivery_budgets"]);
   await resetGroups();
 });
 
@@ -51,10 +51,21 @@ describe("subscription", () => {
     expect(first.deviceSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     // Re-subscribing keeps deviceKey and does not reissue deviceSecret.
-    const second = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1" });
+    const second = await subscribe(`${PUSH_HOST}/device-1`, { userId: "user-1", deviceSecret: first.deviceSecret });
     expect(second.id).toBe(first.id);
     expect(second.deviceKey).toBe(first.deviceKey);
     expect(second.deviceSecret).toBeUndefined();
+  });
+
+  it("requires proof to change subscriptions and rejects untrusted destinations", async () => {
+    const endpoint = PUSH_HOST + "/proof";
+    const device = await subscribe(endpoint);
+    const register = (url: string) => jsonCall("/api/subscribe", { method: "POST", body: JSON.stringify({
+      endpoint: url, keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth }, name: "stranger",
+    }) });
+    expect((await register(endpoint)).status).toBe(401);
+    expect((await register("https://untrusted.invalid/push")).status).toBe(400);
+    expect((await callWorker("/api/me", { headers: deviceHeaders(device.deviceSecret) })).status).toBe(200);
   });
 
   it("keeps endpoints with a long shared prefix apart", async () => {
@@ -75,7 +86,7 @@ describe("subscription", () => {
        VALUES ('legacyId123', 'legacyDeviceKey1234567', ?, 'p', 'a', ?, ?)`
     ).bind(endpoint, now, now).run();
 
-    const res = await subscribe(endpoint, { anonymous: true });
+    const res = await subscribe(endpoint);
     expect(res).toMatchObject({ id: "legacyId123", deviceKey: "legacyDeviceKey1234567", pending: false });
     expect(res.deviceSecret).toBeTruthy();
   });
@@ -176,10 +187,10 @@ describe("registration approval", () => {
     expect(second.pending).toBe(true);
     expect((await sendMsg({ body: "all" })).body.total).toBe(1);
     expect((await callWorker(`/${second.deviceKey}/hello`)).status).toBe(404);
-    expect((await subscribe(`${PUSH_HOST}/second`, { anonymous: true })).pending).toBe(true);
+    expect((await subscribe(`${PUSH_HOST}/second`, { anonymous: true, deviceSecret: second.deviceSecret })).pending).toBe(true);
 
     await jsonCall(`/api/devices/${second.id}`, { method: "PATCH", headers: admin, body: JSON.stringify({ disabled: false }) });
-    expect((await subscribe(`${PUSH_HOST}/second`, { anonymous: true })).pending).toBe(false);
+    expect((await subscribe(`${PUSH_HOST}/second`, { anonymous: true, deviceSecret: second.deviceSecret })).pending).toBe(false);
   });
 
   it("approves a subscribe that carries the master key", async () => {
@@ -437,11 +448,54 @@ describe("reliability", () => {
   });
 });
 
+async function scheduledTarget() {
+  const rows = await env.DB.prepare("SELECT notification_identity FROM devices").all<{ notification_identity: string }>();
+  return { identities: rows.results.map(r => r.notification_identity) };
+}
+
+describe("delivery boundaries", () => {
+  it("separates replacement and deletion by target and protects questions", async () => {
+    const a = await subscribe(PUSH_HOST + "/a");
+    const c = await subscribe(PUSH_HOST + "/c");
+    const one = { id: "shared", deviceKeys: [a.deviceKey], body: "A" };
+    const first = await sendMsg(one);
+    const question = await sendMsg({ ...one, choices: ["allow", "reject"] });
+    await sendMsg({ ...one, deviceKeys: [c.deviceKey], body: "C" });
+    await sendMsg({ id: "shared", delete: true, deviceKeys: [c.deviceKey] });
+    const rows = await env.DB.prepare("SELECT id FROM messages ORDER BY rowid").all<{ id: string }>();
+    expect(rows.results.map(r => r.id)).toEqual([first.body.messageId, question.body.messageId]);
+  });
+
+  it("does not expand pending work to late devices", async () => {
+    await subscribe(PUSH_HOST + "/first");
+    const at = Date.now() + 60000;
+    await sendMsg({ body: "now", scheduledAt: at, choices: ["yes", "no"], toGroup: "default", allowMultiple: true });
+    const late = await subscribe(PUSH_HOST + "/late");
+    expect(await runDueScheduled(env as unknown as Env, at + 1)).toEqual({ sent: 1, failed: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) FROM push_logs WHERE device_id = ?").bind(late.id).first("COUNT(*)")).toBe(0);
+  });
+
+  it("reserves fan-out atomically and never partially sends an over-budget question", async () => {
+    const a = await subscribe(PUSH_HOST + "/quota-a");
+    const c = await subscribe(PUSH_HOST + "/quota-c");
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      await env.DB.prepare("INSERT INTO delivery_budgets VALUES (?, ?, 29)").bind("device:" + a.id, Math.floor(now/60000)).run();
+      const ask = () => sendMsg({ choices: ["deny", "allow"], body: "decide", allowMultiple: true, deviceKeys: [a.deviceKey, c.deviceKey] });
+      const results = await Promise.all([ask(), ask()]);
+      expect(results.map(r => r.status).sort()).toEqual([200, 429]);
+      expect(await env.DB.prepare("SELECT used FROM delivery_budgets WHERE bucket = ?").bind("device:" + c.id).first("used")).toBe(1);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM push_logs").first("n")).toBe(2);
+    } finally { spy.mockRestore(); }
+  });
+});
+
 describe("scheduled cron wiring", () => {
   it("runs the every-minute cron through the worker scheduled handler", async () => {
     await subscribe(`${PUSH_HOST}/one`, { userId: "one" });
     await env.DB.prepare("INSERT INTO scheduled (id, payload, scheduled_at, status, created_at) VALUES ('job-1', ?, ?, 'pending', ?)")
-      .bind(JSON.stringify({ input: { title: "cron", subtitle: "", body: "hello", markdown: false, group: "default", level: "active", isArchive: true }, target: {} }), Date.now() - 1000, Date.now())
+      .bind(JSON.stringify({ input: { title: "cron", subtitle: "", body: "hello", markdown: false, group: "default", level: "active", isArchive: true }, target: await scheduledTarget() }), Date.now() - 1000, Date.now())
       .run();
     const ctx = createExecutionContext();
     await worker.scheduled!({ cron: "* * * * *" } as ScheduledController, env as unknown as Env, ctx);
@@ -456,7 +510,7 @@ const messageInput = (overrides: Partial<MessageInput> = {}): MessageInput => ({
 
 async function insertScheduledRow(id: string, options: { status?: string; sentAt?: number | null; input?: MessageInput } = {}) {
   await env.DB.prepare("INSERT INTO scheduled (id, payload, scheduled_at, status, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(id, JSON.stringify({ input: options.input ?? messageInput(), target: {} }), Date.now() - 1000, options.status ?? "pending", Date.now(), options.sentAt ?? null)
+    .bind(id, JSON.stringify({ input: options.input ?? messageInput(), target: await scheduledTarget() }), Date.now() - 1000, options.status ?? "pending", Date.now(), options.sentAt ?? null)
     .run();
 }
 
@@ -615,7 +669,7 @@ describe("payload size", () => {
   it("encrypts a passive question-closed payload with bounded typed preview and stable identity", async () => {
     const receiver = await createReceiver();
     await subscribe(`${PUSH_HOST}/closure-decrypt`, { keys: receiver.keys });
-    const result = await deliverMessage(env as unknown as Env, messageInput({ title: "Question", choices: ["yes"], allowText: true }), {}, { fetchImpl: receiver.fetchImpl });
+    const result = await deliverMessage(env as unknown as Env, messageInput({ title: "Question", choices: ["yes"], allowText: true }), { toGroup: "default", allowMultiple: true }, { fetchImpl: receiver.fetchImpl });
     const answer = "A".repeat(1000);
     await answerQuestion(env.DB, result.messageId!, answer, "Phone");
     await runQuestionClosures(env as unknown as Env, { fetchImpl: receiver.fetchImpl }, result.messageId!);
@@ -790,7 +844,7 @@ describe("device API", () => {
     const hash = async () => (await jsonCall<{ subscriptionHash: string }>("/api/me", { headers })).body.subscriptionHash;
     const update = async (previousHash: string, endpoint: string, auth: string) =>
       (await callWorker("/api/me/subscription", {
-        method: "PUT", headers, body: JSON.stringify({ previousHash, endpoint, keys: { p256dh: "key", auth } }),
+        method: "PUT", headers, body: JSON.stringify({ previousHash, endpoint, keys: { p256dh: FIXTURES.p256dh, auth: auth.padEnd(22, "A") } }),
       })).status;
     const first = await hash();
     const rotated = `${PUSH_HOST}/rotated`;
@@ -816,7 +870,7 @@ describe("device API", () => {
     await env.DB.prepare("UPDATE devices SET disabled = 2 WHERE id = ?").bind(device.id).run();
     const response = await callWorker("/api/me/subscription", {
       method: "PUT", headers, body: JSON.stringify({ recovery: true, previousHash: snapshot.body.subscriptionHash,
-        endpoint: `${PUSH_HOST}/replacement`, keys: { p256dh: "p", auth: "a" } }),
+        endpoint: `${PUSH_HOST}/replacement`, keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth } }),
     });
     expect(response.status).toBe(409);
     expect(await env.DB.prepare("SELECT endpoint FROM devices WHERE id = ?").bind(device.id).first("endpoint"))
@@ -1200,7 +1254,7 @@ describe("device inbox paging", () => {
     for (let i = 0; i < 7; i++) {
       const id = `inbox${i}`;
       await env.DB.prepare("INSERT INTO messages (id, title, created_at) VALUES (?, ?, ?)").bind(id, id, at + Math.floor(i / 3) * 1000).run();
-      await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at) VALUES (?, ?, 'sent', ?)").bind(id, me.id, at).run();
+      await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at, device_identity) SELECT ?, id, 'sent', ?, notification_identity FROM devices WHERE id = ?").bind(id, at, me.id).run();
     }
     const { ids, pages } = await collectPages<string>("/api/me/messages", "messages", "", 2, { Authorization: `Device ${me.deviceSecret}` });
     expect(ids).toEqual(["inbox6", "inbox5", "inbox4", "inbox3", "inbox2", "inbox1", "inbox0"]);

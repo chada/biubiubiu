@@ -136,7 +136,7 @@ curl -X POST https://push.example.com/api/send \
 ### 대상과 전송 시점
 
 - 비어 있지 않은 `deviceKeys` 배열, 기기 그룹 이름 `toGroup`, `userId` 순으로 처음 적용 가능한 대상을 선택합니다. `userId`는 기기 등록 라벨로 계정의 `ownerId`와 별개입니다. 여러 대상의 교집합을 구하지 않습니다. `group`은 메시지 분류에만 사용합니다.
-- **대상을 모두 생략하면 권한 범위 내에서 활성화된 모든 기기에 전송됩니다.** 빈 `deviceKeys: []`를 지정하면 다음 옵션을 확인합니다. 개인 토큰은 항상 토큰 소유자의 기기로 전송을 제한합니다.
+- 일반 알림은 대상을 생략하면 전체에 발송됩니다. 빈 대상은 거부됩니다. 질문은 개인 토큰 또는 기기 키 하나를 사용하세요. 그룹이나 여러 키에는 `allowMultiple: true`(MCP는 `allow_multiple: true`)가 필요합니다. 첫 번째 유효한 답변이 채택됩니다.
 - `scheduledAt`에는 시간대가 포함된 ISO 8601 타임스탬프 또는 Unix 초나 밀리초를 사용하세요. `/api/send`는 현재보다 1초 넘게 뒤인 시점만 대기열에 넣습니다. 유효하지 않은 시각으로 요청하면 즉시 전송될 수 있습니다. 예약을 필수로 지정하려면 `/api/schedule`을 사용하세요. 지난 시각을 지정하면 다음 Cron 검사 때 실행합니다.
 - 즉시 전송 응답에서 `total`은 일치한 기기 수, `sent`는 푸시 서비스 접수 건수, `failed`는 실패 건수, `skipped`는 건너뛴 건수입니다. 대기열에 등록된 요청은 `scheduled: true`와 대기 중인 작업을 취소하는 데 사용할 작업 `id`를 반환합니다.
 
@@ -202,7 +202,7 @@ curl -X POST https://push.example.com/api/send \
 
 Bearer 토큰(`Authorization: Bearer <token>`)으로 `POST /mcp`의 Streamable HTTP를 사용하세요.
 
-- `send` 권한은 `send_notification`, `schedule_notification`, `ask_human`(기본 선택지 `Approve`/`Deny`, `wait_seconds` 기본 120·최대 300, `deadline_seconds` 3600, `allow_text`, `require_passkey`), `get_answer`를 허용합니다.
+- `send` 권한은 `send_notification`, `schedule_notification`, `ask_human`(기본 선택지 `Deny`/`Approve`, `wait_seconds` 기본 120·최대 300, `deadline_seconds` 3600, `allow_text`, `require_passkey`), `get_answer`를 허용합니다.
 - `read` 권한은 `list_scheduled`, `list_devices`, `list_messages`, `search_messages`, `get_message`, `get_message_group`을 허용합니다.
 
 ## 종단 간 암호화

@@ -515,7 +515,7 @@ accountApi.delete('/api/account/devices/:id', async (c) => {
 // ---------------------------------------------------------------- personal send tokens
 
 function personalToken(row: ApiTokenRow) {
-  return { id: row.id, name: row.name, createdAt: row.created_at, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at };
+  return { id: row.id, name: row.name, expiresAt: row.expires_at, createdAt: row.created_at, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at };
 }
 
 accountApi.get('/api/account/tokens', async (c) => {
@@ -531,8 +531,12 @@ accountApi.post('/api/account/tokens', async (c) => {
   const body = await jsonBody(c);
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
   if (!name) return errorResponse(400, 'name is required');
+  const expiresAt = body.expiresAt;
+  if (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()))
+    return errorResponse(400, 'expiresAt must be a future Unix timestamp in milliseconds');
   const token = newApiToken();
   const row: ApiTokenRow = {
+    expires_at: expiresAt ?? null,
     id: crypto.randomUUID(),
     name,
     token_hash: await sha256Hex(token),

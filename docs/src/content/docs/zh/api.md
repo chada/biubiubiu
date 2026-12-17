@@ -141,7 +141,7 @@ curl -X POST https://push.example.com/api/send \
 ### 发送目标和时间
 
 - `deviceKeys`（非空数组）、`toGroup`（设备分组名称）、`userId`（设备注册时的用户标识，与账号 `ownerId` 不同）按此优先级取第一个有效目标，不会取交集。`group` 只负责消息分类。
-- **省略所有目标会向权限范围内的全部启用设备发送**。空的 `deviceKeys: []` 也会继续匹配下一项。个人令牌始终只能向自己的设备发送。
+- 普通通知省略目标时会广播，空目标会被拒绝。提问请使用个人令牌或明确指定一台设备。向设备组或多台设备提问需显式设置 `allowMultiple: true`（MCP 使用 `allow_multiple: true`），第一条有效回答生效。不能用 `userId` 选择审批人。
 - `scheduledAt` 接受带时区的 ISO 8601 时间、Unix 秒或毫秒。`/api/send` 只会将超过当前时间一秒的请求排入队列，时间无效时可能立即发送。必须定时的请求请使用 `/api/schedule`，已过去的时间会在下次 Cron 检查时处理。
 - 即时响应中的 `total`、`sent`、`failed`、`skipped` 分别是匹配、推送服务接受、失败和跳过的设备数。排期成功会返回 `scheduled: true` 和任务 `id`，可用它取消待发送任务。
 
@@ -207,7 +207,7 @@ curl -X POST https://push.example.com/api/send \
 
 通过 `POST /mcp` 使用 Streamable HTTP，并携带 Bearer 令牌（`Authorization: Bearer <token>`）。
 
-- `send` 权限：`send_notification`、`schedule_notification`、`ask_human`（默认选项为 `Approve` 和 `Deny`，`wait_seconds` 默认 120、最大 300，`deadline_seconds` 默认 3600，另支持 `allow_text` 和 `require_passkey`）、`get_answer`。
+- `send` 权限：`send_notification`、`schedule_notification`、`ask_human`（默认选项为 `Deny` 和 `Approve`，`wait_seconds` 默认 120、最大 300，`deadline_seconds` 默认 3600，另支持 `allow_text` 和 `require_passkey`）、`get_answer`。
 - `read` 权限：`list_scheduled`、`list_devices`、`list_messages`、`search_messages`、`get_message`、`get_message_group`。
 
 ## 端到端加密

@@ -62,8 +62,8 @@ async function owner(deviceId: string) {
 /** Puts one delivered message in a device's inbox. */
 async function deliver(deviceId: string, id = "m1") {
   await env.DB.prepare("INSERT INTO messages (id, title, body, created_at) VALUES (?, 'Hi', 'there', ?)").bind(id, Date.now()).run();
-  await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at) VALUES (?, ?, 'sent', ?)")
-    .bind(id, deviceId, Date.now())
+  await env.DB.prepare("INSERT INTO push_logs (message_id, device_id, status, created_at, device_identity) SELECT ?, id, 'sent', ?, notification_identity FROM devices WHERE id = ?")
+    .bind(id, Date.now(), deviceId)
     .run();
 }
 
@@ -92,7 +92,7 @@ describe("subscribing", () => {
     expect(pending.pending).toBe(true);
 
     const bob = await member(admin, "bob@example.com");
-    const again = await subscribe("https://push.test/later", bob);
+    const again = await subscribe("https://push.test/later", bob, pending.deviceSecret);
     expect(again).toMatchObject({ pending: false, owned: true });
     expect((await owner(pending.id))?.owner_id).toBe(await userId("bob@example.com"));
   });
@@ -103,7 +103,7 @@ describe("subscribing", () => {
     const carol = await member(admin, "carol@example.com");
     const device = await subscribe("https://push.test/shared", bob);
 
-    const asCarol = await subscribe("https://push.test/shared", carol);
+    const asCarol = await subscribe("https://push.test/shared", carol, device.deviceSecret);
     expect(asCarol).toMatchObject({ owned: false, ownedByOther: true });
     expect((await owner(device.id))?.owner_id).toBe(await userId("bob@example.com"));
   });
@@ -136,6 +136,21 @@ describe("subscribing", () => {
 });
 
 describe("inbox gate", () => {
+  it("separates inboxes and rotates the send key on transfer", async () => {
+    const admin = await bootstrap();
+    const bob = await member(admin, "bob@example.com");
+    const carol = await member(admin, "carol@example.com");
+    const d = await subscribe("https://push.test/shared", bob);
+    await deliver(d.id);
+    await env.DB.prepare("UPDATE messages SET choices = '[]', allow_text = 1 WHERE id = 'm1'").run();
+    const key = () => env.DB.prepare("SELECT device_key FROM devices WHERE id = ?").bind(d.id).first("device_key");
+    const before = await key();
+    expect((await claim(d.deviceSecret, carol, { transfer: true })).status).toBe(200);
+    expect(await key()).not.toBe(before);
+    expect((await me("/messages/m1", d.deviceSecret, carol)).status).toBe(404);
+    expect((await me("/messages/m1/answer", d.deviceSecret, carol, "POST")).status).toBe(404);
+    expect(await (await me("/messages", d.deviceSecret, carol)).json()).toMatchObject({ messages: [], unread: 0 });
+  });
   it("needs the signed-in owner; /api/me says what is missing", async () => {
     const admin = await bootstrap();
     const bob = await member(admin, "bob@example.com");
@@ -304,7 +319,7 @@ describe("batch 2 approval and confirmed claims", () => {
     expect((await claim(device.deviceSecret, bob)).status).toBe(200);
     expect((await owner(device.id))?.disabled).toBe(2);
     await env.DB.prepare("UPDATE devices SET owner_id = NULL WHERE id = ?").bind(device.id).run();
-    expect(await subscribe("https://push.test/disabled", bob)).toMatchObject({ approval: "disabled", pending: true });
+    expect(await subscribe("https://push.test/disabled", bob, device.deviceSecret)).toMatchObject({ approval: "disabled", pending: true });
     expect((await owner(device.id))?.disabled).toBe(2);
   });
 
@@ -394,7 +409,8 @@ describe("claim preconditions and write-time races", () => {
       await env.DB.prepare("UPDATE devices SET disabled = 2, owner_id = ? WHERE id = ?").bind(adminId, d.id).run();
       return real(...args);
     });
-    expect(await subscribe("https://push.test/subscribe-race", bob)).toMatchObject({ approval: "disabled", pending: true, owned: false, ownedByOther: true });
+    expect((await post("/api/subscribe", { endpoint: "https://push.test/subscribe-race", deviceSecret: d.deviceSecret,
+      keys: { p256dh: FIXTURES.p256dh, auth: FIXTURES.auth } }, bob)).status).toBe(409);
     expect(await owner(d.id)).toEqual({ disabled: 2, owner_id: adminId });
   });
 
@@ -449,7 +465,7 @@ describe("administrative disable remains authoritative", () => {
     const res = await post(`/api/account/devices/${d.id}`, {}, bob, "DELETE");
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ reason: "device_disabled" });
-    expect(await subscribe("https://push.test/disabled-delete", bob)).toMatchObject({ approval: "disabled" });
+    expect(await subscribe("https://push.test/disabled-delete", bob, d.deviceSecret)).toMatchObject({ approval: "disabled" });
     expect((await owner(d.id))?.disabled).toBe(2);
   });
 

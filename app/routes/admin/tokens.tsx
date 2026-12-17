@@ -16,6 +16,7 @@ export function meta({ matches }: Route.MetaArgs) {
 }
 
 const SCOPES: Array<{ value: ApiTokenScope; label: MessageKey; hint: MessageKey }> = [
+  { value: "notify", label: "tokens.scope.notify", hint: "tokens.scope.notifyHint" },
   { value: "send", label: "tokens.scope.send", hint: "tokens.scope.sendHint" },
   { value: "read", label: "tokens.scope.read", hint: "tokens.scope.readHint" },
   { value: "admin", label: "tokens.scope.admin", hint: "tokens.scope.adminHint" },
@@ -25,6 +26,7 @@ export default function Tokens() {
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
+  const [expiry, setExpiry] = useState("");
   const [scopes, setScopes] = useState<ApiTokenScope[]>(["send"]);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null);
@@ -59,7 +61,7 @@ export default function Tokens() {
     try {
       const data = await apiJson<{ token: string; apiToken: ApiToken }>("/api/admin/tokens", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), scopes }),
+        body: JSON.stringify({ name: name.trim(), scopes, expiresAt: expiry ? new Date(expiry).getTime() : undefined }),
       });
       setCreated({ name: data.apiToken.name, token: data.token });
       setName("");
@@ -68,7 +70,7 @@ export default function Tokens() {
       setError(t.error(err, "tokens.createFailed"));
     }
     setCreating(false);
-  }, [name, scopes, load, t]);
+  }, [name, scopes, expiry, load, t]);
 
   const revoke = useCallback(
     async (token: ApiToken) => {
@@ -134,6 +136,10 @@ export default function Tokens() {
               placeholder={t("tokens.namePlaceholder")}
             />
           </label>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">{t("tokens.expiry")}</span>
+            <Input type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} />
+          </label>
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{t("tokens.scopes")}</legend>
             {SCOPES.map(({ value, label, hint }) => (
@@ -189,6 +195,7 @@ export default function Tokens() {
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">
                     {t("tokens.createdAt", { date: formatDateTime(token.createdAt) })} ·{" "}
+                    {token.expiresAt && <>{t("tokens.expires", { date: formatDateTime(token.expiresAt) })} · </>}
                     {token.lastUsedAt
                       ? t("tokens.lastUsed", { time: formatRelative(token.lastUsedAt, locale) })
                       : t("tokens.neverUsed")}

@@ -10,6 +10,7 @@
 # answered at the computer is withdrawn from your phone and its waiting hook stopped.
 #
 # Settings (in ~/.config/biubiubiu/env or the environment):
+#   BIUBIUBIU_ASK_DEVICE_KEY  single device key (omit only with a personal token)
 #   BIUBIUBIU_ASK_AFTER    seconds to wait before pushing (default 10, 0 = at once)
 #   BIUBIUBIU_ASK_TIMEOUT  seconds the phone question stays answerable (default 1800);
 #                          keep the hook's "timeout" in settings.json above it
@@ -21,7 +22,9 @@ command -v jq >/dev/null && command -v curl >/dev/null || exit 0
 input=$(cat)
 event=$(jq -r '.hook_event_name // empty' <<<"$input")
 session=$(jq -r '.session_id // "none"' <<<"$input")
-pending="${TMPDIR:-/tmp}/biubiubiu-claude/$session"
+[[ "$session" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 0
+umask 077
+pending="$HOME/.cache/biubiubiu/claude/$session"
 tool=$(jq -r '.tool_name // empty' <<<"$input")
 # shasum ships with macOS, sha1sum with most Linux; with neither, every request of a tool
 # shares one key (still matched by tool name).
@@ -39,8 +42,12 @@ api() { # method path [json]
     -H "Authorization: Bearer $BIUBIUBIU_TOKEN" -H "Content-Type: application/json" \
     ${3:+--data-binary "$3"} 2>/dev/null
 }
-withdraw() { # notification id: close it on every device and drop it from the inbox
-  api POST /api/send "$(jq -nc --arg id "$1" '{delete: true, id: $id}')" >/dev/null
+withdraw() {
+  local id
+  [ -f "$pending/.$1.id" ] || return 0
+  read -r id <"$pending/.$1.id"
+  rm -f "$pending/.$1.id"
+  [[ "$id" =~ ^[a-f0-9-]{36}$ ]] && api POST "/api/questions/$id/cancel" '{}' >/dev/null
 }
 
 # ------------------------------------------------------------ withdraw (cleanup events)
@@ -56,7 +63,7 @@ case "$event" in
           [ "$tool" = ExitPlanMode ]; } || continue ;;
       esac
       rm -f "$f"
-      kill -TERM "$pid" 2>/dev/null
+      # A stale PID may belong to a different process. Cancellation wakes the waiter.
       withdraw "$notif"
     done
     rmdir "$pending" 2>/dev/null
@@ -74,7 +81,7 @@ after=${BIUBIUBIU_ASK_AFTER:-10}
 timeout=${BIUBIUBIU_ASK_TIMEOUT:-1800}
 deadline=$(($(date +%s) + timeout))
 
-mkdir -p "$pending" && chmod 700 "${pending%/*}" "$pending" 2>/dev/null
+mkdir -p "$pending" && chmod 700 "${pending%/*}" "$pending" 2>/dev/null || exit 0
 notif="claude-ask-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 state="$pending/$notif"
 echo "$$ $notif $tool $key" >"$state"
@@ -102,15 +109,18 @@ ask() {
   local payload res mid q
   answer=""
   payload=$(jq -nc --arg title "$1" --arg body "$2" --argjson choices "$3" --arg md "${4:-}" \
-    --argjson passkey "${5:-null}" --arg group "$project" --arg id "$notif" --argjson within "$timeout" \
+    --arg device "$BIUBIUBIU_ASK_DEVICE_KEY" --argjson passkey "${5:-null}" --arg group "$project" --arg id "$notif" --argjson within "$timeout" \
     '{title: $title, body: $body, choices: $choices, allowText: true, answerWithin: $within,
       group: $group, id: $id, level: "timeSensitive"}
+     + (if $device != "" then {deviceKeys: [$device]} else {} end)
      + (if $md != "" then {markdown: $md} else {} end)
      + (if $passkey != null then {requirePasskey: $passkey} else {} end)')
   res=$(api POST /api/send "$payload")
   mid=$(jq -r '.messageId // empty' <<<"$res" 2>/dev/null)
-  [ -n "$mid" ] || return 1
+  [[ "$mid" =~ ^[a-f0-9-]{36}$ ]] || return 1
+  echo "$mid" >"$pending/.$notif.id" || return 1
   sent=1
+  still_open || { withdraw "$notif"; return 1; }
   while still_open && [ "$(date +%s)" -lt "$deadline" ]; do
     api GET "/api/questions/$mid?wait=55" >"$pending/.$notif.res" &
     wait $!
@@ -118,12 +128,21 @@ ask() {
     rm -f "$pending/.$notif.res"
     if [ -z "$q" ]; then nap 5; continue; fi
     [ "$(jq -r .expired <<<"$q")" = true ] && return 1
-    [ "$(jq -r .answered <<<"$q")" = true ] && { answer=$(jq -r .answer <<<"$q"); return 0; }
+    if jq -e --arg id "$mid" '.id == $id and .answered == true' <<<"$q" >/dev/null; then
+      still_open || return 1
+      answer=$(jq -r .answer <<<"$q")
+      if [ "${5:-null}" != null ] && [ "$answer" != Deny ] && [ "$answer" != "Keep planning" ]; then
+        jq -e '.verified == true' <<<"$q" >/dev/null || return 1
+      fi
+      rm -f "$pending/.$notif.id"
+      return 0
+    fi
   done
   return 1
 }
 
 decide() { # decision JSON → the hook's answer to Claude Code
+  still_open || { tidy; exit 0; }
   rm -f "$state"
   tidy
   jq -nc --argjson d "$1" '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: $d}}'
@@ -168,7 +187,9 @@ case "$tool" in
   ExitPlanMode)
     plan=$(jq -r '.tool_input.plan // empty' <<<"$input")
     body=$(sed -E 's/[`*#>]//g' <<<"$plan" | squash 240)
-    ask "📋 Plan ready · $where" "${body:-Claude has a plan for you to review.}" '["Approve","Keep planning"]' "$plan" || give_up
+    passkey=null
+    [ "$BIUBIUBIU_ASK_PASSKEY" = 1 ] && passkey='["Approve"]'
+    ask "📋 Plan ready · $where" "${body:-Claude has a plan for you to review.}" '["Keep planning","Approve"]' "$plan" "$passkey" || give_up
     reply=$answer
     case "$reply" in
       Approve) decide '{"behavior":"allow"}' ;;
@@ -191,8 +212,8 @@ case "$tool" in mcp__*) name=$(awk -F__ '{print $2 ": " $3}' <<<"$tool") ;; esac
 
 # "Allow always" applies the rules Claude Code suggests (like the dialog's "don't ask again").
 rules=$(jq -c '[.permission_suggestions[]? | select(.type == "addRules")]' <<<"$input")
-choices='["Allow","Deny"]'
-[ "$rules" != "[]" ] && choices='["Allow","Allow always","Deny"]'
+choices='["Deny","Allow"]'
+[ "$rules" != "[]" ] && choices='["Deny","Allow","Allow always"]'
 passkey=null
 [ "$BIUBIUBIU_ASK_PASSKEY" = 1 ] && passkey=$(jq -c 'map(select(. != "Deny"))' <<<"$choices")
 

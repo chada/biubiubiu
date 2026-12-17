@@ -136,7 +136,7 @@ curl -X POST https://push.example.com/api/send \
 ### Destinatarios y programación
 
 - Se usa el primer criterio aplicable, en este orden: una lista `deviceKeys` no vacía, el nombre de grupo de dispositivos `toGroup`, y por último `userId` (etiqueta de registro del dispositivo, independiente de `ownerId` de cuenta). Los criterios no se combinan. `group` solo clasifica el mensaje.
-- **Si omites todos los criterios, se envía a todos los dispositivos habilitados en el ámbito del token.** Con `deviceKeys: []` se pasa al siguiente criterio. Un token personal siempre limita el envío a los dispositivos de su titular.
+- Las notificaciones normales sin destino se difunden a todos los dispositivos autorizados. Se rechazan los destinos vacíos. Para preguntas usa un token personal o una clave de dispositivo. Los grupos y las listas de varias claves requieren `allowMultiple: true` (`allow_multiple: true` en MCP). Cuenta la primera respuesta válida.
 - Para `scheduledAt`, usa una marca de tiempo ISO 8601 con zona horaria, segundos Unix o milisegundos Unix. `/api/send` solo pone en cola las horas que estén a más de un segundo en el futuro. Los valores no válidos pueden causar un envío inmediato. Usa `/api/schedule` si necesitas exigir una hora programada. Las horas pasadas se procesan en la siguiente comprobación de Cron.
 - Las respuestas de envío inmediato cuentan los dispositivos coincidentes en `total`, las aceptaciones del servicio push en `sent`, los fallos en `failed` y las omisiones en `skipped`. Las solicitudes en cola devuelven `scheduled: true` y el `id` de la tarea para poder cancelarla mientras esté pendiente.
 
@@ -202,7 +202,7 @@ Estos endpoints solo están activos con `AUTH_MODE=accounts`. En los demás caso
 
 Streamable HTTP en `POST /mcp` con un token Bearer (`Authorization: Bearer <token>`).
 
-- Permiso `send`. `send_notification`, `schedule_notification`, `ask_human` (opciones predeterminadas `Approve` y `Deny`, `wait_seconds` 120 por defecto y 300 como máximo, `deadline_seconds` 3600, `allow_text`, `require_passkey`) y `get_answer`.
+- Permiso `send`. `send_notification`, `schedule_notification`, `ask_human` (opciones predeterminadas `Deny` y `Approve`, `wait_seconds` 120 por defecto y 300 como máximo, `deadline_seconds` 3600, `allow_text`, `require_passkey`) y `get_answer`.
 - Permiso `read`. `list_scheduled`, `list_devices`, `list_messages`, `search_messages`, `get_message` y `get_message_group`.
 
 ## Cifrado de extremo a extremo

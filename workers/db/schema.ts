@@ -186,6 +186,7 @@ export const messages = sqliteTable(
   {
     id: text('id').primaryKey(),
     notifId: text('notif_id'),
+    replacementScope: text('replacement_scope'),
     source: text('source'),
     severity: text('severity'),
     fingerprint: text('fingerprint'),
@@ -331,6 +332,7 @@ export const apiTokens = sqliteTable(
     createdAt: integer('created_at').notNull(),
     lastUsedAt: integer('last_used_at'),
     revokedAt: integer('revoked_at'),
+    expiresAt: integer('expires_at'),
     /** Null for an instance token; a user id for a personal (owner-scoped) token. */
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
   },
@@ -395,3 +397,19 @@ export const realerts = sqliteTable(
   },
   (table) => [index('idx_realerts_next').on(table.nextAlertAt)]
 );
+
+export const deliveryBudgets = sqliteTable('delivery_budgets', {
+  bucket: text('bucket').primaryKey(),
+  minute: integer('minute').notNull(),
+  used: integer('used').notNull(),
+});
+
+export const approvalAudit = sqliteTable('approval_audit', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  messageId: text('message_id').notNull(),
+  event: text('event').notNull(),
+  actor: text('actor'),
+  deviceId: text('device_id'),
+  verified: integer('verified').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, (t) => [index('idx_approval_audit_time').on(t.createdAt)]);

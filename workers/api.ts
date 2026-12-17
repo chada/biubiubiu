@@ -1,3 +1,5 @@
+import { DeliveryLimitError } from './delivery-budget';
+import { validSubscription } from './subscription-security';
 import { subscriptionHash } from '../app/lib/subscription';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
@@ -12,6 +14,7 @@ import {
   hasScope,
   isScope,
   mayReadAnswer,
+  readableMessage,
   newApiToken,
   overSendLimit,
   recordAuthFailure,
@@ -30,7 +33,7 @@ import { getDeviceInboxSummary, listDeviceEventMessages, listEventMessages, type
 import { InvalidMetadataError, SEVERITIES } from './event-metadata';
 import { silenceApi } from './silence-api';
 import { TEMPLATE_NAMES, applyTemplate, isTemplateName, readWebhookPayload } from './templates';
-import { PayloadTooLargeError, assertPayloadFits, deliverMessage } from './deliver';
+import { PayloadTooLargeError, freezeTarget, assertPayloadFits, deliverMessage } from './deliver';
 import { closureStats, reportClosureFailure, runQuestionClosures } from './question-outbox';
 import {
   DEFAULT_GROUP_ID,
@@ -134,6 +137,7 @@ import {
 export const api = new Hono<AppEnv>();
 api.onError((err) => {
   // Misconfigured VAPID keys surface as a readable error instead of a bare 500.
+  if (err instanceof DeliveryLimitError) return errorResponse(429, err.message);
   if (err instanceof VapidKeyError) return errorResponse(500, err.message);
   if (err instanceof PayloadTooLargeError) return errorResponse(413, err.message);
   if (err instanceof InvalidMetadataError) return errorResponse(400, err.message);
@@ -170,7 +174,7 @@ const publicDevice = (device: DeviceRow, groups: string[]) => ({
 
 export const publicToken = (row: ApiTokenRow) => ({
   id: row.id, name: row.name, scopes: row.owner_id ? ['send'] : parseJsonArray(row.scopes),
-  ownerId: row.owner_id, createdAt: row.created_at, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at,
+  expiresAt: row.expires_at, ownerId: row.owner_id, createdAt: row.created_at, lastUsedAt: row.last_used_at, revokedAt: row.revoked_at,
 });
 
 async function templatedParams(request: Request, template: string): Promise<Record<string, unknown> | string> {
@@ -196,10 +200,22 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
   } else {
     body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return errorResponse(400, 'Invalid message');
   const input = normalizeMessage(body);
+  if (body.choices !== undefined && !input.choices) return errorResponse(400, 'Invalid choices');
+  if (['deviceKey', 'device_key', 'device_keys', 'to_group', 'user_id'].some(k => k in body))
+    return errorResponse(400, 'Use deviceKeys, toGroup or userId');
+  if (body.userId !== undefined && isAccountsMode(c.env) && !c.get('principal').ownerScope)
+    return errorResponse(400, 'A device label cannot select an account');
+  if ((input.choices || input.delete) && !hasScope(c.get('principal'), 'send')) return errorResponse(403, 'Requires send scope');
   if (input.choices) input.askedBy = askerKey(c.get('principal'));
   if (input.retry) input.rateKey = c.get('principal').rateKey;
-  const target = scopedTarget(normalizeTarget(body), c.get('principal'));
+  const selectors = [body.deviceKeys, body.toGroup, body.userId].filter(v => v !== undefined);
+  if ((body.deviceKeys !== undefined && (!Array.isArray(body.deviceKeys) || !body.deviceKeys.length ||
+      body.deviceKeys.length > 90 || body.deviceKeys.some(k => typeof k !== 'string' || !k.trim()))) ||
+      [body.toGroup, body.userId].some(v => v !== undefined && (typeof v !== 'string' || !v.trim())) ||
+      (input.choices && selectors.length > 1)) return errorResponse(400, 'Invalid or ambiguous recipient');
+  const target = scopedTarget({ ...normalizeTarget(body), allowMultiple: body.allowMultiple === true }, c.get('principal'));
   const scheduledAt = parseTime(body.scheduledAt);
   if (isEmptyMessage(input)) return errorResponse(400, EMPTY_MESSAGE_ERROR);
   const passkeyError = passkeyRequirementError(body.requirePasskey, input);
@@ -210,7 +226,7 @@ async function handleSendRequest(c: Context<AppEnv>, requireSchedule: boolean): 
   if (scheduledAt && (requireSchedule || scheduledAt > Date.now() + 1000)) {
     assertPayloadFits(input);
     const id = crypto.randomUUID();
-    await insertScheduled(c.env.DB, { id, payload: JSON.stringify({ input, target }), scheduled_at: scheduledAt, created_at: Date.now() });
+    await insertScheduled(c.env.DB, { id, payload: JSON.stringify({ input, target: await freezeTarget(c.env.DB, input, target) }), scheduled_at: scheduledAt, created_at: Date.now() });
     return c.json({ success: true, scheduled: true, id, scheduledAt });
   }
   return c.json({ success: true, ...(await deliverMessage(c.env, input, target)) });
@@ -235,9 +251,12 @@ api.post('/api/subscribe', async (c) => {
   const body = await c.req.json<{
     endpoint?: string; keys?: { p256dh?: string; auth?: string }; userId?: string; name?: string; platform?: string; deviceSecret?: string;
   }>().catch(() => null);
-  if (!body?.endpoint || !body.keys?.p256dh || !body.keys?.auth) return errorResponse(400, 'Missing endpoint or keys');
+  if (typeof body?.endpoint !== 'string' || !body.keys?.p256dh || !body.keys?.auth ||
+      !await validSubscription(c.env, body.endpoint, body.keys.p256dh, body.keys.auth)) return errorResponse(400, 'Missing endpoint or keys');
 
-  // Match only by endpoint, rotated deviceSecret, or install cookie — never deviceKey or userId.
+  // An endpoint can locate a row but cannot authorize an update.
+  if ([body.deviceSecret, body.userId, body.name, body.platform].some(v => v != null && typeof v !== 'string'))
+    return errorResponse(400, 'Invalid device metadata');
   const installId = readInstallId(c.req.raw);
   const installHash = installId ? await sha256Hex(installId) : null;
   let existing = await getDeviceByEndpoint(c.env.DB, body.endpoint);
@@ -247,6 +266,15 @@ api.post('/api/subscribe', async (c) => {
 
   const auth = await authenticate(c.req.raw, c.env, { allowSession: true });
   if (auth.status === 'invalid' && (await recordAuthFailure(c.env, c.req.raw))) return tooManyAuthFailures();
+
+  if (existing) {
+    const secretMatches = typeof body.deviceSecret === 'string' && existing.secret_hash === await sha256Hex(body.deviceSecret);
+    const installMatches = installHash && existing.install_hash === installHash;
+    const legacyAdmin = !existing.secret_hash && auth.status === 'ok' && hasScope(auth.principal, 'admin');
+    if (!secretMatches && !installMatches && !legacyAdmin)
+      return authFailure(c.env, c.req.raw, 'Device proof required');
+    reinstalled = Boolean(installMatches && !secretMatches);
+  }
 
   let disabled = existing?.disabled ?? 0;
   if (!existing) {
@@ -274,16 +302,16 @@ api.post('/api/subscribe', async (c) => {
     created_at: existing?.created_at ?? now, updated_at: now, last_seen_at: now,
     secret_hash: secretHash, owner_id: ownerId, install_hash: installHash ?? existing?.install_hash ?? null,
   };
-  await upsertDevice(c.env.DB, row);
+  if (!await upsertDevice(c.env.DB, row)) return gateResponse(409, 'snapshot_changed', 'Subscription changed. Refresh and retry.');
   if (existing && !existing.owner_id && ownerId) {
     await claimDeviceOwner(c.env.DB, { ...existing, secret_hash: secretHash, claim_version: existing.claim_version + (existing.secret_hash !== secretHash ? 1 : 0) }, ownerId);
   }
   const saved = await getDeviceById(c.env.DB, row.id);
-  if (!saved) return gateResponse(409, 'snapshot_changed', 'The device was removed. Register it again.');
+  if (!saved || saved.secret_hash !== secretHash) return gateResponse(409, 'snapshot_changed', 'The device was removed. Register it again.');
   if (!existing) await joinDefaultGroup(c.env.DB, row.id);
 
   return c.json({
-    success: true, id: row.id, deviceKey: row.device_key,
+    success: true, id: row.id, deviceKey: saved.device_key,
     group: (await groupsOfDevice(c.env.DB, row.id))[0] ?? '',
     userId: row.user_id, approval: deviceApproval(saved.disabled), pending: Boolean(saved.disabled),
     ...(isAccountsMode(c.env) ? { owned: Boolean(user) && saved.owner_id === user?.userId, ownedByOther: Boolean(saved.owner_id && saved.owner_id !== user?.userId) } : {}),
@@ -410,16 +438,20 @@ api.get('/api/admin/tokens', requireScope('admin'), async (c) => {
 });
 
 api.post('/api/admin/tokens', requireScope('admin'), async (c) => {
-  const body = await readJsonObj<{ name?: unknown; scopes?: unknown }>(c);
+  const body = await readJsonObj<{ name?: unknown; scopes?: unknown; expiresAt?: unknown }>(c);
   if (body instanceof Response) return body;
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
   if (!name) return errorResponse(400, 'name is required');
   if (!Array.isArray(body.scopes) || !body.scopes.length || !body.scopes.every(isScope)) {
-    return errorResponse(400, 'scopes must be a non-empty array of "send", "read" or "admin"');
+    return errorResponse(400, 'scopes must be a non-empty array of "notify", "send", "read" or "admin"');
   }
   const scopes = [...new Set(body.scopes as Scope[])];
+  const expiresAt = body.expiresAt;
+  if (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()))
+    return errorResponse(400, 'expiresAt must be a future Unix timestamp in milliseconds');
   const token = newApiToken();
   const row: ApiTokenRow = {
+    expires_at: expiresAt ?? null,
     id: crypto.randomUUID(), name, token_hash: await sha256Hex(token), scopes: JSON.stringify(scopes),
     created_at: Date.now(), last_used_at: null, revoked_at: null, owner_id: null,
   };
@@ -464,7 +496,7 @@ api.put('/api/me/subscription', async (c) => {
   const { endpoint, keys, previousHash } = body;
   if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') ||
       typeof keys?.p256dh !== 'string' || !keys.p256dh || typeof keys.auth !== 'string' || !keys.auth ||
-      typeof previousHash !== 'string') return errorResponse(400, 'Missing or invalid subscription');
+      typeof previousHash !== 'string' || !await validSubscription(c.env, endpoint, keys.p256dh, keys.auth)) return errorResponse(400, 'Missing or invalid subscription');
   if (body.recovery && device.disabled !== 0) return errorResponse(409, 'Device is not active');
   if (previousHash !== await subscriptionHash(device.endpoint, device.p256dh, device.auth) ||
       !await updateSubscription(c.env.DB, device, endpoint, keys.p256dh, keys.auth)) {
@@ -495,33 +527,33 @@ api.get('/api/me/messages', async (c) => {
   if (device.disabled) return c.json({ success: true, messages: [], nextCursor: null, groups: [], unread: 0 });
   const options = eventListOptions(c);
   if (options instanceof Response) return options;
-  return c.json({ success: true, ...(await listDeviceEventMessages(c.env.DB, device.id, { ...options, open: c.req.query('open') === '1', facets: c.req.query('facets') !== '0' })) });
+  return c.json({ success: true, ...(await listDeviceEventMessages(c.env.DB, device, { ...options, open: c.req.query('open') === '1', facets: c.req.query('facets') !== '0' })) });
 });
 
 api.get('/api/me/summary', async (c) => {
   const device = c.get('device');
   if (device.disabled) return c.json({ success: true, unread: 0, groups: [] });
-  return c.json({ success: true, ...(await getDeviceInboxSummary(c.env.DB, device.id)) });
+  return c.json({ success: true, ...(await getDeviceInboxSummary(c.env.DB, device)) });
 });
 
 api.post('/api/me/messages/read-all', async (c) => {
   const device = c.get('device');
-  if (!device.disabled) await markAllDeviceMessagesRead(c.env.DB, device.id);
+  if (!device.disabled) await markAllDeviceMessagesRead(c.env.DB, device);
   return c.json({ success: true, unread: 0 });
 });
 
 api.get('/api/me/messages/:id', async (c) => {
   const device = c.get('device');
-  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id'));
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device, c.req.param('id'));
   return message ? c.json({ success: true, message }) : errorResponse(404, 'Message not found');
 });
 
 async function setDeviceMessageRead(c: Context<AppEnv>, read: boolean): Promise<Response> {
   const device = c.get('device');
-  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id') ?? '');
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device, c.req.param('id') ?? '');
   if (!message) return errorResponse(404, 'Message not found');
-  const stmts = read ? markDeviceMessageReadStatements(c.env.DB, device.id, message.id) : [markDeviceMessageUnreadStatement(c.env.DB, device.id, message.id)];
-  const res = await c.env.DB.batch([...stmts, countDeviceUnreadStatement(c.env.DB, device.id)]);
+  const stmts = read ? markDeviceMessageReadStatements(c.env.DB, device, message.id) : [markDeviceMessageUnreadStatement(c.env.DB, device, message.id)];
+  const res = await c.env.DB.batch([...stmts, countDeviceUnreadStatement(c.env.DB, device)]);
   return c.json({ success: true, unread: (res[res.length - 1] as D1Result<{ count: number }>).results[0]?.count ?? 0 });
 }
 
@@ -530,15 +562,15 @@ api.post('/api/me/messages/:id/unread', (c) => setDeviceMessageRead(c, false));
 
 api.delete('/api/me/messages/:id', async (c) => {
   const device = c.get('device');
-  const changed = device.disabled ? 0 : await hideDeviceMessage(c.env.DB, device.id, c.req.param('id'));
-  return changed === 0 ? errorResponse(404, 'Message not found') : c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device.id) });
+  const changed = device.disabled ? 0 : await hideDeviceMessage(c.env.DB, device, c.req.param('id'));
+  return changed === 0 ? errorResponse(404, 'Message not found') : c.json({ success: true, unread: await countDeviceUnread(c.env.DB, device) });
 });
 
 type AnswerBody = { choice?: unknown; text?: unknown; assertion?: AuthenticationResponseJSON };
 
 async function questionAndAnswer(c: Context<AppEnv>): Promise<Response | { message: MessageRow; answer: string; typed: boolean; body: AnswerBody | null }> {
   const device = c.get('device');
-  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device.id, c.req.param('id') ?? '');
+  const message = device.disabled ? null : await getDeviceMessage(c.env.DB, device, c.req.param('id') ?? '');
   if (!message) return errorResponse(404, 'Message not found');
   if (message.choices === null) return errorResponse(400, 'This message is not a question');
   const choices = parseJsonArray(message.choices);
@@ -577,12 +609,13 @@ api.post('/api/me/messages/:id/answer', async (c) => {
     if (!verified) return gateResponse(403, 'passkey_required', 'Confirm this answer with your passkey.');
   }
   let recorded: boolean;
-  try { recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified, device.id); }
+  try { recorded = await answerQuestion(c.env.DB, message.id, choice, device.name, verified, device.id, device.notification_identity); }
   catch { reportClosureFailure(); return errorResponse(503, 'Question closure unavailable; please retry'); }
+  if (!recorded && !await getDeviceMessage(c.env.DB, device, message.id)) return errorResponse(404, 'Message not found');
   const batchResults = await c.env.DB.batch([
-    ...markDeviceMessageReadStatements(c.env.DB, device.id, message.id),
+    ...markDeviceMessageReadStatements(c.env.DB, device, message.id),
     getQuestionStatement(c.env.DB, message.id),
-    countDeviceUnreadStatement(c.env.DB, device.id),
+    countDeviceUnreadStatement(c.env.DB, device),
   ]);
   const qRow = (batchResults[batchResults.length - 2] as D1Result<QuestionRow>).results[0];
   const question = qRow ? toQuestion(qRow) : null;
@@ -596,6 +629,19 @@ api.post('/api/me/messages/:id/answer', async (c) => {
 // ---------------------------------------------------------------- questions API
 
 const MAX_QUESTION_WAIT_SECONDS = 60;
+
+// Only the original credential may withdraw its still-open question.
+api.post('/api/questions/:id/cancel', requireScope('send'), async (c) => {
+  const id = c.req.param('id');
+  const now = Date.now();
+  const row = await c.env.DB.prepare(`UPDATE messages SET closed_at = ?, deadline_at = ?
+    WHERE id = ? AND asked_by = ? AND choices IS NOT NULL AND answer IS NULL AND closed_at IS NULL
+      AND deadline_at > ? RETURNING id`).bind(now, now, id, askerKey(c.get('principal')), now).first();
+  if (!row) return errorResponse(404, 'Open question not found');
+  c.executionCtx.waitUntil(wakeAnswerWaiters(c.env, id));
+  c.executionCtx.waitUntil(runQuestionClosures(c.env, {}, id).catch(reportClosureFailure));
+  return c.json({ success: true });
+});
 
 api.get('/api/questions/:id', requireScope('send'), async (c) => {
   const askedBy = await questionAsker(c.env.DB, c.req.param('id'));
@@ -621,8 +667,8 @@ api.get('/api/admin/stats', requireScope('read'), async (c) => {
   });
 });
 
-api.post('/api/send', requireScope('send'), (c) => handleSendRequest(c, false));
-api.post('/api/schedule', requireScope('send'), (c) => handleSendRequest(c, true));
+api.post('/api/send', requireScope('notify'), (c) => handleSendRequest(c, false));
+api.post('/api/schedule', requireScope('notify'), (c) => handleSendRequest(c, true));
 
 api.get('/api/scheduled', requireScope('read'), async (c) => {
   const params = parseListQuery(c, SCHEDULED_STATUSES);
@@ -630,7 +676,7 @@ api.get('/api/scheduled', requireScope('read'), async (c) => {
   const page = await listScheduled(c.env.DB, params);
   return c.json({
     success: true, nextCursor: page.nextCursor,
-    scheduled: page.items.map((r) => ({ id: r.id, scheduledAt: r.scheduled_at, status: r.status, createdAt: r.created_at, sentAt: r.sent_at, error: r.error, payload: safeJson<unknown>(r.payload, null) })),
+    scheduled: page.items.map((r) => ({ id: r.id, scheduledAt: r.scheduled_at, status: r.status, createdAt: r.created_at, sentAt: r.sent_at, error: r.error, payload: hasScope(c.get('principal'), 'admin') ? safeJson<unknown>(r.payload, null) : undefined })),
   });
 });
 
@@ -645,7 +691,7 @@ api.get('/api/devices', requireScope('read'), async (c) => {
   const owners = users ? new Map(users.map((u) => [u.id, { id: u.id, email: u.email, name: u.name }])) : null;
   return c.json({
     success: true, count: devices.length,
-    devices: devices.map((d) => ({ ...publicDevice(d, groups.get(d.id) ?? []), ...(owners ? { owner: (d.owner_id && owners.get(d.owner_id)) || null } : {}) })),
+    devices: devices.map((d) => ({ ...publicDevice(d, groups.get(d.id) ?? []), ...(!hasScope(c.get('principal'), 'admin') ? { deviceKey: undefined } : {}), ...(owners ? { owner: (d.owner_id && owners.get(d.owner_id)) || null } : {}) })),
   });
 });
 
@@ -771,12 +817,14 @@ api.delete('/api/groups/:id', requireScope('admin'), async (c) => {
 
 api.get('/api/messages', requireScope('read'), async (c) => {
   const options = eventListOptions(c);
-  return options instanceof Response ? options : c.json({ success: true, ...(await listEventMessages(c.env.DB, options)) });
+  if (options instanceof Response) return options;
+  const result = await listEventMessages(c.env.DB, options);
+  return c.json({ success: true, ...result, messages: result.messages.map(m => readableMessage(c.get('principal'), m)) });
 });
 api.post('/api/messages/read-all', requireScope('admin'), async (c) => { await markAllMessagesRead(c.env.DB); return c.json({ success: true, unread: 0 }); });
 api.get('/api/messages/:id', requireScope('read'), async (c) => {
   const message = await getMessage(c.env.DB, c.req.param('id'));
-  return message ? c.json({ success: true, message }) : errorResponse(404, 'Message not found');
+  return message ? c.json({ success: true, message: readableMessage(c.get('principal'), message) }) : errorResponse(404, 'Message not found');
 });
 api.post('/api/messages/:id/read', requireScope('admin'), async (c) => {
   const message = await getMessage(c.env.DB, c.req.param('id'));

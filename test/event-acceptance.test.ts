@@ -138,11 +138,11 @@ describe('integrated event inbox acceptance', () => {
   });
 
   it('does not silence or aggregate questions even when their source and fingerprint match', async () => {
-    await subscribe('question');
+    const approver = await subscribe('question');
     await json('/api/silences', 'POST', { field: 'source', value: 'agent' });
     for (let i = 0; i < 2; i++) {
       const response = await json('/api/send', 'POST', {
-        body: 'Approve the next step?', source: 'agent', fingerprint: 'approval', choices: ['Hold', 'Approve'],
+        deviceKeys: [approver.deviceKey], body: 'Approve the next step?', source: 'agent', fingerprint: 'approval', choices: ['Hold', 'Approve'],
       });
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ sent: 1, skipped: 0 });

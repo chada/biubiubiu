@@ -433,6 +433,10 @@ export const es = {
   "tokens.name": "Nombre",
   "tokens.namePlaceholder": "p. ej. script de copias de seguridad",
   "tokens.scopes": "Permisos",
+  "tokens.scope.notify": "Notificar",
+  "tokens.scope.notifyHint": "Solo envía o programa notificaciones normales por JSON o MCP.",
+  "tokens.expiry": "Caducidad (opcional, hora local)",
+  "tokens.expires": "Caduca el {date}",
   "tokens.scope.send": "Enviar",
   "tokens.scope.sendHint":
     "Enviar y programar notificaciones (/api/send, /api/schedule, Bark /push con device_keys, herramientas de envío MCP).",

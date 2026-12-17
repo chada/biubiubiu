@@ -67,7 +67,7 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/me/messages": "device", "GET /api/me/summary": "device", "POST /api/me/messages/read-all": "device",
   "GET /api/me/messages/:id": "device", "POST /api/me/messages/:id/read": "device", "POST /api/me/messages/:id/unread": "device",
   "DELETE /api/me/messages/:id": "device", "POST /api/me/messages/:id/answer": "device", "POST /api/me/messages/:id/answer/challenge": "device",
-  "GET /api/questions/:id": "send", "GET /api/admin/stats": "read", "POST /api/send": "send", "POST /api/schedule": "send",
+  "GET /api/questions/:id": "send", "POST /api/questions/:id/cancel": "send", "GET /api/admin/stats": "read", "POST /api/send": "notify", "POST /api/schedule": "notify",
   "GET /api/scheduled": "read", "DELETE /api/scheduled/:id": "admin", "GET /api/devices": "read",
   "PATCH /api/devices/:id": "admin", "DELETE /api/devices/:id": "admin", "POST /api/devices/:id/rotate-key": "admin",
   "POST /api/devices/bulk": "admin", "GET /api/groups": "admin", "POST /api/groups": "admin", "PATCH /api/groups/:id": "admin",
@@ -75,7 +75,7 @@ const ROUTE_ACCESS: Record<string, Scope | "public" | "device" | "accounts"> = {
   "GET /api/messages/:id": "read", "POST /api/messages/:id/read": "admin", "DELETE /api/messages/:id": "admin",
   "GET /api/silences": "admin", "POST /api/silences": "admin", "DELETE /api/silences/:id": "admin", "GET /api/logs": "read",
 };
-const BELOW: Record<Scope, Scope[]> = { send: ["read"], read: ["send"], admin: ["send", "read"] };
+const BELOW: Record<Scope, Scope[]> = { notify: ["read"], send: ["read", "notify"], read: ["send"], admin: ["send", "read"] };
 
 describe("route access", () => {
   const routes = [...new Set(api.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`))];
@@ -126,6 +126,16 @@ describe("route access", () => {
 });
 
 describe("API tokens", () => {
+  it("restricts notifications-only tokens and rejects expired tokens", async () => {
+    const { token, info } = await createToken(["notify"]);
+    const send = (extra: object) => callWorker("/api/send", { method: "POST", headers: bearer(token),
+      body: JSON.stringify({ body: "ok", deviceKeys: ["phone"], ...extra }) });
+    expect((await send({})).status).toBe(200);
+    expect((await send({ choices: ["yes", "no"] })).status).toBe(403);
+    expect((await send({ delete: true, id: "x" })).status).toBe(403);
+    await env.DB.prepare("UPDATE api_tokens SET expires_at = 1 WHERE id = ?").bind(info.id).run();
+    expect((await send({})).status).toBe(401);
+  });
   it("creates a bb_ token, shows it once and never returns the hash", async () => {
     const { token, info } = await createToken(["send", "read"], "ci");
     expect(token).toMatch(/^bb_[A-Za-z0-9_-]{43}$/);

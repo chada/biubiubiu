@@ -32,6 +32,8 @@ claude mcp add --transport http biubiubiu "${BIUBIUBIU_URL%/}/mcp" \
 
 ### 在手机上回答智能体的提问
 
+普通通知省略目标时会广播，空目标会被拒绝。提问请使用个人令牌或明确指定一台设备。向设备组或多台设备提问需显式设置 `allowMultiple: true`（MCP 使用 `allow_multiple: true`），第一条有效回答生效。不能用 `userId` 选择审批人。
+
 `ask_human` 会向手机推送选项并等待你的回答，`get_answer` 可以继续等待。设置 `allow_text` 可允许自由文本回复。在 iOS 上，点按通知即可进入应用回答。将 `require_passkey` 设为需要验证的选项列表或 `true`，可让破坏性操作的批准必须通过 Face ID 或 Touch ID。请先在**设置 → 通行密钥**中注册。多用户模式在应用内操作，个人模式在管理后台操作。过期或未回答的提问一律不会被视为批准。
 
 ## 智能体技能

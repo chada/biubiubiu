@@ -138,7 +138,7 @@ curl -X POST https://push.example.com/api/send \
 ### 送信先とタイミング
 
 - 指定された送信先のうち、空でない `deviceKeys` 配列、デバイスグループ名の `toGroup`、`userId` の順で、最初に該当するものを使用します。`userId` はデバイス登録用のラベルで、アカウントの `ownerId` とは別です。複数の指定で絞り込みは行われません。`group` はメッセージの分類にのみ使います。
-- **送信先をすべて省略すると、トークンの対象範囲内にあるすべての有効なデバイスに送信されます。** `deviceKeys: []` は空のため、次の指定に進みます。個人用トークンの送信先は常に本人のデバイスに限られます。
+- 通常通知は宛先を省略すると一斉送信されます。空の宛先は無効です。質問には個人用トークンまたは単一のデバイスキーを使用してください。グループや複数のキーには `allowMultiple: true`（MCP では `allow_multiple: true`）が必要です。最初の有効な回答が採用されます。
 - `scheduledAt` には、タイムゾーン付きの ISO 8601 タイムスタンプ、Unix 時間の秒、またはミリ秒を指定します。`/api/send` は現在から 1 秒より後の時刻だけを予約します。無効な時刻を指定すると即時に送信される場合があります。時刻指定を必須にするには `/api/schedule` を使用します。過去の時刻は次回の Cron チェックで処理されます。
 - 即時送信のレスポンスは、一致したデバイス数を `total`、プッシュサービスが受理した件数を `sent`、失敗件数を `failed`、スキップ件数を `skipped` に格納します。予約した場合は `scheduled: true` とタスクの `id` を返します。`id` は保留中のタスクのキャンセルに使えます。
 
@@ -204,7 +204,7 @@ curl -X POST https://push.example.com/api/send \
 
 `POST /mcp` で Streamable HTTP を使用し、Bearer トークン（`Authorization: Bearer <token>`）を渡します。
 
-- `send` スコープでは `send_notification`、`schedule_notification`、`ask_human`（デフォルトの選択肢は `Approve` / `Deny`。`wait_seconds` はデフォルト 120、最大 300、`deadline_seconds` はデフォルト 3600。`allow_text` と `require_passkey` も指定可能）、`get_answer` を使用できます。
+- `send` スコープでは `send_notification`、`schedule_notification`、`ask_human`（デフォルトの選択肢は `Deny` / `Approve`。`wait_seconds` はデフォルト 120、最大 300、`deadline_seconds` はデフォルト 3600。`allow_text` と `require_passkey` も指定可能）、`get_answer` を使用できます。
 - `read` スコープでは `list_scheduled`、`list_devices`、`list_messages`、`search_messages`、`get_message`、`get_message_group` を使用できます。
 
 ## エンドツーエンド暗号化

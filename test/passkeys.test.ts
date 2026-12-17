@@ -28,7 +28,7 @@ async function enrollAdmin(headers: Record<string, string> = admin): Promise<Sof
 }
 
 const ask = (body: Record<string, unknown>, envOverrides: Partial<Env> = {}) =>
-  postJson("/api/send", { title: "Drop 3 tables?", body: "prod-db", ...body }, admin, envOverrides);
+  postJson("/api/send", { title: "Drop 3 tables?", body: "prod-db", ...(body.deviceKeys ? {} : { toGroup: "default", allowMultiple: true }), ...body }, admin, envOverrides);
 const askId = async (body: Record<string, unknown>, envOverrides: Partial<Env> = {}) => {
   const res = await ask(body, envOverrides);
   expect(res.status).toBe(200);
@@ -205,7 +205,7 @@ describe("ask_human require_passkey", () => {
     const res = await call("/mcp", {
       method: "POST",
       headers: { ...admin, Accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_human", arguments: args } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_human", arguments: { to_group: "default", allow_multiple: true, ...args } } }),
     });
     const body = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
     return { isError: Boolean(body.result.isError), data: JSON.parse(body.result.content[0].text) };

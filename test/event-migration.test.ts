@@ -22,8 +22,9 @@ describe('event metadata migration', () => {
     expect(list.messages[0]).toMatchObject({ id: 'old-question', answer: 'No', source: null, severity: null,
       fingerprint: null, data: null, event_owner: '', silenced: 0 });
     const device = await listDeviceEventMessages(db, 'old-device');
-    expect(device.unread).toBe(1);
-    expect(device.messages.find((message) => message.id === 'old-message')?.read).toBe(1);
+    expect(device.unread).toBe(0);
+    expect(device.messages).toEqual([]);
+    expect(await db.prepare("SELECT read_at FROM push_logs WHERE message_id = 'old-message'").first('read_at')).toBe(12);
     const scheduled = await db.prepare('SELECT payload FROM scheduled WHERE id = ?').bind('old-schedule')
       .first<{ payload: string }>();
     expect(scheduled?.payload).toBe(scheduledPayload);

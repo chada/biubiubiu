@@ -1,3 +1,4 @@
+import { DeliveryLimitError } from './delivery-budget';
 import { afterCursor, pageSize, toPage, type Cursor, type Page } from './pagination';
 import { parseJsonArray } from './util';
 import type { ApiTokenRow, DeviceRow, GroupRow, MessageRow, PushLogRow, ScheduledRow, SendTarget } from './types';
@@ -37,20 +38,28 @@ export async function deviceStats(db: D1Database): Promise<{ total: number; disa
   return { total: row?.total ?? 0, disabled: row?.disabled ?? 0 };
 }
 
-/** Inserts or updates a device. An existing row keeps its owner: only setDeviceOwner changes it. */
-export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<void> {
-  await db.prepare(
+/** An existing device may change only at the authenticated version. A stale
+ * re-registration must never recreate a deleted device or replace a new one. */
+export async function upsertDevice(db: D1Database, row: DeviceRow): Promise<boolean> {
+  if (row.notification_version) {
+    const updated = await db.prepare(`UPDATE devices SET name = ?, endpoint = ?, p256dh = ?, auth = ?,
+      user_id = ?, platform = ?, updated_at = ?, last_seen_at = ?, secret_hash = ?, install_hash = ?
+      WHERE id = ? AND notification_version = ?
+      AND NOT EXISTS (SELECT 1 FROM devices WHERE endpoint = ? AND id <> ?) RETURNING id`).bind(
+      row.name, row.endpoint, row.p256dh, row.auth, row.user_id, row.platform, row.updated_at,
+      row.last_seen_at, row.secret_hash, row.install_hash, row.id, row.notification_version, row.endpoint, row.id
+    ).first();
+    return updated !== null;
+  }
+  const inserted = await db.prepare(
     `INSERT INTO devices (${DEVICE_INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       device_key = excluded.device_key, name = excluded.name, endpoint = excluded.endpoint,
-       p256dh = excluded.p256dh, auth = excluded.auth, muted_groups = excluded.muted_groups,
-       user_id = excluded.user_id, platform = excluded.platform, updated_at = excluded.updated_at,
-       last_seen_at = excluded.last_seen_at, secret_hash = excluded.secret_hash, install_hash = excluded.install_hash`
+     ON CONFLICT DO NOTHING RETURNING id`
   ).bind(
     row.id, row.device_key, row.name, row.endpoint, row.p256dh, row.auth, row.muted_groups,
     row.user_id, row.platform, row.disabled, row.created_at, row.updated_at, row.last_seen_at,
     row.secret_hash, row.owner_id, row.install_hash
-  ).run();
+  ).first();
+  return inserted !== null;
 }
 
 // A concurrent rotation, credential reset or removal wins over a stale foreground check.
@@ -97,6 +106,10 @@ export function listDevicesForTarget(db: D1Database, target: SendTarget): Promis
   } else if (target.toGroup) {
     where.push('id IN (SELECT dg.device_id FROM device_groups dg JOIN groups g ON g.id = dg.group_id WHERE g.name = ?)');
     params.push(target.toGroup);
+  }
+  if (target.identities) {
+    where.push('notification_identity IN (SELECT value FROM json_each(?))');
+    params.push(JSON.stringify(target.identities));
   }
   return allRows<DeviceRow>(db.prepare(`SELECT ${DEVICE_COLUMNS} FROM devices WHERE ${where.join(' AND ')}`).bind(...params));
 }
@@ -231,32 +244,24 @@ export function insertMessageStatement(db: D1Database, row: MessageRow): D1Prepa
     `INSERT INTO messages (id, notif_id, title, subtitle, body, body_type, url, group_name, icon, image,
        level, badge, copy_text, action, is_archive, encrypted, ciphertext, iv, ttl_seconds, created_at,
        expires_at, read, choices, deadline_at, asked_by, allow_text, passkey_choices, passkey_text,
-       source, severity, fingerprint, data, event_owner, silenced)
-     VALUES (${Array(34).fill('?').join(', ')})`
+       source, severity, fingerprint, data, event_owner, silenced, replacement_scope)
+     VALUES (${Array(35).fill('?').join(', ')})`
   ).bind(
     row.id, row.notif_id, row.title, row.subtitle, row.body, row.body_type, row.url, row.group_name,
     row.icon, row.image, row.level, row.badge, row.copy_text, row.action, row.is_archive, row.encrypted,
     row.ciphertext, row.iv, row.ttl_seconds, row.created_at, row.expires_at, row.read, row.choices,
     row.deadline_at, row.asked_by, row.allow_text, row.passkey_choices, row.passkey_text,
-    row.source, row.severity, row.fingerprint, row.data, row.event_owner, row.silenced);
+    row.source, row.severity, row.fingerprint, row.data, row.event_owner, row.silenced, row.replacement_scope ?? null);
 }
 
 export const insertMessage = async (db: D1Database, row: MessageRow) => { await insertMessageStatement(db, row).run(); };
 
-/** Scopes deletions to `ownerScope` when set so personal tokens cannot delete others' history. */
-export function deleteMessagesByNotifIdStatement(db: D1Database, notifId: string, ownerScope?: string): D1PreparedStatement {
-  if (!ownerScope) return db.prepare('DELETE FROM messages WHERE notif_id = ? RETURNING id').bind(notifId);
-  return db.prepare(
-    `DELETE FROM messages WHERE notif_id = ?
-       AND EXISTS (SELECT 1 FROM push_logs l JOIN devices d ON d.id = l.device_id WHERE l.message_id = messages.id AND d.owner_id = ?)
-       AND NOT EXISTS (SELECT 1 FROM push_logs l LEFT JOIN devices d ON d.id = l.device_id WHERE l.message_id = messages.id AND (d.owner_id IS NULL OR d.owner_id != ?))
-     RETURNING id`
-  ).bind(notifId, ownerScope, ownerScope);
+export function deleteMessagesByNotifIdStatement(db: D1Database, notifId: string, scope: string) {
+  return db.prepare('DELETE FROM messages WHERE notif_id = ? AND replacement_scope = ? AND choices IS NULL RETURNING id')
+    .bind(notifId, scope);
 }
-
-// RETURNING counts deleted messages only; meta.changes inflates due to FTS5 shadow triggers.
-export const deleteMessagesByNotifId = async (db: D1Database, notifId: string, ownerScope?: string) =>
-  (await deleteMessagesByNotifIdStatement(db, notifId, ownerScope).all<{ id: string }>()).results.length;
+export const deleteMessagesByNotifId = async (db: D1Database, notifId: string, scope: string) =>
+  (await deleteMessagesByNotifIdStatement(db, notifId, scope).all<{ id: string }>()).results.length;
 export const getMessage = (db: D1Database, id: string) => db.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first<MessageRow>();
 
 export interface MessageListResult { messages: MessageRow[]; nextCursor: string | null; groups: string[]; unread: number; }
@@ -309,50 +314,55 @@ export const pruneScheduled = (db: D1Database, before: number) => pruneInBatches
 
 // A device's inbox includes sent pushes and event silences, but not ordinary skips or re-alerts.
 // `read` comes from the device's own log row, not the global messages.read flag.
-export const INBOX_DELIVERY_SQL = `(l.status = 'sent' OR
-  (l.status = 'skipped' AND m.silenced = 1 AND substr(COALESCE(l.error, ''), 1, 8) = 'silence:'))`;
+export const INBOX_DELIVERY_SQL = `(l.device_identity = (SELECT notification_identity FROM devices WHERE id = l.device_id) AND (l.status = 'sent' OR
+  (l.status = 'skipped' AND m.silenced = 1 AND substr(COALESCE(l.error, ''), 1, 8) = 'silence:')))`;
 const MESSAGE_FIELDS = `m.id, m.notif_id, m.title, m.subtitle, m.body, m.body_type, m.url, m.group_name,
   m.source, m.severity, m.fingerprint, m.data, m.event_owner, m.silenced,
   m.icon, m.image, m.level, m.badge, m.copy_text, m.action, m.is_archive, m.encrypted, m.ciphertext,
   m.iv, m.ttl_seconds, m.created_at, m.expires_at, m.choices, m.answer, m.answered_at, m.answered_by,
   m.deadline_at, m.allow_text, m.passkey_choices, m.passkey_text, m.answer_verified`;
+// Request handlers bind the authenticated snapshot as well as checking the live identity.
+// Internal callers without an authentication snapshot can query the current device by id.
+export type InboxDevice = string | Pick<DeviceRow, 'id' | 'notification_identity'>;
+export const INBOX_DEVICE_SQL = 'l.device_id = ? AND l.device_identity = coalesce(?, l.device_identity)';
+export const inboxBindings = (d: InboxDevice) => typeof d === 'string' ? [d, null] : [d.id, d.notification_identity];
 const INBOX_FROM = `FROM push_logs l JOIN messages m ON m.id = l.message_id
-  WHERE l.device_id = ? AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0 AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
+  WHERE ${INBOX_DEVICE_SQL} AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0 AND m.is_archive = 1 AND (m.expires_at IS NULL OR m.expires_at > ?)`;
 
-export const getDeviceMessage = (db: D1Database, deviceId: string, id: string) =>
+export const getDeviceMessage = (db: D1Database, deviceId: InboxDevice, id: string) =>
   db.prepare(`SELECT ${MESSAGE_FIELDS}, CASE WHEN l.read_at IS NULL THEN 0 ELSE 1 END AS read ${INBOX_FROM} AND m.id = ? LIMIT 1`)
-    .bind(deviceId, Date.now(), id).first<MessageRow>();
-export const countDeviceUnreadStatement = (db: D1Database, deviceId: string, now = Date.now()) =>
-  db.prepare(`SELECT COUNT(*) AS count ${INBOX_FROM} AND l.read_at IS NULL`).bind(deviceId, now);
-export const countDeviceUnread = async (db: D1Database, deviceId: string) =>
+    .bind(...inboxBindings(deviceId), Date.now(), id).first<MessageRow>();
+export const countDeviceUnreadStatement = (db: D1Database, deviceId: InboxDevice, now = Date.now()) =>
+  db.prepare(`SELECT COUNT(*) AS count ${INBOX_FROM} AND l.read_at IS NULL`).bind(...inboxBindings(deviceId), now);
+export const countDeviceUnread = async (db: D1Database, deviceId: InboxDevice) =>
   (await countDeviceUnreadStatement(db, deviceId).first<number>('count')) ?? 0;
 
-export const markDeviceMessageReadStatements = (db: D1Database, deviceId: string, id: string, now = Date.now()) => [
-  db.prepare(`UPDATE push_logs AS l SET read_at = ? WHERE l.device_id = ? AND l.message_id = ? AND l.read_at IS NULL AND l.hidden = 0
-    AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(now, deviceId, id),
-  db.prepare('DELETE FROM realerts WHERE message_id = ?').bind(id),
+export const markDeviceMessageReadStatements = (db: D1Database, deviceId: InboxDevice, id: string, now = Date.now()) => [
+  db.prepare(`UPDATE push_logs AS l SET read_at = ? WHERE ${INBOX_DEVICE_SQL} AND l.message_id = ? AND l.read_at IS NULL AND l.hidden = 0
+    AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(now, ...inboxBindings(deviceId), id),
+  db.prepare(`DELETE FROM realerts WHERE message_id = ? AND EXISTS (SELECT 1 FROM push_logs l JOIN messages m ON m.id = l.message_id WHERE ${INBOX_DEVICE_SQL} AND l.message_id = ? AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL})`).bind(id, ...inboxBindings(deviceId), id),
 ];
-export const markDeviceMessageRead = async (db: D1Database, deviceId: string, id: string) => {
+export const markDeviceMessageRead = async (db: D1Database, deviceId: InboxDevice, id: string) => {
   await db.batch(markDeviceMessageReadStatements(db, deviceId, id));
 };
-export const markDeviceMessageUnreadStatement = (db: D1Database, deviceId: string, id: string) =>
-  db.prepare(`UPDATE push_logs AS l SET read_at = NULL WHERE l.device_id = ? AND l.message_id = ? AND l.read_at IS NOT NULL AND l.hidden = 0
-    AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(deviceId, id);
-export const markDeviceMessageUnread = async (db: D1Database, deviceId: string, id: string) => {
+export const markDeviceMessageUnreadStatement = (db: D1Database, deviceId: InboxDevice, id: string) =>
+  db.prepare(`UPDATE push_logs AS l SET read_at = NULL WHERE ${INBOX_DEVICE_SQL} AND l.message_id = ? AND l.read_at IS NOT NULL AND l.hidden = 0
+    AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(...inboxBindings(deviceId), id);
+export const markDeviceMessageUnread = async (db: D1Database, deviceId: InboxDevice, id: string) => {
   await markDeviceMessageUnreadStatement(db, deviceId, id).run();
 };
 
-export async function markAllDeviceMessagesRead(db: D1Database, deviceId: string): Promise<void> {
+export async function markAllDeviceMessagesRead(db: D1Database, deviceId: InboxDevice): Promise<void> {
   await db.batch([
-    db.prepare(`DELETE FROM realerts WHERE message_id IN (SELECT l.message_id FROM push_logs l JOIN messages m ON m.id = l.message_id WHERE l.device_id = ? AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0)`).bind(deviceId),
-    db.prepare(`UPDATE push_logs AS l SET read_at = ? WHERE l.device_id = ? AND l.hidden = 0 AND l.read_at IS NULL AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(Date.now(), deviceId),
+    db.prepare(`DELETE FROM realerts WHERE message_id IN (SELECT l.message_id FROM push_logs l JOIN messages m ON m.id = l.message_id WHERE ${INBOX_DEVICE_SQL} AND ${INBOX_DELIVERY_SQL} AND l.hidden = 0)`).bind(...inboxBindings(deviceId)),
+    db.prepare(`UPDATE push_logs AS l SET read_at = ? WHERE ${INBOX_DEVICE_SQL} AND l.hidden = 0 AND l.read_at IS NULL AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(Date.now(), ...inboxBindings(deviceId)),
   ]);
 }
 
-export async function hideDeviceMessage(db: D1Database, deviceId: string, id: string): Promise<number> {
+export async function hideDeviceMessage(db: D1Database, deviceId: InboxDevice, id: string): Promise<number> {
   const [, hidden] = await db.batch([
-    db.prepare(`DELETE FROM realerts WHERE message_id = ? AND EXISTS (SELECT 1 FROM push_logs l JOIN messages m ON m.id = l.message_id WHERE l.device_id = ? AND l.message_id = ? AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL})`).bind(id, deviceId, id),
-    db.prepare(`UPDATE push_logs AS l SET hidden = 1 WHERE l.device_id = ? AND l.message_id = ? AND l.hidden = 0 AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(deviceId, id),
+    db.prepare(`DELETE FROM realerts WHERE message_id = ? AND EXISTS (SELECT 1 FROM push_logs l JOIN messages m ON m.id = l.message_id WHERE ${INBOX_DEVICE_SQL} AND l.message_id = ? AND l.hidden = 0 AND ${INBOX_DELIVERY_SQL})`).bind(id, ...inboxBindings(deviceId), id),
+    db.prepare(`UPDATE push_logs AS l SET hidden = 1 WHERE ${INBOX_DEVICE_SQL} AND l.message_id = ? AND l.hidden = 0 AND EXISTS (SELECT 1 FROM messages m WHERE m.id = l.message_id AND ${INBOX_DELIVERY_SQL})`).bind(...inboxBindings(deviceId), id),
   ]);
   return hidden.meta.changes ?? 0;
 }
@@ -396,8 +406,12 @@ export async function pushLogStats(db: D1Database, since: number): Promise<Recor
 // ---------------------------------------------------------------- scheduled
 
 export async function insertScheduled(db: D1Database, row: Pick<ScheduledRow, 'id' | 'payload' | 'scheduled_at' | 'created_at'>): Promise<void> {
-  await db.prepare(`INSERT INTO scheduled (id, payload, scheduled_at, status, created_at) VALUES (?, ?, ?, 'pending', ?)`)
-    .bind(row.id, row.payload, row.scheduled_at, row.created_at).run();
+  const inserted = await db.prepare(`INSERT INTO scheduled (id, payload, scheduled_at, status, created_at) SELECT ?, ?, ?, 'pending', ?
+    WHERE (SELECT COUNT(*) FROM scheduled WHERE status = 'pending' AND
+      coalesce(json_extract(payload,'$.target.ownerScope'),json_extract(payload,'$.target.sender'),'') =
+      coalesce(json_extract(?2,'$.target.ownerScope'),json_extract(?2,'$.target.sender'),'')) < 100 RETURNING id`)
+    .bind(row.id, row.payload, row.scheduled_at, row.created_at).first();
+  if (!inserted) throw new DeliveryLimitError();
 }
 
 export const SCHEDULED_STATUSES = ['pending', 'sending', 'sent', 'failed', 'canceled'] as const;
@@ -454,18 +468,22 @@ export async function devicesWithMessage(db: D1Database, messageId: string): Pro
 
 // ---------------------------------------------------------------- api tokens
 
-const TOKEN_COLUMNS = 'id, name, token_hash, scopes, created_at, last_used_at, revoked_at, owner_id';
-const TOKEN_JOIN_COLUMNS = 't.id, t.name, t.token_hash, t.scopes, t.created_at, t.last_used_at, t.revoked_at, t.owner_id';
+const TOKEN_COLUMNS = 'id, name, token_hash, scopes, created_at, last_used_at, revoked_at, owner_id, expires_at';
+const TOKEN_JOIN_COLUMNS = 't.id, t.name, t.token_hash, t.scopes, t.created_at, t.last_used_at, t.revoked_at, t.owner_id, t.expires_at';
 
 export async function insertApiToken(db: D1Database, row: ApiTokenRow): Promise<void> {
-  await db.prepare(`INSERT INTO api_tokens (${TOKEN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-    row.id, row.name, row.token_hash, row.scopes, row.created_at, row.last_used_at, row.revoked_at, row.owner_id).run();
+  const inserted = await db.prepare(`INSERT INTO api_tokens (${TOKEN_COLUMNS})
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ?8 IS NULL OR
+      (SELECT COUNT(*) FROM api_tokens WHERE owner_id = ?8 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?5)) < 10
+    RETURNING id`).bind(
+    row.id, row.name, row.token_hash, row.scopes, row.created_at, row.last_used_at, row.revoked_at, row.owner_id, row.expires_at ?? null).first();
+  if (!inserted) throw new DeliveryLimitError();
 }
 export const listApiTokens = (db: D1Database) => allRows<ApiTokenRow>(db.prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens ORDER BY created_at DESC`));
 export interface ActiveApiTokenWithUser extends ApiTokenRow { owner_exists: number; owner_banned: number | null; }
 export const getActiveApiTokenByHash = (db: D1Database, tokenHash: string) =>
-  db.prepare(`SELECT ${TOKEN_JOIN_COLUMNS}, (u.id IS NOT NULL) AS owner_exists, u.banned AS owner_banned FROM api_tokens t LEFT JOIN users u ON u.id = t.owner_id WHERE t.token_hash = ? AND t.revoked_at IS NULL`)
-    .bind(tokenHash).first<ActiveApiTokenWithUser>();
+  db.prepare(`SELECT ${TOKEN_JOIN_COLUMNS}, (u.id IS NOT NULL) AS owner_exists, u.banned AS owner_banned FROM api_tokens t LEFT JOIN users u ON u.id = t.owner_id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?)`)
+    .bind(tokenHash, Date.now()).first<ActiveApiTokenWithUser>();
 export const listApiTokensByOwner = (db: D1Database, ownerId: string) =>
   allRows<ApiTokenRow>(db.prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens WHERE owner_id = ? ORDER BY created_at DESC`).bind(ownerId));
 export const revokeApiToken = async (db: D1Database, id: string, ownerId?: string) =>
@@ -508,13 +526,17 @@ export const questionAsker = async (db: D1Database, id: string) => {
   return row ? row.asked_by : undefined;
 };
 
-export async function answerQuestion(db: D1Database, id: string, answer: string, by: string, verified = false, excludeDeviceId?: string): Promise<boolean> {
+export async function answerQuestion(db: D1Database, id: string, answer: string, by: string, verified = false, excludeDeviceId?: string, identity?: string): Promise<boolean> {
   const now = Date.now();
   return (await db.prepare(
     `UPDATE messages SET answer = ?, answered_at = ?, answered_by = ?, closed_at = ?, answer_verified = ?, closed_exclude_device_id = ?
      WHERE id = ? AND choices IS NOT NULL AND closed_at IS NULL AND answer IS NULL
-       AND (deadline_at IS NULL OR deadline_at > ?) AND (expires_at IS NULL OR expires_at > ?) RETURNING id`
-  ).bind(answer, now, by, now, verified ? 1 : 0, excludeDeviceId ?? null, id, now, now).first<{ id: string }>()) !== null;
+       AND (deadline_at IS NULL OR deadline_at > ?) AND (expires_at IS NULL OR expires_at > ?)
+       AND (? IS NULL OR EXISTS (SELECT 1 FROM push_logs l JOIN devices d ON d.id = l.device_id
+         JOIN messages m ON m.id = l.message_id WHERE l.message_id = messages.id AND d.id = ?
+         AND d.disabled = 0 AND l.hidden = 0 AND d.notification_identity = ? AND ${INBOX_DELIVERY_SQL}))
+       RETURNING id`
+  ).bind(answer, now, by, now, verified ? 1 : 0, excludeDeviceId ?? null, id, now, now, identity ?? null, excludeDeviceId ?? null, identity ?? null).first<{ id: string }>()) !== null;
 }
 
 export async function claimExpiredQuestions(db: D1Database, now: number, limit = 50): Promise<QuestionState[]> {

@@ -427,6 +427,10 @@ export const en = {
   "tokens.name": "Name",
   "tokens.namePlaceholder": "e.g. backup script",
   "tokens.scopes": "Scopes",
+  "tokens.scope.notify": "Notify",
+  "tokens.scope.notifyHint": "Send or schedule ordinary notifications only via JSON or MCP.",
+  "tokens.expiry": "Expiry (optional, local time)",
+  "tokens.expires": "Expires {date}",
   "tokens.scope.send": "Send",
   "tokens.scope.sendHint":
     "Send and schedule notifications (/api/send, /api/schedule, Bark /push with device_keys, MCP send tools).",

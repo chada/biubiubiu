@@ -58,7 +58,7 @@ describe("registration & targeting", () => {
     expect((await groups()).map((g) => g.name)).toEqual(["default", "vip"]);
 
     await putInGroups(device.id, ["vip", "beta"]);
-    const again = await subscribe("self-promoted", { group: "default", tags: [] });
+    const again = await subscribe("self-promoted", { group: "default", tags: [], deviceSecret: device.deviceSecret });
     expect(again.id).toBe(device.id);
     expect(again.group).toBe("beta");
     expect((await deviceGroups(device.id)).groups).toEqual(["beta", "vip"]);
