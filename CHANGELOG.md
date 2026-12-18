@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/chada/biubiubiu/compare/v0.3.2...v0.3.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* bind approvals and deferred deliveries to recipient identities ([#77](https://github.com/chada/biubiubiu/issues/77)) ([8ffa5e0](https://github.com/chada/biubiubiu/commit/8ffa5e07d28eeebf13826bfc06a1cb42b68ef213))
+* prevent stray zeros in message details and inbox rows ([#75](https://github.com/chada/biubiubiu/issues/75)) ([ae0dfbf](https://github.com/chada/biubiubiu/commit/ae0dfbfd78b2e172a7ec167ae59aee71eae8bc99))
+
 ## [0.3.2](https://github.com/chada/biubiubiu/compare/v0.3.1...v0.3.2) (2026-12-14)
 
 
