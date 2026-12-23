@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/chada/biubiubiu/compare/v0.3.3...v0.3.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **docs:** update SVGO selector dependencies to resolve security alerts ([#81](https://github.com/chada/biubiubiu/issues/81)) ([8596167](https://github.com/chada/biubiubiu/commit/8596167320d6c6a67b8c8d6820126693798819d2))
+
 ## [0.3.3](https://github.com/chada/biubiubiu/compare/v0.3.2...v0.3.3) (2026-12-17)
 
 
